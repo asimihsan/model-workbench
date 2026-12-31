@@ -152,3 +152,4 @@ select { padding-block: 0; }
 #progress-order input{width:100%;min-width:0}
 #scheduling-pair,#scheduling-choices{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
 #scheduling-choices button,#scheduling-pair button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#transport-status{min-width:0;overflow-wrap:anywhere}

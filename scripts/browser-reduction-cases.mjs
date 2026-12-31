@@ -1,0 +1,208 @@
+import { readFileSync } from "node:fs";
+
+export function registerReductionCases({test, expect, ready, run}) {
+  test("reduced safety replays its own bytes without an ordinary witness and stops one unit short", async ({page})=>{
+    await page.route("**/pkg/engine-worker.js",async route=>{
+      const response=await route.fetch();
+      const marker="JSON.parse(response); // Transport";
+      const body=(await response.text()).replace(marker,`
+        const input=JSON.parse(request.request);
+        if(input.operation==="check_reduced_safety") reduced=JSON.parse(response).report.trace;
+        if(input.operation==="replay" && (!reduced || input.trace!==reduced))
+          throw new Error("Replay did not receive the reduced witness");
+        JSON.parse(response); // Transport`);
+      expect(body).toContain("Replay did not receive");
+      await route.fulfill({response,body:"let reduced;\n"+body});
+    });
+    await ready(page,"/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    const button=page.locator("#run-reduction");
+    const result=page.locator("#reduction-report");
+    await button.click();
+    await expect(result).toContainText("4 steps");
+    const used=Number((await result.innerText()).match(/Used (\d+) of/)[1]);
+    await page.locator("#replay-reduced").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill(String(used-1));
+    await button.click();
+    await expect(result).toContainText("unresolved. Search stopped during counterexample replay.");
+    await expect(page.locator("#replay-reduced")).toHaveCount(0);
+  });
+
+  test("reduced safety keeps long identifiers readable on phones",async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    const name="ConvergedWhenQuiescent".repeat(8);
+    const source=readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8")
+      .replaceAll("ConvergedWhenQuiescent",name);
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(source);
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption(name);
+    await page.locator("#run-reduction").click();
+    await expect(page.locator("#reduction-report")).toContainText(name+" in reorderable failed.");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  test("reduced safety runs in place and opens the actual Rollback counterexample", async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    const result=page.locator("#reduction-report");
+    const button=page.locator("#run-reduction");
+    const replay=page.locator("#replay-reduced");
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await button.press("Enter");
+    await expect(result).toContainText("in fifo holds.");
+    await expect(result).toContainText("6 representatives and 6 generated named edges");
+    await expect(result).toBeFocused();
+    await expect(replay).toHaveCount(0);
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await expect(result).toHaveCount(0);
+    await run(page,"violation");
+    const original=await page.locator("#check-evidence").innerText();
+    await button.click();
+    await expect(result).toContainText("in reorderable failed.");
+    await expect(result).toContainText("4 steps");
+    expect(await page.locator("#check-evidence").innerText()).toBe(original);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await replay.click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await expect(page.locator("#check-evidence")).toBeFocused();
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await button.click();
+    await expect(result).toContainText("unresolved");
+    await expect(replay).toHaveCount(0);
+  });
+
+  test("reduced safety refuses altered evidence and a genuine reply to another budget",async ({page})=>{
+    await page.route("**/pkg/engine-worker.js",async route=>{
+      const response=await route.fetch();
+      const marker="JSON.parse(response); // Transport";
+      const body=(await response.text()).replace(marker,`
+        const input=JSON.parse(request.request);
+        if(input.operation==="check_reduced_safety"){
+          let replacement=response;
+          if(++attempt===1){
+            input.request.work_limit="4999999";
+            replacement=session.execute(JSON.stringify(input));
+          }else{
+            const changed=JSON.parse(response);
+            changed.report.trace="changed";
+            replacement=JSON.stringify(changed);
+          }
+          send({type:"result",id,revision,response:replacement,presentation_sha256:session.presentation_sha256()});
+          return;
+        }
+        JSON.parse(response); // Transport`);
+      await route.fulfill({response,body:"let attempt=0;\n"+body});
+    });
+    await ready(page,"/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    for(const fault of ["budget","alteration"]){
+      await page.locator("#run-reduction").click();
+      await expect(page.locator("#run-reduction")).toBeEnabled();
+      await expect(page.locator("#reduction-report"),fault).toContainText("does not match");
+      await expect(page.locator("#replay-reduced")).toHaveCount(0);
+    }
+  });
+
+  test("reduction planning keeps the witness and distinguishes eligibility from a verdict", async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    const editor=page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Delay { var seen: Bool var scratch: Bool init { not seen and not scratch } action deliver() when true { seen := true scratch := not scratch } invariant Missing = not seen scenario Local {} check Missing in Local }");
+    await expect(page.locator("#property")).toHaveValue("Missing");
+    await run(page,"violation");
+    const button=page.locator("#plan-reduction");
+    const result=page.locator("#reduction-report");
+    await button.press("Enter");
+    await expect(result).toBeFocused();
+    await expect(result).toContainText("This plan gives no verdict");
+    await expect(result).toContainText("Keep in the state key: seen.");
+    await expect(result).toContainText("Leave out of the state key: scratch.");
+    await expect(result).not.toContainText("Try Run check first.");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await expect(page.locator("#replay")).toBeEnabled();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(result).toHaveCount(0);
+    await button.click();
+    await expect(result).toContainText("Eligibility unresolved");
+    await expect(result).not.toContainText("can start");
+  });
+
+  test("reduction planning distinguishes a variable named none from an empty list",async ({page})=>{
+    await ready(page,"/?example=rollback");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Bare { var none: Bool init { true } invariant Same = none == none scenario S {} check Same in S }");
+    await expect(page.locator("#property")).toHaveValue("Same");
+    await page.locator("#plan-reduction").click();
+    const result=page.locator("#reduction-report");
+    await expect(result).toContainText("Keep in the state key: none.");
+    await expect(result).toContainText("Leave out of the state key: (no variables).");
+    await expect(result).toContainText("Try Run check first.");
+  });
+
+  test("reduction planning explains Fair Lock and rejects a substituted plan", async ({page})=>{
+    await page.context().route("**/pkg/engine-worker.js",async route=>{
+      const response=await route.fetch();
+      const text=await response.text();
+      const marker="JSON.parse(response); // Transport";
+      expect(text).toContain(marker);
+      await route.fulfill({response,body:"let plans=0;\n"+text.replace(marker,`
+        const input=JSON.parse(request.request);
+        if (input.operation==="inspect_reduction" && ++plans===3) {
+          input.request.work_limit="4999999";
+          const other=session.execute(JSON.stringify(input));
+          send({type:"result",id,revision,response:other,presentation_sha256:session.presentation_sha256()});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===4) {
+          const malformed={report:{},error:{message:"Reduced search can start."}};
+          send({type:"result",id,revision,response:JSON.stringify(malformed)});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===5) {
+          const diagnostic={ok:false,error:{kind:"cutoff",message:"Plan too large",span:null}};
+          send({type:"result",id,revision,response:JSON.stringify(diagnostic)});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===2) {
+          const altered=JSON.parse(response);
+          altered.report.decision={status:"ready",required_state:[],omitted_state:[]};
+          send({type:"result",id,revision,response:JSON.stringify(altered),presentation_sha256:session.presentation_sha256()});
+          return;
+        }
+        JSON.parse(response); // Transport`)});
+    });
+    await ready(page,"/?example=fair-lock");
+    await page.locator("#scenario").selectOption("Weak");
+    await page.locator("#property").selectOption("MutualExclusion");
+    const result=page.locator("#reduction-report");
+    await page.locator("#plan-reduction").click();
+    await expect(result).toContainText("Action acquire uses a relational transition");
+    for (const fault of ["stale digest","other allowance","contradictory diagnostic"]) {
+      await page.locator("#plan-reduction").click();
+      await expect(page.locator("#plan-reduction")).toBeEnabled();
+      await expect(result,fault).toContainText("does not match");
+      await expect(result,fault).not.toContainText("can start");
+    }
+    await page.locator("#plan-reduction").click();
+    await expect(result).toContainText("Could not plan this search (Cutoff). Plan too large");
+    await run(page,"holds");
+    await page.locator("#property").selectOption("NoStarvation");
+    await expect(result).toHaveCount(0);
+    await expect(page.locator("#plan-reduction")).toHaveCount(0);
+  });
+}
