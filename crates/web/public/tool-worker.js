@@ -154,14 +154,14 @@ async function engineReply(session,request) {
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);
   if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
-      request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
+      request.operation === "contrast" || request.operation === "check_verified" || request.operation === "study_safety_batch" || receipt) &&
       session.presentation_sha256() !== await digest(raw)) throw Error();
   return {raw,reply,receipt};
 }
 
 // Reuse one parsed document and the same evidence checks as individual calls.
 // Never return a successful prefix if the full answer would exceed the wire cap.
-async function checkBatch({operation,source,solver,work_limit,scenarios,properties,property}, sourceHash, session) {
+async function checkBatch({operation,source,solver,work_limit,scenarios,properties,property,share_safety=true}, sourceHash, session) {
   const execute = async request => {
     const {reply} = await engineReply(session,request);
     return summarize(request,reply,sourceHash,session);
@@ -174,7 +174,51 @@ async function checkBatch({operation,source,solver,work_limit,scenarios,properti
   const declared = await execute({operation:"describe",source,include_variables:true,filters});
   if (declared.status !== "declared") return declared;
   return checkedRows(declared.queries,source,solver,work_limit,execute,
-    filters ? {selection:declared.selection} : {});
+    {...(filters ? {selection:declared.selection} : {}),share_safety_requested:share_safety,shared_groups:"0"},
+    async group => {
+      const request = {operation:"study_safety_batch",source,solver,work_limit,
+        share_safety:true,include_instances:true,
+        filters:{scenarios:[group[0].scenario],properties:group.map(q=>q.property)}};
+      const {reply} = await engineReply(session,request);
+      if (!reply.ok) return {failure:await summarize(request,reply,sourceHash,session)};
+      const report = reply.report;
+      if (report.kind !== "study_safety_batch_v1" || report.source_sha256 !== sourceHash ||
+          report.work_limit_per_query !== work_limit || report.share_safety_requested !== true ||
+          !["0","1"].includes(report.shared_groups) || report.rows.length !== group.length) throw Error();
+      return {groups:Number(report.shared_groups),rows:report.rows.map((row,i)=> {
+        const {scenario,property,kind,expectation} = group[i];
+        if (row.query.scenario !== scenario || row.query.property !== property ||
+            row.query.kind !== kind || (row.query.expectation ?? null)!==(expectation ?? null)) throw Error();
+        return () => summarize({operation:"check_verified",source,scenario,property,solver,options:{work_limit}},
+          singleReply(row),sourceHash,session);
+      })};
+    });
+}
+
+// Restore the single-check wire shape before validating evidence, including
+// the numeric source offsets used by ordinary diagnostics.
+function singleReply({check,trace,instance_artifact}) {
+  if (check.status === "error" && trace === null ||
+      check.status === "checked" && trace?.status === "error") {
+    const {kind,message,span} = (check.status === "error" ? check : trace).diagnostic;
+    return {ok:false,error:{kind,message,span:span ? {end:Number(span.end),start:Number(span.start)} : null}};
+  }
+  if (check.status !== "checked" || (trace !== null && trace.status !== "encoded")) throw Error();
+  return {ok:true,report:{instance_artifact:instance_artifact ?? null,kind:"verified_check",
+    result:check.result,trace:trace?.artifact ?? null}};
+}
+
+// Name filters select all matching declarations, including duplicates outside
+// this slice. Keep repeated questions on the independent path.
+function safetyPrefix(queries,start) {
+  let end=start;
+  while (end<queries.length && end-start<8) {
+    const q=queries[end];
+    if (q.scenario!==queries[start].scenario || !["invariant","transition_invariant"].includes(q.kind) ||
+        queries.some((other,i)=>i!==end && other.scenario===q.scenario && other.property===q.property)) break;
+    end++;
+  }
+  return queries.slice(start,end);
 }
 
 // Compare fixed inputs only. A witness can pick a value for a free
@@ -191,16 +235,26 @@ function changes(first,current) {
   return {scope:changed(scope),bindings:changed(bindings)};
 }
 
-async function checkedRows(queries,source,solver,work_limit,execute,metadata) {
+async function checkedRows(queries,source,solver,work_limit,execute,metadata,shared) {
   const count = queries.length;
   if (!count) return {status:"no_queries"};
   if (count > 32 || count * Number(work_limit) > 5000000)
     return {status:"batch_limit",count};
   const rows = [];
   let remaining = 65536;
+  let pending = [];
   for (const query of queries) {
+    if (!pending.length && metadata.share_safety_requested && solver !== "owned") {
+      const group = safetyPrefix(queries,rows.length);
+      if (group.length > 1) {
+        const batch = await shared(group);
+        if (batch.failure) return batch.failure;
+        metadata.shared_groups = String(Number(metadata.shared_groups) + batch.groups);
+        pending = batch.rows;
+      }
+    }
     const {scenario,property} = query;
-    const result = await execute({operation:"check_verified",source,scenario,property,
+    const result = pending.length ? await pending.shift()() : await execute({operation:"check_verified",source,scenario,property,
       solver,options:{work_limit}});
     if (result.status === "output_limit") return result;
     const row = {query,...result};

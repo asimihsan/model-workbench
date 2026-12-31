@@ -34,7 +34,19 @@ export async function checkBatch(page, source) {
       invoke("check_all",{source:model,solver:"auto",work_limit,...filters});
     const both = {scenarios:["reorderable","fifo"],properties:["ConvergedWhenQuiescent","Quiescent"]};
     const sparse = source.replace("find reachable Quiescent in reorderable","");
-    return {batch,replay,mixed,
+    const extended = source.replace("invariant ConvergedWhenQuiescent",
+      "invariant Defined = true\n  invariant ConvergedWhenQuiescent")
+      .replace(/}\s*$/, "  check Defined in reorderable expect holds\n}");
+    const pair = {scenarios:["reorderable"],properties:["Defined","ConvergedWhenQuiescent"]};
+    const grouped = await select(pair,extended,"2500000");
+    const independent = await select({...pair,share_safety:false},extended,"2500000");
+    const failure = grouped.rows?.[0]?.report;
+    const pinned = failure && await invoke("check_verified",{source:extended,scenario:"reorderable",
+      property:"ConvergedWhenQuiescent",instance:failure.instance_artifact,work_limit:"2500000",solver:"auto"});
+    const replayed = failure && await invoke("replay",{source:extended,trace:failure.trace,work_limit:"2500000"});
+    return {batch,replay,mixed,grouped,independent,pinned,replayed,
+      groupedZero:await select(pair,extended,"0"),
+      independentZero:await select({...pair,share_safety:false},extended,"0"),
       reordered:await select(both), sparse:await select(both,sparse),
       scenario:await select({scenarios:["fifo"]},source,"2500000"),
       property:await select({properties:["ConvergedWhenQuiescent"]}),
@@ -49,6 +61,20 @@ export async function checkBatch(page, source) {
       unsupported:await run("1000","owned"),broken:await run("1","auto","model {")};
   },source);
   const {batch,replay,over,zero,unsupported,broken} = answers;
+  const {grouped,independent,pinned,replayed,groupedZero,independentZero} = answers;
+  assert.equal(grouped.status,"checked",JSON.stringify(grouped).slice(0,300));
+  assert.equal(grouped.share_safety_requested,true);
+  assert.equal(grouped.shared_groups,"1");
+  assert.equal(independent.share_safety_requested,false);
+  assert.equal(independent.shared_groups,"0");
+  assert.deepEqual(grouped.rows,independent.rows);
+  assert.deepEqual(grouped.rows.map(r=>r.report.result.verdict),["violation","holds"]);
+  assert.equal(pinned.report.result.solver.reason,"pinned_configuration");
+  assert.equal(pinned.report.result.verdict,"violation");
+  assert.equal(replayed.status,"valid_replay");
+  assert.equal(groupedZero.status,"incomplete");
+  assert.deepEqual(groupedZero.rows,independentZero.rows);
+  assert.deepEqual(groupedZero.rows.map(r=>r.status),["cutoff","cutoff"]);
   assert(!("selection" in batch));
   assert.deepEqual(answers.reordered.rows,batch.rows);
   assert.deepEqual(answers.reordered.selection.indices,[0,1,2,3]);

@@ -66,6 +66,9 @@ test("registration and page lifetime own every agent worker", async () => {
     assert.equal((await scenariosTool.execute(args)).status,"invalid_input");
   }
   const batch = tools.find(t=>t.name==="model_workbench_check_all");
+  for (const share_safety of ["true",null,0]) {
+    assert.equal((await batch.execute({...request,solver:"auto",work_limit:"1",share_safety})).status,"invalid_input");
+  }
   assert.deepEqual(batch.inputSchema.required,["source","solver","work_limit"]);
   for (const key of ["scenarios","properties"]) {
     for (const bad of [[],["X","X"],[" "],["X",1],"X",null,

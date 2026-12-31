@@ -313,6 +313,11 @@ agent.
   Omit `instance` to check the full scenario.
 - `model_workbench_check_all` runs declared checks in source order.
   Supply `source`, `solver` and a decimal `work_limit` **per check**.
+  With `auto` or `exhaustive`, adjacent compatible safety checks in the
+  same scenario can share exploration in groups of up to eight. Each keeps
+  its own work allowance, verdict, trace and saved configuration.
+  `share_safety_requested` records the preference. `shared_groups` counts
+  groups the engine shared. Set `"share_safety": false` to run independently.
   For example, try `auto` and `"1000000"` on the four Rollback checks.
   To compare only the convergence guarantee, add
   `"properties": ["ConvergedWhenQuiescent"]`. To check only the failing
