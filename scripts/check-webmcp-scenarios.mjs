@@ -106,6 +106,11 @@ export async function checkScenarioDrift(page,source) {
       WorkbenchSession.prototype.execute = function(input) {
         const raw = executeOriginal.call(this,input);
         const row = JSON.parse(raw);
+        if (row.report?.kind==="study_safety_batch_v1") {
+          // An otherwise valid group with a false activation count.
+          row.report.shared_groups="0";
+          return JSON.stringify(row);
+        }
         if (row.report?.result?.selection?.scenario!=="fifo") return raw;
         const binding=row.report.result.selection.bindings.find(b=>b.name==="order");
         if (binding?.value?.value?.name!=="Fifo") return raw;
@@ -122,6 +127,9 @@ export async function checkScenarioDrift(page,source) {
       for (const [name,selection] of [
         ["check_verified",{scenario:"fifo",property:"ConvergedWhenQuiescent"}],
         ["check_all",{scenarios:["fifo"],properties:["ConvergedWhenQuiescent"]}],
+        ["check_all",{source:source.replace("invariant Converged","invariant Defined = true\ninvariant Converged")
+          .replace(/}\s*$/, "check Defined in reorderable\n}"),
+          scenarios:["reorderable"],properties:["ConvergedWhenQuiescent","Defined"]}],
         ["compare_scenarios",{scenarios:["reorderable","fifo"],property:"ConvergedWhenQuiescent"}]
       ]) {
         const tool=tools.find(t=>t.name==="model_workbench_"+name);

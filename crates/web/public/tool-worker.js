@@ -180,6 +180,12 @@ async function checkBatch({operation,source,solver,work_limit,scenarios,properti
         share_safety:true,include_instances:true,
         filters:{scenarios:[group[0].scenario],properties:group.map(q=>q.property)}};
       const {reply} = await engineReply(session,request);
+      // The wire uses cutoff for both output and computation. Only this
+      // aggregate encoding failure establishes that the tool cannot fit
+      // the rows. Preserve every individual search cutoff as evidence.
+      if (reply.ok === false && reply.error.kind === "cutoff" &&
+          reply.error.message === "encode safety batch row: safety batch rows exceed their byte limit")
+        return {failure:{status:"output_limit"}};
       if (!reply.ok) return {failure:await summarize(request,reply,sourceHash,session)};
       const report = reply.report;
       if (report.kind !== "study_safety_batch_v1" || report.source_sha256 !== sourceHash ||

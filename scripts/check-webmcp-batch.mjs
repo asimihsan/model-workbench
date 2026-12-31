@@ -44,7 +44,27 @@ export async function checkBatch(page, source) {
     const pinned = failure && await invoke("check_verified",{source:extended,scenario:"reorderable",
       property:"ConvergedWhenQuiescent",instance:failure.instance_artifact,work_limit:"2500000",solver:"auto"});
     const replayed = failure && await invoke("replay",{source:extended,trace:failure.trace,work_limit:"2500000"});
+    // Cross the eight-query boundary. A partial expression on one edge
+    // must leave later verdicts and the diagnostic location intact.
+    const names = Array.from({length:10},(_,i)=>"Guarantee"+i);
+    const declarations = names.map((name,i)=>i===1
+      ? "action invariant "+name+" = head(pending') == Upgrade"
+      : "invariant "+name+" = "+(i!==8)).join("\n");
+    const checks = names.map(name=>"check "+name+" in reorderable").join("\n");
+    const ten = source.slice(0,source.indexOf("  find reachable"))
+      .replace("invariant Converged",declarations+"\ninvariant Converged")+checks+"\n}";
+    const compare = share_safety => invoke("check_all",{source:ten,solver:"exhaustive",work_limit:"50000",share_safety});
+    // Five long witnesses exceed the aggregate WASM row buffer before
+    // the tool applies its own smaller response limit.
+    const largeNames = names.slice(0,5);
+    const huge = "model Counter { var x: Seq<Bool, 8> init { x == [] } action "+"a".repeat(120000)+
+      "() when length(x) < 8 { x := append(x, true) }\n"+
+      largeNames.map(n=>"invariant "+n+" = not (length(x) == 8)").join("\n")+"\nscenario S {}\n"+
+      largeNames.map(n=>"check "+n+" in S").join("\n")+"\n}";
     return {batch,replay,mixed,grouped,independent,pinned,replayed,
+      overflow:await select({},huge,"50000"),
+      overflowSeparate:await select({share_safety:false},huge,"50000"),
+      tenShared:await compare(true),tenSeparate:await compare(false),
       groupedZero:await select(pair,extended,"0"),
       independentZero:await select({...pair,share_safety:false},extended,"0"),
       reordered:await select(both), sparse:await select(both,sparse),
@@ -75,6 +95,16 @@ export async function checkBatch(page, source) {
   assert.equal(groupedZero.status,"incomplete");
   assert.deepEqual(groupedZero.rows,independentZero.rows);
   assert.deepEqual(groupedZero.rows.map(r=>r.status),["cutoff","cutoff"]);
+  for (const result of [answers.overflow,answers.overflowSeparate]) {
+    assert.equal(result.status,"output_limit");
+    assert(!("rows" in result));
+  }
+  assert.equal(answers.tenShared.status,"incomplete");
+  assert.equal(answers.tenShared.shared_groups,"2");
+  assert.deepEqual(answers.tenShared.rows,answers.tenSeparate.rows);
+  assert.equal(answers.tenShared.rows[1].kind,"evaluation");
+  assert.equal(answers.tenShared.rows[8].report.result.verdict,"violation");
+  assert.equal(answers.tenShared.rows[9].report.result.verdict,"holds");
   assert(!("selection" in batch));
   assert.deepEqual(answers.reordered.rows,batch.rows);
   assert.deepEqual(answers.reordered.selection.indices,[0,1,2,3]);
