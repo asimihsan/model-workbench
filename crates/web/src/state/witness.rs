@@ -51,11 +51,24 @@ impl AppState {
                 .or_else(|| self.original.take())
                 .map(|w| (self.inputs.clone(), w))
         };
+        let fresh = !self.stale();
         self.invalidate();
         change(self);
         if let Some((before, witness)) = saved
             && self.inputs.only_comparison_changed(before)
         {
+            // Comparison settings are absent from check and replay requests.
+            // Never refresh a comparison or a previously stale response.
+            if fresh
+                && self
+                    .response
+                    .as_ref()
+                    .is_some_and(|r| Arc::ptr_eq(r, &witness.response))
+            {
+                self.response_revision = Some(self.revision);
+                self.status =
+                    "Comparison settings changed. The original witness is still valid.".into();
+            }
             self.original = Some(witness);
         }
     }
@@ -141,6 +154,7 @@ mod tests {
                     if changes & 4 != 0 {
                         state.edit_inputs(false, |s| s.inputs.contrast_mode = "fairness".into());
                     }
+                    assert!(!state.stale());
                     assert!(!state.restore_witness());
                     state.selected_step = step;
                     state.replacing_result("contrast");

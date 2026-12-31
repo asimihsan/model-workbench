@@ -170,8 +170,8 @@ pub(crate) fn ContrastResults(
                             view! {
                                 <li>
                                     <strong>{call}</strong>
-                                    {" · enabled at "}{rule["enabled_count"].to_string()}
-                                    {" loop positions; taken "}{rule["occurrence_count"].to_string()}{" times"}
+                                    {" · Enabled at "}{rule["enabled_count"].to_string()}
+                                    {" positions. Satisfied by "}{rule["occurrence_count"].to_string()}{" pairs."}
                                     {(!origins.is_empty()).then(|| view! { <span>{format!(" · {origins}")}</span> })}
                                 </li>
                             }

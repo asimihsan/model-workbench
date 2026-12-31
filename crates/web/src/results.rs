@@ -64,7 +64,10 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         let report=Report(response.clone());
         let replay=report["kind"]=="replay";
         let outcome=CheckOutcome::read(&report);
-        let (verdict, readable) = if replay {
+        let replayed_violation = replay && !report["lasso"].is_null();
+        let (verdict, readable) = if replayed_violation {
+            ("valid_replay".to_owned(), "Violation found · Replay validated")
+        } else if replay {
             ("valid_replay".to_owned(), "Replay validated")
         } else if let (Some(outcome), Some(verdict)) = (outcome, report["outcome"].as_str()) {
             (verdict.to_owned(), outcome.label())
@@ -126,7 +129,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             {(!current.checked_settings.is_empty()).then(||view!{
                 <p id="checked-settings">"Source settings at check time · "{current.checked_settings.to_string()}</p>
             })}
-            <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
+            <p id="verdict" class=if replayed_violation {"verdict violation".to_owned()} else {format!("verdict {verdict}")} data-outcome=verdict>{readable}</p>
             {report["expectation_note"].as_str().filter(|_|!stale && !replay && current.inputs.solver.is_some() && current.inputs.pin.is_none()).map(|note|view!{
                 <p id="query-expectation">{note.to_owned()}</p>
             })}

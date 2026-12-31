@@ -129,6 +129,13 @@ pub(crate) fn focus_variable(name: &str) {
     });
 }
 
+pub(crate) fn open_comparison() {
+    if let Some(panel) = document().get_element_by_id("compare-panel") {
+        let _ = panel.set_attribute("open", "");
+    }
+    focus("contrast-alternative");
+}
+
 pub(crate) fn focus(id: &str) {
     if let Some(e) = document().get_element_by_id(id)
         && let Some(el) = e.dyn_ref::<web_sys::HtmlElement>()
@@ -206,10 +213,7 @@ fn execute(context: Context, state: RwSignal<AppState>) {
             if !app.inputs.observables.contains(&name) {
                 change_input(|s| s.inputs.observables.push(name), false);
             }
-            if let Some(panel) = document().get_element_by_id("compare-panel") {
-                let _ = panel.set_attribute("open", "");
-            }
-            focus("contrast-alternative");
+            open_comparison();
         }
         Action::Query(property, scenario) => {
             change_input(

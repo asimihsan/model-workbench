@@ -34,6 +34,13 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             loop_positions.min(128)
         )
     };
+    let compare = state.with_untracked(|s| {
+        s.inputs.pin.is_none()
+            && s.inputs.observables.is_empty()
+            && report["selection"]["scenario"] == s.inputs.scenario
+            && report["selection"]["property"] == s.inputs.property
+            && s.choices_for_mode("fairness").is_ok()
+    });
     let rows = rules.into_iter().map(|rule| {
         let args=rule.arguments.iter().map(|a|a.value.to_string()).collect::<Vec<_>>().join(", ");
         let kind=match rule.strength {Strength::Weak=>"Weak",Strength::Strong=>"Strong"};
@@ -66,6 +73,15 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             <section id="replay-fairness" aria-labelledby="fairness-title">
                 <h4 id="fairness-title">"Why this loop is fair"</h4>
                 <p>{summary}</p>
+                {compare.then(|| view!{
+                    <button id="compare-fairness" on:click=move |_| {
+                        if state.with_untracked(|s| s.inputs.contrast_mode != "fairness") {
+                            runtime::change_input(|s| s.inputs.contrast_mode = "fairness".into(), false);
+                        }
+                        runtime::editor::open_comparison();
+                    }>"Compare fairness assumptions"</button>
+                    <p>"Choose another scenario to run a fresh comparison. Its baseline check may find a different violation."</p>
+                })}
                 <ul>{rows}</ul>
             </section>
         }

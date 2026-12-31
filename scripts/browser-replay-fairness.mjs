@@ -25,6 +25,30 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(panel).toHaveCount(0);
   });
 
+  test("Fair Lock returns to the same violation after comparing fairness on a phone", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    await page.locator("#explain-fairness").click();
+    await expect(page.locator("#verdict")).toHaveText("Violation found · Replay validated");
+    await page.getByRole("button",{name:"Disabled at state 3",exact:true}).first().click();
+    await page.getByRole("button",{name:"Compare fairness assumptions"}).click();
+    const alternative = page.locator("#contrast-alternative");
+    await expect(alternative).toBeFocused();
+    await expect(alternative).toBeInViewport();
+    await expect(page.locator("#contrast-mode")).toHaveValue("fairness");
+    await alternative.selectOption("Strong");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await expect(page.locator("#step-index")).toHaveValue("3");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#contrast-fairness")).toContainText("Enabled at 4 positions. Satisfied by 0 pairs.");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
+    await page.locator("#return-witness").click();
+    await expect(page.locator("#step-index")).toHaveValue("3");
+    await expect(page.locator("#replay-fairness")).toBeVisible();
+  });
+
   test("a lost fairness inventory in transit cannot make starvation look unconstrained", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js",async route=>{
       const worker=await route.fetch();
@@ -97,6 +121,7 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator(".query-kind")).toHaveText("NoStarvation in Weak");
     await expect(page.locator("#transport-status")).toHaveText("Replay validated for the recorded selection.");
 
+    await expect(page.locator("#compare-fairness")).toHaveCount(0);
     const allowance = page.locator("#work-limit");
     await allowance.fill("1000000");
     await expect(page.locator("#stale-result")).toBeVisible();
