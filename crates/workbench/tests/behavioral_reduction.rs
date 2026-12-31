@@ -682,3 +682,6 @@ fn reduced_check_preserves_source_cutoff_with_or_without_classes() {
         assert!(error.span.is_some());
     }
 }
+
+#[path = "behavioral_reduction/discovery.rs"]
+mod discovery;

@@ -12,6 +12,8 @@ pub(crate) use inspection::{inspect, inspect_influence};
 mod rule_sensitivity;
 
 pub(crate) use rule_sensitivity::{parameter_values, rule_query_names};
+#[cfg(feature = "behavioral-reduction-study")]
+mod discovery;
 mod enums;
 #[cfg(feature = "behavioral-reduction-study")]
 mod ordered_payload;

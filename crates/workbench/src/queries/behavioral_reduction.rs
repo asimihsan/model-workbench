@@ -25,12 +25,14 @@ pub use shared::{
     try_check_shared_reduced_safety_with_analysis_limit,
 };
 
+mod discovery;
 mod explain;
 pub use counterexample::{
     ReducedCheckOptions, ReducedSafetyCheck, check_reduced_safety,
     check_reduced_safety_with_analysis_limit, check_reduced_safety_with_options,
     study_fixed_projected_counterexample,
 };
+pub use discovery::{ClassDiscovery, study_discovered_classes};
 pub use explain::{
     ReducedSearchPlan, ReductionDecision, ReductionDecline, inspect_reduced_safety,
     inspect_reduced_safety_with_analysis_limit,

@@ -840,3 +840,30 @@ The count of retention-limited groups covers completed groups blocked
 by logical caps. It excludes interrupted groups and failures to capture
 an uninterned successor value. The existing hit and work counters report
 successful reuse.
+
+## Can Workbench find the classes on its own?
+
+The Medium example above names two interchangeable groups. To test
+whether an engineer could omit those flags, run the Rust experiment
+from the repository root.
+
+```sh
+cargo test --release --locked -p model-workbench --features behavioral-reduction-study \
+  --test behavioral_reduction discovery::medium_without_supplied_classes -- --ignored --nocapture
+```
+
+The experiment starts with the Repaired scenario and AuthorizationSafe.
+The owner and guest bindings distinguish U0 and U1. The grant rules
+distinguish Administrator. A separate reachability query refers to Viewer,
+but this safety check never calls that predicate. This leaves U2 and U3
+as one candidate group and Viewer, Role2 and Role3 as another.
+
+Workbench checks each proposed exchange before using it. The test expects
+4,145 representatives and 18,695 generated edges within 500 million work
+units, including discovery. The printed duration starts after parsing
+and includes query preparation. Use the counts to reproduce the result.
+A single duration is only a local observation.
+
+The Rust study can miss valid groups. A declined proposal or a cutoff
+gives no safety guarantee. Ordinary CLI checks still require explicit
+flags for this reduction.

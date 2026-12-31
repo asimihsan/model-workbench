@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Untrusted candidates only. The ordered-class checker still verifies
+//! every generator against the actual lowered model before traversal.
+use std::collections::BTreeSet;
+
+use model_workbench_core::{Meter, StorageMode};
+use model_workbench_syntax::SyntaxNode;
+
+use super::{Diagnostic, Elaboration, SelectedQuery, Selection, lower_selected};
+
+pub(crate) type Candidates<'a> = Vec<(&'a str, Vec<&'a str>)>;
+
+impl<'a> Elaboration<'a> {
+    pub(crate) fn select_with_candidates(
+        &self,
+        scenario: &str,
+        property: &str,
+        meter: &Meter,
+    ) -> Result<(Selection, Option<Candidates<'a>>), Diagnostic> {
+        let d = &self.declarations;
+        let request = d.select(scenario, property, None)?;
+        // Follow only referenced helpers, at most once per declaration. Include
+        // effective inherited bindings, but not other properties or scenarios.
+        let property_body = request.property_body;
+        let bindings: Vec<_> = request.binds.values().copied().collect();
+        let selected = lower_selected(self.root, d, request, StorageMode::Auto)?;
+        let SelectedQuery::Behavior {
+            model,
+            query: model_workbench_core::Query::Invariant(_),
+        } = &selected.plan
+        else {
+            return Ok((selected, Some(Vec::new())));
+        };
+        if selected.constants.iter().any(|(_, value)| value.is_none()) || d.enums.is_empty() {
+            return Ok((selected, Some(Vec::new())));
+        }
+        let roots = d
+            .facts
+            .iter()
+            .chain(&d.actions)
+            .chain(d.init.iter())
+            .chain(&bindings)
+            .chain(std::iter::once(&property_body));
+        let candidates = (|| {
+            let mut mentioned = BTreeSet::new();
+            let mut stack = Vec::new();
+            for &root in roots {
+                stack.push(root);
+                while let Some(node) = stack.pop() {
+                    meter.charge()?;
+                    match node.syntax() {
+                        SyntaxNode::Token { text, .. } => {
+                            if mentioned.insert(text)
+                                && let Some(&helper) = d.helpers.get(text)
+                            {
+                                stack.push(helper);
+                            }
+                        }
+                        SyntaxNode::Production { children, .. } => stack.extend(children.iter()),
+                    }
+                }
+            }
+            let mut candidates = Vec::new();
+            let mut remaining = 16;
+            for (&sort, shape) in &d.enums {
+                meter.charge()?;
+                if shape.atoms.len() > 256 || !model.has_ordered_atom_sort(sort) {
+                    continue;
+                }
+                let mut class = Vec::new();
+                for variant in &shape.variants {
+                    meter.charge()?;
+                    if variant.fields.is_empty() && !mentioned.contains(variant.name) {
+                        class.push(variant.name);
+                        if class.len() > remaining {
+                            break;
+                        }
+                    }
+                }
+                if class.len() >= 2 {
+                    remaining -= class.len() - 1;
+                    candidates.push((sort, class));
+                    if remaining == 0 {
+                        break;
+                    }
+                }
+            }
+            Ok::<_, model_workbench_core::Diagnostic>(candidates)
+        })();
+        // Only meter charges can fail in the scan. Never use a partial list.
+        Ok((selected, candidates.ok()))
+    }
+}
