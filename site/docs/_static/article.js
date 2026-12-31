@@ -30,7 +30,7 @@ if (bar) {
   let text, summary = "", generation = 0, failure = "";
   if (lesson) {
     const note = document.createElement("small");
-    note.textContent = "Copy to Markdown includes only the published page. To add results, use Preview guided results beside the exercise.";
+    note.textContent = "Copy to Markdown includes only the published page. After you run the exercise, use Preview guided results below it to include them.";
     bar.append(note);
   }
   const results = document.createElement("details");

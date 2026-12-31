@@ -101,8 +101,7 @@ pub(super) fn load_catalog() {
                         .update(|state| state.catalog = catalog.examples);
                 });
                 if untouched {
-                    let guided = requested == initial && crate::handoff::requested(&initial);
-                    load_selection(&initial, guided);
+                    load_selection(&initial, requested == initial);
                 }
             }
             Err(message) => with(|runtime| runtime.fail(&message)),
@@ -113,7 +112,17 @@ pub fn load_example(id: &str) {
     load_selection(id, false);
 }
 
-fn load_selection(id: &str, guided: bool) {
+fn load_selection(id: &str, initial: bool) {
+    // Only a direct lesson link may override the catalog question. Never
+    // reapply its fragment when a reader switches examples later.
+    let guided = initial && crate::handoff::requested(id);
+    let scheduling_link = || {
+        document().url().is_ok_and(|url| {
+            url.split_once('#')
+                .is_some_and(|(_, fragment)| fragment == "relaxation-heading")
+        })
+    };
+    let scheduling = initial && id == "print-shop" && scheduling_link();
     let mut selection = None;
     with(|runtime| {
         selection = runtime
@@ -141,6 +150,8 @@ fn load_selection(id: &str, guided: bool) {
                         scenario: example.scenario,
                         property: if guided {
                             crate::handoff::first_property().into()
+                        } else if scheduling && scheduling_link() {
+                            "AllOrdersPrinted".into()
                         } else {
                             example.property
                         },

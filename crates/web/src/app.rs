@@ -122,6 +122,11 @@ pub(crate) fn App() -> impl IntoView {
                         }
                     }>"Lease guide"</a>
                 </Show>
+                <Show when=move || state.with(|s| s.example_id == "print-shop" && s.inputs.property == "AllOrdersPrinted" &&
+                    s.description.as_ref().is_some_and(|d| d.queries.iter().any(|q|
+                        q.scenario == s.inputs.scenario && q.property == s.inputs.property && q.kind == "temporal")))>
+                    <a href="#relaxation-heading">"Scheduling rules"</a>
+                </Show>
                 <a href="#source-heading">"Source"</a>
                 <a href="#check-evidence">{move || state.with(|s| {
                     if s.response.is_some() && !s.stale() {"View result"} else {"Results"}

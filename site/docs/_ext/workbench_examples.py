@@ -251,9 +251,10 @@ def workbench_role(
         env.note_dependency(str(catalog))
         models: Catalog = json.loads(catalog.read_text())
         known = {model["id"] for model in models["examples"]}
-        guided = identifier == "fencing#handoff-guide"
-        if guided:
-            identifier = "fencing"
+        fragment = ""
+        if identifier in {"fencing#handoff-guide", "print-shop#relaxation-heading"}:
+            identifier, fragment = identifier.split("#")
+            fragment = "#" + fragment
         if identifier not in known | {
             "worker-a",
             "worker-b",
@@ -262,7 +263,7 @@ def workbench_role(
             "invitation-reissue",
         }:
             raise ValueError(f"Unknown Workbench example {identifier!r} in {env.docname}")
-        target += "?example=" + identifier + ("#handoff-guide" if guided else "")
+        target += "?example=" + identifier + fragment
     return [nodes.reference(rawtext, text, refuri=root_url(env, target), **(options or {}))], []
 
 

@@ -1,5 +1,8 @@
 # Print shop recovery
 
+[Try the scheduling exercise](#print-assumptions) to see whether the printer
+can miss a bell and still finish every order.
+
 ```{workbench-examples} print-shop
 ```
 
@@ -22,8 +25,9 @@ two orders, a poster and a map, and can lose power once.
 </section>
 ```
 
-To try a different design, {workbench}`open Print Shop <print-shop>`. Choose `RoutineInspection` and
-`AllOrdersPrinted`. Under **Coverage**, choose **Test one assumption at a time**.
+{workbench}`Open the scheduling check in Print Shop <print-shop#relaxation-heading>`.
+The link selects `RoutineInspection` and `AllOrdersPrinted`. Choose
+**Scheduling rules**, then **Test one assumption at a time**.
 Look for a rule you can drop while the guarantee still holds. Each check
 starts from the same baseline. The results don't tell you whether you can
 drop several rules together.

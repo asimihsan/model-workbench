@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 
 export async function investigatePrintShop(page,expect,origin,mount) {
   await page.goto(origin+mount+"docs/models/print-shop/");
+  await page.getByRole("link",{name:"Try the scheduling exercise"}).click();
+  await expect(page).toHaveURL(/#print-assumptions$/);
   const lab = page.locator("#print-lab");
   const run = lab.locator("#print-run");
   const status = lab.getByRole("status");
@@ -23,6 +25,8 @@ export async function investigatePrintShop(page,expect,origin,mount) {
   await expect(detail.locator("li")).toHaveCount(4);
   await expect(detail.locator("li")).toContainText(findings);
   assert(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await preview.locator("summary").click();
+  await expect(preview.locator("pre")).toBeVisible();
   for (const finding of findings) await expect(preview.locator("pre")).toContainText(finding);
   await expect(preview.locator("pre")).toContainText("Combinations remain untested.");
   // A stale model must clear both the visible results and their export.
@@ -62,4 +66,16 @@ export async function investigatePrintShop(page,expect,origin,mount) {
     }
   }
   assert.deepEqual(accepted,[],"Presented inconsistent Print Shop replays: "+accepted);
+
+  await page.getByRole("link",{name:"Open the scheduling check in Print Shop"}).click();
+  await expect(page.locator("#scenario")).toHaveValue("RoutineInspection");
+  await expect(page.locator("#property")).toHaveValue("AllOrdersPrinted");
+  await page.getByRole("link",{name:"Scheduling rules",exact:true}).click();
+  await page.locator("#relax-fairness").click();
+  await expect(page.locator("#relaxation-results")).toContainText("Drop BellHandling · holds in this scope");
+  // The lesson fragment must not change subsequent catalog selections.
+  await page.locator("#example").selectOption("rollback");
+  await expect(page.locator("#property")).not.toHaveValue("AllOrdersPrinted");
+  await page.locator("#example").selectOption("print-shop");
+  await expect(page.locator("#property")).toHaveValue("Recovered");
 }
