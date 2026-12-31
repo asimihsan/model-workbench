@@ -7,7 +7,7 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     const report = page.locator("#assumption-report");
     await inspect.click({timeout:3500});
     await expect(report).toContainText("4 distinct obligations");
-    await expect(report).toContainText("Weak · acquire(alice)");
+    await expect(report).toContainText("Weak · acquire(alice) · Declared in Weak");
     await page.locator("#run-coverage").click();
     const pending = page.locator("#pending-results");
     await expect(pending).toBeVisible();
@@ -53,6 +53,13 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await example(page,"fair-lock");
     await run(page,"violation");
     await page.locator("#explain-fairness").click();
+    const heading = page.locator("#fairness-title");
+    await expect(heading).toBeFocused({timeout:3000});
+    await expect(heading).toBeInViewport({ratio:1});
+    expect(await heading.evaluate(el => {
+      const nav = document.querySelector(".investigation-links");
+      return el.getBoundingClientRect().top >= nav.getBoundingClientRect().bottom;
+    })).toBe(true);
     const panel = page.locator("#replay-fairness");
     await expect(panel).toContainText("Showing 4 of 4 grounded rules");
     const waiting = panel.locator("li").filter({hasText:"wait forever"});

@@ -12,7 +12,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
     if report["kind"] == "check" && report["trace"].is_string() {
         return Some(
             view! {
-                <button id="explain-fairness" on:click=move |_| runtime::run_operation("replay")>
+                <button id="explain-fairness" on:click=move |_| runtime::explain_loop()>
                     "Replay and explain fairness"
                 </button>
             }
@@ -94,7 +94,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
     Some(
         view! {
             <section id="replay-fairness" aria-labelledby="fairness-title">
-                <h4 id="fairness-title">"Why this loop is fair"</h4>
+                <h4 id="fairness-title" tabindex="-1">"Why this loop is fair"</h4>
                 <p>{summary}</p>
                 {compare.then(|| view!{
                     <button id="compare-fairness" on:click=move |_| {

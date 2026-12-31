@@ -143,6 +143,7 @@ pub(super) fn receive(text: &str) {
             }
         };
         let operation = pending.operation.clone();
+        let reveal_loop = pending.reveal_loop;
         if let Some(trace_sha256) = &pending.replay_trace_sha256
             && response["ok"] != false
             && let Err(message) = validate_replay_receipt(
@@ -449,6 +450,15 @@ pub(super) fn receive(text: &str) {
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;
             });
+            if reveal_loop {
+                request_animation_frame(move || {
+                    // The initiating button disappears during replay. Respect
+                    // focus if the reader moved on while the Worker ran.
+                    if document().active_element() == document().body().map(Into::into) {
+                        editor::focus("fairness-title");
+                    }
+                });
+            }
         }
     });
 }

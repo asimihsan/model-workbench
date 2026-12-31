@@ -43,7 +43,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
             {move || temporal().then(||view!{
                 {move || state.with(|s|s.pending_error.clone().map(|message|view!{<p>{message}</p>}))}
                 {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
-                <h3>"Which actions must get a turn?"</h3>
+                <h3>"When does fairness require an action to run?"</h3>
                 <p>"Read the selected scenario’s fairness rules, including inherited assumptions. This uses the current configuration and work limit. It does not check progress."</p>
                 <button disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible())
                     on:click=move |_|runtime::run_operation("inspect_fairness")>"Inspect fairness assumptions"</button>

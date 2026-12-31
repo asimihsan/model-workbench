@@ -182,7 +182,7 @@ pub(crate) fn assumptions(
         );
         if group.obligation_indices.is_empty() {
             lines.push(format!(
-                "{origin} · {strength} · No obligations for this scope."
+                "{strength} fairness · No obligations for this scope. Declared in {origin}."
             ));
             remaining -= 1;
         }
@@ -193,7 +193,7 @@ pub(crate) fn assumptions(
             }
             let call =
                 crate::state::grounded_call(&serde_json::json!(assumptions.obligations[index]));
-            lines.push(format!("{origin} · {strength} · {call}"));
+            lines.push(format!("{strength} · {call} · Declared in {origin}"));
             remaining -= 1;
         }
     }

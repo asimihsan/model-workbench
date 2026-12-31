@@ -57,6 +57,7 @@ struct Pending {
     operation: String,
     replay_trace_sha256: Option<String>,
     explain_fairness: bool,
+    reveal_loop: bool,
     group: Option<group::Run>,
     recording_receiver: Option<recording_response::Receiver>,
 }
@@ -170,7 +171,13 @@ pub fn change_input(change: impl FnOnce(&mut AppState), source_changed: bool) {
 pub fn refresh_choices() {
     run_operation("describe");
 }
+pub fn explain_loop() {
+    start_operation("replay", true);
+}
 pub fn run_operation(operation: &str) {
+    start_operation(operation, false);
+}
+fn start_operation(operation: &str, reveal_loop: bool) {
     with(|runtime| {
         runtime.debounce.take();
         // Refresh may race the edit debounce. Never restart the same read.
@@ -213,6 +220,8 @@ pub fn run_operation(operation: &str) {
         }
         if let Err(message) = runtime.send(operation, None) {
             runtime.fail(&message);
+        } else if let Some(pending) = runtime.pending.as_mut() {
+            pending.reveal_loop = reveal_loop;
         }
     });
 }
@@ -510,6 +519,7 @@ impl Runtime {
             inputs: snapshot.inputs,
             operation: operation.into(),
             replay_trace_sha256,
+            reveal_loop: false,
             explain_fairness: request["explain_fairness"] == true,
             group: None,
             recording_receiver: None,
