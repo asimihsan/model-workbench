@@ -278,6 +278,41 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
   });
 
+  test("blocked guard stays available while comparison state details load", async ({page}) => {
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (packet, ...rest) {
+        if (typeof packet === "string") {
+          const request = JSON.parse(JSON.parse(packet).request);
+          if (request.operation === "contrast" && request.state === 2) {
+            window.releaseDetail = () => send.call(this, packet, ...rest);
+            return;
+          }
+        }
+        return send.call(this, packet, ...rest);
+      };
+    });
+    await ready(page);
+    await example(page, "rollback");
+    await compare(page, {scenario:"reorderable",property:"ConvergedWhenQuiescent",mode:"behavior",alternative:"fifo"});
+    const guard = page.getByRole("button",{name:"Show guard for deliver"});
+    await expect(guard).toBeVisible();
+    await page.getByRole("button",{name:"Before blocked call"}).click();
+    await expect.poll(() => page.evaluate(()=>typeof window.releaseDetail)).toBe("function");
+    await expect(guard).toBeVisible({timeout:1500});
+    await guard.click();
+    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+      .toBe("queueCanTake(pending, id, order == Fifo)");
+    await expect(page.locator("#source-actions")).toContainText("Back to blocked call 3");
+    await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#contrast-blocked")).toBeFocused();
+    await page.evaluate(()=>window.releaseDetail());
+    await expect(page.locator("#contrast-state-detail")).toContainText("State 2");
+    await expect(guard).toBeVisible();
+    await page.locator("#scenario").selectOption("fifo");
+    await expect(guard).toHaveCount(0);
+  });
+
   test("a zero-work comparison reports a cutoff in the transport and evidence panels", async ({ page }) => {
     await ready(page);
     await example(page, "fair-lock");

@@ -113,7 +113,10 @@ fn jump(state: RwSignal<AppState>, response: Arc<Value>, name: &str, step: usize
 }
 
 fn blocked(app: &AppState) -> Option<(&str, u64)> {
-    if app.busy || app.response.as_ref()?["ok"] != true {
+    // The blocked call belongs to the completed comparison. It remains
+    // available while the worker reads a state from that same execution.
+    // contrast_trace still rejects edited inputs and replaced evidence.
+    if app.response.as_ref()?["ok"] != true {
         return None;
     }
     app.contrast_trace("baseline")?;
@@ -205,7 +208,7 @@ pub(crate) fn comparison_links(state: RwSignal<AppState>) -> Option<impl IntoVie
 
 pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> impl IntoView {
     let app = state.get();
-    if app.contrast_trace("baseline").is_some() && !app.busy {
+    if app.contrast_trace("baseline").is_some() {
         let mut links = Vec::new();
         if let Some((name, call)) = blocked(&app)
             && name == site.name
