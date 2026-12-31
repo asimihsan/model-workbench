@@ -1,4 +1,43 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("ordered fairness discards results and ranks when refreshed choices lose their group", async ({page}) => {
+    await page.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype,"onmessage");
+      Object.defineProperty(Worker.prototype,"onmessage",{
+        ...descriptor,
+        set(listener) {
+          if (!listener) return descriptor.set.call(this,listener);
+          descriptor.set.call(this,function(event) {
+            const message=JSON.parse(event.data);
+            if (window.dropGroups && message.type==="result" && JSON.parse(message.response).report?.kind==="description") {
+              window.dropGroups=false;
+              delete message.presentation_sha256;
+              return listener.call(this,new MessageEvent("message",{data:JSON.stringify(message)}));
+            }
+            listener.call(this,event);
+          });
+        }
+      });
+    });
+    await ready(page);
+    await example(page,"fair-lock");
+    const begin=page.getByRole("button",{name:"Order settings to find minima"});
+    const refresh=page.getByRole("button",{name:"Refresh choices",exact:true});
+    await begin.click();
+    await page.getByLabel("Weak rank").fill("0");
+    await page.getByLabel("Strong rank").fill("1");
+    await page.locator("#compare-progress").click();
+    const results=page.locator("#progress-comparison");
+    await expect(results).toContainText("minimal among listed settings");
+    await page.evaluate(()=>{window.dropGroups=true;});
+    await refresh.click();
+    await expect(page.locator("#progress-order")).toHaveCount(0);
+    await expect(results).toHaveCount(0,{timeout:2500});
+    await refresh.click();
+    await expect(begin).toBeEnabled();
+    await begin.click();
+    await expect(page.getByLabel("Weak rank")).toHaveValue("");
+  });
+
   test("ordered fairness compares explicit ranks without replacing the phone witness", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
@@ -8,6 +47,8 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     const report=page.locator("#progress-comparison");
     const compare=page.locator("#compare-progress");
     await order.getByRole("button",{name:"Order settings to find minima"}).click();
+    await expect(page.locator("#order-instructions")).toBeFocused();
+    await expect(page.getByLabel("Weak rank")).toBeInViewport();
     await expect(compare).toBeDisabled();
     const axis=order.getByRole("group",{name:"Axis 1"});
     const weak=axis.getByLabel("Weak rank");

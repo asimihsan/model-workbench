@@ -433,6 +433,12 @@ pub(super) fn receive(text: &str) {
                     state.group = None;
                 }
                 state.accept_description(description);
+                // Ranks belong to the exact list of names, even when the
+                // selected scenario, property and list length stay the same.
+                if crate::progress_comparison::names(&current).ok()!=crate::progress_comparison::names(state).ok(){
+                    state.axes.clear();
+                    state.comparison_lines=None;
+                }
                 if state.inputs != before {
                     state.invalidate();
                 }

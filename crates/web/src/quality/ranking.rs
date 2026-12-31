@@ -44,10 +44,18 @@ pub(super) fn Ranking(state: RwSignal<AppState>) -> impl IntoView {
         view!{
             <div id="progress-order">
                 <button disabled=busy on:click=move |_|edit(state,|axes|{
-                    if axes.is_empty(){axes.push(Axis::blank(size));}else{axes.clear();}
+                    if axes.is_empty(){
+                        axes.push(Axis::blank(size));
+                        request_animation_frame(||{
+                            let doc=document();
+                            if doc.active_element()==doc.body().map(Into::into){
+                                crate::runtime::editor::focus("order-instructions");
+                            }
+                        });
+                    }else{axes.clear();}
                 })>{if count==0{"Order settings to find minima"}else{"Clear ordering"}}</button>
                 {(count>0).then(||view!{
-                    <p>"Give each scenario a distinct combination of ranks. A setting is lower if it ranks no higher on any axis and lower on at least one. For Fair Lock, try Weak at 0 and Strong at 1 for acquisition fairness."</p>
+                    <p id="order-instructions" tabindex="-1">"Give each scenario a distinct combination of ranks. A setting is lower if it ranks no higher on any axis and lower on at least one. For Fair Lock, try Weak at 0 and Strong at 1 for acquisition fairness."</p>
                     {(0..count).map(|i|{
                         let id=format!("order-axis-{i}");
                         view!{
@@ -56,13 +64,13 @@ pub(super) fn Ranking(state: RwSignal<AppState>) -> impl IntoView {
                                 <label>"Axis name (optional)"
                                     <input id=id maxlength="48" disabled=busy
                                         prop:value=move ||state.with(|s|s.axes.get(i).map(|a|a.label.clone()).unwrap_or_default())
-                                        on:input=move |e|edit(state,|axes|axes[i].label=event_target_value(&e))/>
+                                        on:input=move |e|edit(state,|axes|{if let Some(axis)=axes.get_mut(i){axis.label=event_target_value(&e);}})/>
                                 </label>
                                 {group.iter().enumerate().map(|(row,name)|view!{
                                     <label>{format!("{name} rank")}
                                         <input type="text" inputmode="numeric" maxlength="16" placeholder="0–255" disabled=busy
                                             prop:value=move ||state.with(|s|s.axes.get(i).and_then(|a|a.values.get(row)).cloned().unwrap_or_default())
-                                            on:input=move |e|edit(state,|axes|axes[i].values[row]=event_target_value(&e))/>
+                                            on:input=move |e|edit(state,|axes|{if let Some(cell)=axes.get_mut(i).and_then(|a|a.values.get_mut(row)){*cell=event_target_value(&e);}})/>
                                     </label>
                                 }).collect_view()}
                             </fieldset>
