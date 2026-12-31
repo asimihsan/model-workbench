@@ -223,6 +223,28 @@ mod tests {
     }
 
     #[test]
+    fn only_unchanged_baselines_share_the_prepared_source() {
+        for source in [
+            SOURCE.to_owned(),
+            SOURCE.replace("check Idle in Offline", ""),
+        ] {
+            let doc = prepare(&source).unwrap();
+            for row in plan(&doc, &["Never", "Once"]) {
+                let setting = row.open(&doc).unwrap();
+                let text = setting.document.tree.source();
+                assert_eq!(text, setting.source);
+                assert_eq!(text.as_ptr() == doc.tree.source().as_ptr(), text == source);
+                let fresh = prepare(text).unwrap();
+                assert_eq!(setting.document.tree, fresh.tree);
+                assert_eq!(
+                    setting.identity.derived_source_sha256,
+                    fresh.source_sha256()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn retention_is_bounded_by_both_source_bytes_and_row_count() {
         for (bytes, ready) in [
             (RETAINED_SOURCE_BYTES, true),

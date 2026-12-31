@@ -137,7 +137,7 @@ fn derive_setting(
     let (derived_scenario, source, derived) = if changed.is_empty() {
         let (source, prepared) = match baseline {
             Some(pair) => pair,
-            None => (original.to_owned(), prepare(original)?),
+            None => (original.to_owned(), document.clone()),
         };
         (scenario.to_owned(), source, prepared)
     } else {

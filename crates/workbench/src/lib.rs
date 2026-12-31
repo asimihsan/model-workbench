@@ -36,7 +36,7 @@ mod source_diagnostic;
 mod strict_json;
 mod trace;
 
-use std::{fmt, ops::Range};
+use std::{fmt, ops::Range, sync::Arc};
 
 use model_workbench_core as core;
 use model_workbench_syntax as syntax;
@@ -283,9 +283,10 @@ impl fmt::Display for Diagnostic {
 impl std::error::Error for Diagnostic {}
 
 /// Parsed source and its byte identity. Reuse it for multiple independent queries.
-#[derive(Debug)]
+/// Clones share the immutable syntax tree and its original source bytes.
+#[derive(Clone, Debug)]
 pub struct Document {
-    tree: syntax::SyntaxTree,
+    tree: Arc<syntax::SyntaxTree>,
     source_sha256: String,
 }
 
@@ -307,7 +308,7 @@ pub fn prepare(source: &str) -> Result<Document, Diagnostic> {
     }
     let parsed = syntax::parse_bounded(source).map_err(|error| syntax_error(source, error))?;
     Ok(Document {
-        tree: parsed.tree,
+        tree: Arc::new(parsed.tree),
         source_sha256: lower_hex(&Sha256::digest(source.as_bytes())),
     })
 }
