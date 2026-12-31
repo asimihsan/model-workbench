@@ -100,7 +100,20 @@ fn matches_blocked_call(report: &Value) -> bool {
     let Some(index) = path["completed_steps"].as_u64() else {
         return false;
     };
-    let failed = &assessment["property"]["first_false_state"];
+    let property = &assessment["property"];
+    let lasso = &replay["lasso"];
+    if lasso.is_null() {
+        if property.get("first_false_state").is_none() || property.get("trigger").is_some() {
+            return false;
+        }
+    } else if property.get("first_false_state").is_some()
+        || !lasso["trigger"].is_u64()
+        || property["trigger"] != lasso["trigger"]
+        || property["grounding"] != lasso["grounding"]
+    {
+        return false;
+    }
+    let failed = &property["first_false_state"];
     let expected = if failed.is_null() {
         "blocked"
     } else if failed.as_u64().is_some_and(|state| state <= index) {

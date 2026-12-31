@@ -223,7 +223,13 @@ function blockedCallMatches(report) {
   if (path?.status !== "blocked") return blocked == null && disposition !== "blocked";
   const replay = report.baseline.replay;
   const index = path.completed_steps;
-  const failure = report.assessment.property.first_false_state;
+  const property = report.assessment.property;
+  const failure = property.first_false_state;
+  if (replay.lasso == null) {
+    if (!Object.hasOwn(property,"first_false_state") || Object.hasOwn(property,"trigger")) return false;
+  } else if (Object.hasOwn(property,"first_false_state") ||
+      !Number.isSafeInteger(replay.lasso.trigger) || property.trigger !== replay.lasso.trigger ||
+      !sameJson(property.grounding,replay.lasso.grounding)) return false;
   if (report.mode !== "behavior" || status !== "complete" ||
       (failure != null && (!Number.isSafeInteger(failure) || failure < 0 || failure > index)) ||
       disposition !== (failure == null ? "blocked" : "survives") ||

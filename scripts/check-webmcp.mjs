@@ -39,7 +39,8 @@ try {
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
   await checkCoverage(page,source,backup);
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery}) => {
+  const garden = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -148,6 +149,14 @@ try {
         inspection.report.baseline.replay.trace !== positional || inspection.report.selected_state.incoming_call !== null ||
         inspection.report.selected_state.alternative_reached !== true ||
         inspection.report.alternative.result.outcome !== "holds") throw Error("Wrong supplied comparison");
+    const hail = {...pair,source:garden,baseline:"HailWithShed",alternative:"NoShed",
+      property:"BedIsWatered",work_limit:"100000"};
+    const interrupted = await invoke("contrast",hail);
+    if (interrupted.report.assessment.path.blocked_step.action !== "hailFalls") throw Error("Missing storm");
+    reject(hail,interrupted,r=>{
+      r.assessment.property.first_false_state=0;
+      r.assessment.disposition="survives";
+    });
     const blockedCall = repaired.report.assessment.path.blocked_step.call;
     for (const state of [blockedCall-1,blockedCall]) {
       const step = await invoke("contrast",{...supplied,baseline_trace:trace,state});
@@ -381,7 +390,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,delivery});
+  },{source,changed,fair,publishing,backup,delivery,garden});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
