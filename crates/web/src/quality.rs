@@ -92,12 +92,18 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
             {move || selected("invariant").then(||view!{
                 <div class="artifact-intro">
                   <h3 id="reduction-heading">"Which state can the search leave out?"</h3>
-                  <p>"Plan a reduced safety check for this scenario with the current work limit. This inspects dependencies without grouping identities or visiting states. Run check and coverage keep their usual settings."</p>
-                  <button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some())
+                  <p>"Plan to see which variables matter, or run the reduced check directly. Each uses the current work limit separately. Both keep identities separate and preserve your current witness."</p>
+                  <div class="button-row"><button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some())
                     on:click=move |_|runtime::run_operation("inspect_reduction")>"Plan reduced search"</button>
+                  <button id="run-reduction" disabled=move ||state.with(|s|s.busy||s.inputs.pin.is_some())
+                    on:click=move |_|runtime::run_operation("check_reduced_safety")>"Run reduced check"</button></div>
                   {move || state.with(|s|s.inputs.pin.is_some()).then(||view!{<p>"Clear the configuration pin to inspect this scenario."</p>})}
-                  {move || state.with(|s|s.reduction.as_deref().map(|lines|view!{
-                    <ul id="reduction-report" tabindex="-1" aria-labelledby="reduction-heading">{lines.iter().map(|line|view!{<li>{line.clone()}</li>}).collect_view()}</ul>
+                  {move || state.with(|s|s.reduction.as_deref().map(|result|view!{
+                    <ul id="reduction-report" tabindex="-1" aria-labelledby="reduction-heading">{result.lines.iter().map(|line|view!{<li>{line.clone()}</li>}).collect_view()}</ul>
+                    {result.trace.is_some().then(||view!{
+                        <p>"Replay opens the reduced counterexample in place of the current result."</p>
+                        <button id="replay-reduced" disabled=move ||state.with(|s|s.busy) on:click=move |_|runtime::replay_reduced()>"Replay reduced counterexample"</button>
+                    })}
                   }))}
                 </div>
             })}

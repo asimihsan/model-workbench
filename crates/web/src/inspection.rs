@@ -200,15 +200,25 @@ pub(crate) fn assumptions(
     Ok(lines)
 }
 
-/// Planning never supplies a behavioral verdict. Check this receipt against
-/// the current source and the exact class-free selection sent by the UI.
+#[derive(Debug)]
+pub(crate) struct Reduction {
+    pub lines: Vec<String>,
+    pub trace: Option<std::sync::Arc<String>>,
+}
+
+/// Keep planning and checking separate even when both replies are genuine.
 pub(crate) fn reduction(
+    execute: bool,
     response: &Value,
     inputs: &Inputs,
     intact: bool,
-) -> Result<Vec<String>, String> {
+) -> Result<Reduction, String> {
     use model_workbench_protocol::reduction_plan::{Decision, Phase, Report};
-    let invalid = "The reduction plan does not match this request.";
+    let invalid = if execute {
+        "The reduced check does not match this request."
+    } else {
+        "The reduction plan does not match this request."
+    };
     if inputs.pin.is_some() || response.as_object().is_none_or(|object| object.len() != 2) {
         return Err(invalid.into());
     }
@@ -239,12 +249,17 @@ pub(crate) fn reduction(
             return Err(invalid.into());
         }
         return Err(format!(
-            "Could not plan this search ({:?}). {}",
-            diagnostic.kind, diagnostic.message
+            "Could not {} this search ({:?}). {}",
+            if execute { "run" } else { "plan" },
+            diagnostic.kind,
+            diagnostic.message
         ));
     }
     if !intact || response["ok"] != true || !response["report"].is_object() {
         return Err(invalid.into());
+    }
+    if execute {
+        return reduced_run(&response["report"], inputs).ok_or_else(|| invalid.to_owned());
     }
     let report = Report::decode(&serde_json::to_vec(&response["report"]).map_err(|_| invalid)?)
         .map_err(|_| invalid)?;
@@ -269,7 +284,7 @@ pub(crate) fn reduction(
             if omitted_state.is_empty() {
                 "This plan keeps every state variable and uses no symmetry classes. Try Run check first.".into()
             } else {
-                "Use check --reduce-safety in the CLI with the same scenario and property.".into()
+                "Choose Run reduced check to test the invariant with this state key.".into()
             },
         ],
         Decision::Declined { reason, detail } => {
@@ -304,5 +319,68 @@ pub(crate) fn reduction(
         "Planning used {} of {} work units.",
         report.work.0, request.work_limit.0
     ));
-    Ok(lines)
+    Ok(Reduction { lines, trace: None })
+}
+
+fn reduced_run(raw: &Value, inputs: &Inputs) -> Option<Reduction> {
+    use model_workbench_protocol::{
+        check::v2::ArtifactPublication,
+        reduced_safety::{Check, Cutoff, Verdict, portable::Run},
+    };
+    let run = Run::read(raw, sha256)?;
+    let report = run.report;
+    let req = &report.request;
+    if report.source_sha256.as_deref() != Some(sha256(inputs.source.as_bytes()).as_str())
+        || req.scenario != inputs.scenario
+        || req.property != inputs.property
+        || req.work_limit.0.to_string() != inputs.work_limit
+        || !req.classes.is_empty()
+        || req.binding_strategy.is_some()
+        || req.empty_cache_limits.is_some()
+        || req.analysis_work_limit.is_some()
+    {
+        return None;
+    }
+    let Check::Checked { result } = report.check else {
+        return None;
+    };
+    let label = format!("{} in {}", req.property, req.scenario);
+    let first = match result.verdict {
+        Verdict::Holds => format!("{label} holds. Reduced search completed."),
+        Verdict::Violation { replayed_steps } => format!(
+            "{label} failed. Verified a counterexample of {} steps.",
+            replayed_steps.0
+        ),
+        Verdict::Cutoff { reason } => format!(
+            "{label} remains unresolved. Search stopped during {}.",
+            match reason {
+                Cutoff::Planning => "planning",
+                Cutoff::DependencyAnalysis => "dependency analysis",
+                Cutoff::Traversal => "exploration",
+                Cutoff::Retention => "state retention",
+                Cutoff::Replay => "counterexample replay",
+            }
+        ),
+    };
+    let mut lines = vec![
+        first,
+        format!(
+            "{} representatives and {} generated named edges. These counts describe the reduced search.",
+            result.representatives.0, result.generated_named_edges.0
+        ),
+        format!(
+            "Used {} of {} work units, including {} for analysis and {} for replay.",
+            result.work.used.0, req.work_limit.0, result.work.analysis.0, result.work.replay.0
+        ),
+    ];
+    if let Some(ArtifactPublication::Failed { diagnostic }) = report.trace {
+        lines.push(format!(
+            "Could not export the verified trace. {}",
+            diagnostic.message
+        ));
+    }
+    Some(Reduction {
+        lines,
+        trace: run.trace.map(Into::into),
+    })
 }

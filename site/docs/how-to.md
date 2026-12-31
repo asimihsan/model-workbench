@@ -40,9 +40,17 @@ batch uses `check --all --solver auto`. Add `--json` for a machine-readable repo
 For a quick example, open {workbench}`Fair Lock <fair-lock>`, select
 `Weak` and `MutualExclusion`, then choose **Plan reduced search** under
 **Coverage**. The planner explains why the `acquire` action prevents
-reduction. **Run check** still works. The browser plans which state to
-retain for the selected scenario. Use the CLI below to try symmetry
-classes and run the reduced search.
+reduction. **Run check** still works. To run a supported example, open
+{workbench}`Rollback <rollback>` and select `ConvergedWhenQuiescent` in
+`fifo`. Under **Coverage**, choose **Run reduced check**. The invariant
+holds for the six representatives. Change the scenario to `reorderable`
+and select the same invariant. The reduced check now finds a four-step
+failure. Choose **Replay reduced counterexample** to open those steps
+in the main results area. Only replay replaces the current result.
+
+Each check has its own work allowance. A cutoff leaves the question open.
+The browser groups states by the variables the property needs. The CLI
+can also group interchangeable identities.
 
 You need to check an authorization policy in a model with several users
 and roles. First ask Workbench whether it can group interchangeable

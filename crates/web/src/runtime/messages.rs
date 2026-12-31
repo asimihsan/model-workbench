@@ -345,23 +345,32 @@ pub(super) fn receive(text: &str) {
             });
             return;
         }
-        if operation == "inspect_reduction" {
-            let lines = crate::inspection::reduction(
+        if matches!(
+            operation.as_str(),
+            "inspect_reduction" | "check_reduced_safety"
+        ) {
+            let result = crate::inspection::reduction(
+                operation == "check_reduced_safety",
                 &response,
                 &current.inputs,
                 matches_presentation(&message),
             )
-            .unwrap_or_else(|error| vec![error]);
+            .unwrap_or_else(|error| crate::inspection::Reduction {
+                lines: vec![error],
+                trace: None,
+            });
             runtime.state.update(|state| {
                 state.busy = false;
-                state.status = lines[0].clone();
-                state.reduction = Some(lines.into());
+                state.status = result.lines[0].clone();
+                state.reduction = Some(result.into());
             });
             request_animation_frame(move || {
                 let doc = document();
                 let active = doc.active_element();
                 if active == doc.body().map(Into::into)
-                    || active.is_some_and(|e| e.id() == "plan-reduction")
+                    || active.is_some_and(|e| {
+                        matches!(e.id().as_str(), "plan-reduction" | "run-reduction")
+                    })
                 {
                     editor::focus("reduction-report");
                 }

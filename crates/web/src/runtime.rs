@@ -231,6 +231,29 @@ fn start_operation(operation: &str, reveal_loop: bool) {
         }
     });
 }
+pub fn replay_reduced() {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        if state.busy {
+            return;
+        }
+        let Some(text) = state.reduction.as_ref().and_then(|r| r.trace.clone()) else {
+            return;
+        };
+        runtime.debounce.take();
+        runtime.state.update(|state| {
+            state.inputs.trace = Some(crate::state::Artifact {
+                text,
+                source_at_load: state.inputs.source.clone(),
+            });
+            state.invalidate();
+        });
+        if let Err(message) = runtime.send("replay", None) {
+            runtime.fail(&message);
+        }
+    });
+}
+
 pub fn collect_edit(index: u8) {
     with(|runtime| {
         let state = runtime.state.get_untracked();
@@ -286,6 +309,7 @@ pub fn cancel() {
                     pending.operation.as_str(),
                     "inspect_property"
                         | "inspect_reduction"
+                        | "check_reduced_safety"
                         | "compare_fairness"
                         | "relax_fairness"
                         | "inspect_fairness"
@@ -509,9 +533,14 @@ impl Runtime {
                 state.status = "Inspecting fairness assumptions…".into();
                 return;
             }
-            if operation == "inspect_reduction" {
+            if matches!(operation, "inspect_reduction" | "check_reduced_safety") {
                 state.reduction = None;
-                state.status = "Planning a safety reduction…".into();
+                state.status = if operation == "inspect_reduction" {
+                    "Planning a safety reduction…"
+                } else {
+                    "Running reduced safety check…"
+                }
+                .into();
                 return;
             }
             if operation == "inspect_property" {

@@ -148,7 +148,15 @@ impl Inputs {
         if self.scenario.is_empty() || self.property.is_empty() {
             return Err("Choose a declared scenario and property first.".into());
         }
-        if operation == "inspect_reduction" {
+        if matches!(operation, "inspect_reduction" | "check_reduced_safety") {
+            if operation == "check_reduced_safety"
+                && (self.execution != "auto"
+                    || self.generation != "auto"
+                    || !self.canonical_keys.trim().is_empty()
+                    || self.solver != Some(SolverMode::Auto))
+            {
+                return Err("For reduced checking, clear canonical keys and reset solver, execution and generation to Automatic.".into());
+            }
             if self.pin.is_some() {
                 return Err(
                     "Clear the configuration pin before planning a scenario reduction.".into(),
@@ -253,7 +261,7 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
-    pub reduction: Option<Arc<Vec<String>>>,
+    pub reduction: Option<Arc<crate::inspection::Reduction>>,
     #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
     #[cfg(target_arch = "wasm32")]
