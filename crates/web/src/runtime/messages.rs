@@ -232,7 +232,15 @@ pub(super) fn receive(text: &str) {
         }
         let description = if operation == "describe" {
             match read_description(&response) {
-                Ok(description) => description,
+                Ok(mut description) => {
+                    if let Some(info) = &mut description
+                        && !info.fairness_groups.is_empty()
+                        && !matches_presentation(&message)
+                    {
+                        info.fairness_groups.clear();
+                    }
+                    description
+                }
                 Err(message) => {
                     runtime.fail(message);
                     return;

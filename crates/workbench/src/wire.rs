@@ -214,8 +214,10 @@ impl Session {
                 if matches!(
                     result["report"]["kind"].as_str(),
                     Some("invariant_coverage_v1" | "pending_coverage_v1" | "replay_diagram_v1")
-                ) || (result["report"]["kind"] == "contrast"
-                    && result["report"]["mode"] == "fairness")
+                ) || (result["report"]["kind"] == "description"
+                    && result["report"].get("fairness_groups").is_some())
+                    || (result["report"]["kind"] == "contrast"
+                        && result["report"]["mode"] == "fairness")
                     || (result["report"]["kind"] == "replay"
                         && result["report"].get("fairness").is_some())
                 {

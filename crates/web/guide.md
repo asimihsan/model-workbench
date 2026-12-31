@@ -197,6 +197,12 @@ agent.
   what happened. The tool returns `output_limit` if the reply exceeds
   64 KiB. Omit the option to request the compact inventory again.
   Description does not validate every expression.
+  Set `include_fairness_groups` to `true` for a `fairness_groups` array
+  aligned with `queries`. For Fair Lock, the two `NoStarvation` rows share
+  a group. Try a fairness contrast between them. Equal numbers suggest
+  matching scopes and fixed binding expressions for the same property
+  in this reply. A null entry offers no suggestion. The comparison
+  still checks compatibility. Use Behavior to compare different policies.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.

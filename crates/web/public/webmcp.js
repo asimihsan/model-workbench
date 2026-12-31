@@ -29,13 +29,15 @@ const optional = {
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys"],
   check_all:["scenarios","properties"],
-  describe:["include_action_locations"],
+  describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
 const fields = {
-  describe: {source, include_action_locations:{type:"boolean",
+  describe: {source, include_fairness_groups:{type:"boolean",
+    description:"Suggest fairness comparison candidates by matching fixed scope and binding expressions. Compare IDs only for the same property in one reply."},
+    include_action_locations:{type:"boolean",
     description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
   check: {source, scenario:name, property:name, work_limit,
     canonical_keys:{...batchNames,description:"Ordered names of 1–32 distinct maps that uniquely identify anonymous rows. Do not combine with projected generation."},

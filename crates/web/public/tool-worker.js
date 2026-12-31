@@ -44,6 +44,13 @@ async function summarize(request, response, sourceHash, session, local = false) 
       declared.queries = indices.map(i=>queries[i]);
       declared.selection = {scenarios,properties,indices,missing_combinations:String(missing)};
     }
+    if (request.include_fairness_groups) {
+      const groups = report.fairness_groups;
+      if (!Array.isArray(groups) || groups.length !== queries.length ||
+          !groups.every((id,i)=>id===null || (queries[i].kind==="temporal" &&
+            Number.isSafeInteger(id) && id>=0 && id<=i))) throw Error();
+      declared.fairness_groups = groups;
+    }
     if (request.include_action_locations) {
       const {locations} = report;
       const inventory = JSON.stringify(locations);
@@ -207,9 +214,17 @@ self.onmessage = async ({data}) => {
     // this worker before applying the cross-document response limit.
     const local = data.operation === "local_replay";
     const request = local ? {...data,operation:"replay"} : data;
-    const result = request.operation === "check_all"
-      ? await checkAll(request,sourceHash,session)
-      : await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session,local);
+    let result;
+    if (request.operation === "check_all") {
+      result = await checkAll(request,sourceHash,session);
+    } else {
+      const raw = session.execute(JSON.stringify(request));
+      const reply = JSON.parse(raw);
+      if (reply.ok && (request.include_fairness_groups ||
+          (request.operation === "contrast" && request.mode === "fairness")) &&
+          session.presentation_sha256() !== await digest(raw)) throw Error();
+      result = await summarize(request,reply,sourceHash,session,local);
+    }
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});
       return;
