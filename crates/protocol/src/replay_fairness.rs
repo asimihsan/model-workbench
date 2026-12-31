@@ -1,7 +1,7 @@
 //! Observations on the repeating part of a strictly replayed execution.
 //! Decoding checks accounting and fairness consistency. Only replay can
 //! establish the actual enabled actions and state pairs for the model.
-use crate::{Binding, contrast::v1::Strength};
+use crate::{Binding, WorkUnits, contrast::v1::Strength};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -65,7 +65,8 @@ impl Explanation {
     /// Require a named, canonical report for the exact loop in this witness.
     pub fn from_report(report: &serde_json::Value) -> Option<Self> {
         let start = report["lasso"]["loop_start"].as_u64()?;
-        let steps = report["witness"]["steps"].as_array()?.len();
+        let steps = report["witness"]["steps"].as_array()?;
+        let work = WorkUnits::deserialize(&report["work"]).ok()?.0;
         let raw = report.get("fairness")?;
         let result = Self::deserialize(raw).ok()?;
         let Self::Loop {
@@ -74,12 +75,67 @@ impl Explanation {
             grounded_rules,
             rules,
         } = &result;
-        (u64::try_from(*loop_start).ok()? == start
-            && *loop_positions > 0
-            && loop_start.checked_add(*loop_positions) == Some(steps)
-            && rules.len() == (*grounded_rules).min(32)
-            && rules.iter().all(|rule| rule.consistent(*loop_positions))
-            && &serde_json::to_value(&result).ok()? == raw)
-            .then_some(result)
+        if u64::try_from(*loop_start).ok()? != start
+            || *loop_positions == 0
+            || loop_start.checked_add(*loop_positions)? != steps.len()
+            || rules.len() != (*grounded_rules).min(32)
+            || (*grounded_rules as u64).checked_mul(*loop_positions as u64)? > work
+            || !rules.iter().all(|rule| rule.consistent(*loop_positions))
+            || &serde_json::to_value(&result).ok()? != raw
+        {
+            return None;
+        }
+        let entry = if *loop_start == 0 {
+            &report["witness"]["initial"]
+        } else {
+            &steps[loop_start - 1]["destination"]
+        };
+        if !entry.is_array() || steps.last()?["destination"] != *entry {
+            return None;
+        }
+        // Retain only references into the sampled prefix, never another graph.
+        let mut known = std::collections::HashMap::new();
+        let mut pairs = std::collections::HashMap::new();
+        let mut source = entry;
+        let mut changing_tail = 0;
+        for (offset, step) in steps[*loop_start..].iter().enumerate() {
+            let destination = &step["destination"];
+            let changing = source != destination;
+            if !destination.is_array() || (changing && step["action"] == crate::STUTTER_ACTION) {
+                return None;
+            }
+            if offset < 128 {
+                let prior = known.insert(source, offset);
+                let pair = pairs.insert((source, destination), offset);
+                for rule in rules {
+                    let status = rule.positions[offset];
+                    if prior.is_some_and(|i| {
+                        (rule.positions[i] == Position::Disabled) != (status == Position::Disabled)
+                    }) || pair.is_some_and(|i| rule.positions[i] != status)
+                        || (!changing && status == Position::Satisfied)
+                        || (changing
+                            && step["action"] == rule.action
+                            && status != Position::Satisfied
+                            && step["arguments"] == serde_json::to_value(&rule.arguments).ok()?)
+                    {
+                        return None;
+                    }
+                }
+            } else {
+                changing_tail += usize::from(changing);
+            }
+            source = destination;
+        }
+        for rule in rules {
+            let shown = rule
+                .positions
+                .iter()
+                .filter(|&&p| p == Position::Satisfied)
+                .count();
+            if rule.satisfied_count - shown > changing_tail {
+                return None;
+            }
+        }
+        Some(result)
     }
 }
