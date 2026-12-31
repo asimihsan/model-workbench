@@ -34,8 +34,13 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(results).toHaveCount(0,{timeout:2500});
     await refresh.click();
     await expect(begin).toBeEnabled();
-    await begin.click();
+    await begin.evaluate(button=>{
+      button.click();
+      document.querySelector("#property").focus();
+    });
     await expect(page.getByLabel("Weak rank")).toHaveValue("");
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(page.locator("#property")).toBeFocused();
   });
 
   test("ordered fairness compares explicit ranks without replacing the phone witness", async ({page}) => {

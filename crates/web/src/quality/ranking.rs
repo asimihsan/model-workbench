@@ -43,12 +43,13 @@ pub(super) fn Ranking(state: RwSignal<AppState>) -> impl IntoView {
         let size=group.len();
         view!{
             <div id="progress-order">
-                <button disabled=busy on:click=move |_|edit(state,|axes|{
+                <button id="ordering-toggle" disabled=busy on:click=move |_|edit(state,|axes|{
                     if axes.is_empty(){
                         axes.push(Axis::blank(size));
                         request_animation_frame(||{
                             let doc=document();
-                            if doc.active_element()==doc.body().map(Into::into){
+                            let active=doc.active_element();
+                            if active==doc.body().map(Into::into) || active.is_some_and(|el|el.id()=="ordering-toggle"){
                                 crate::runtime::editor::focus("order-instructions");
                             }
                         });
