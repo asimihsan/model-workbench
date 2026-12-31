@@ -180,7 +180,7 @@ fn incomplete_stage(status: &ContrastStatus) -> StageStatus {
     }
 }
 
-fn fairness_strength(kind: FairnessKind) -> Strength {
+pub(super) fn fairness_strength(kind: FairnessKind) -> Strength {
     match kind {
         FairnessKind::Weak => Strength::Weak,
         FairnessKind::Strong => Strength::Strong,

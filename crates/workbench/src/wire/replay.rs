@@ -3,6 +3,7 @@ use super::{Session, limit, selection};
 use crate::{
     Diagnostic, DiagnosticKind, MermaidOptions, ReplayOptions, WitnessDiagramInput, WitnessEnding,
 };
+use model_workbench_protocol::replay_fairness::{Explanation, Position, Rule};
 use model_workbench_protocol::{WorkUnits, diagram::Diagram};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
@@ -21,6 +22,23 @@ impl Session {
             return false;
         };
         let storage = self.storage;
+        if let Some(evidence) = report.get("fairness") {
+            // A trace contains no grounding inventory. Even a consistent empty
+            // list must match the explanation produced by this exact replay.
+            let envelope = json!({"ok":true,"report":report});
+            if self.presentation_digest
+                != Some(Sha256::digest(envelope.to_string().as_bytes()).into())
+            {
+                return false;
+            }
+            if report["lasso"].is_null() {
+                if !evidence.is_null() {
+                    return false;
+                }
+            } else if Explanation::from_report(&report).is_none() {
+                return false;
+            }
+        }
         report["trace_sha256"] == crate::lower_hex(&Sha256::digest(trace.as_bytes()))
             && self.document(source).is_ok_and(|document| {
                 crate::trace::matches_replay_payload(document, trace.as_bytes(), &report, storage)
@@ -29,7 +47,7 @@ impl Session {
 }
 
 pub(super) enum View {
-    Steps,
+    Steps { explain_fairness: bool },
     Diagram(crate::DiagramDetail),
 }
 
@@ -42,21 +60,35 @@ pub(super) fn execute(
 ) -> Result<Json, Diagnostic> {
     let storage = session.storage;
     let document = session.document(source)?;
-    let report = crate::replay_with_options(
-        document,
-        trace.as_bytes(),
-        &ReplayOptions {
-            work_limit: limit(work_limit)?,
-            storage,
-        },
-    )?;
+    let options = ReplayOptions {
+        work_limit: limit(work_limit)?,
+        storage,
+    };
     let trace_sha256 = crate::lower_hex(&Sha256::digest(trace.as_bytes()));
+    let (report, explanation) = match view {
+        View::Steps {
+            explain_fairness: true,
+        } => {
+            let observed = crate::replay_with_fairness(document, trace.as_bytes(), &options)?;
+            (observed.report, Some(observed.fairness.map(explain)))
+        }
+        _ => (
+            crate::replay_with_options(document, trace.as_bytes(), &options)?,
+            None,
+        ),
+    };
     match view {
-        View::Steps => Ok(json!({
-            "kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
-            "trace_sha256": trace_sha256, "witness": report.witness,
-            "lasso": report.lasso, "work": report.work.to_string()
-        })),
+        View::Steps { .. } => {
+            let mut result = json!({
+                "kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
+                "trace_sha256": trace_sha256, "witness": report.witness,
+                "lasso": report.lasso, "work": report.work.to_string()
+            });
+            if let Some(fairness) = explanation {
+                result["fairness"] = json!(fairness);
+            }
+            Ok(result)
+        }
         View::Diagram(detail) => {
             let steps = report.witness.steps.len();
             if steps > 128 || display_floor(&report, detail).is_err() {
@@ -152,4 +184,36 @@ fn display_floor(report: &crate::ReplayReport, detail: crate::DiagramDetail) -> 
         previous = &step.destination;
     }
     Ok(())
+}
+
+fn explain(observed: crate::ReplayFairness) -> Explanation {
+    Explanation::Loop {
+        loop_start: observed.loop_start,
+        loop_positions: observed.loop_positions,
+        grounded_rules: observed.grounded_rules,
+        rules: observed
+            .rules
+            .into_iter()
+            .map(|row| Rule {
+                action: row.action,
+                arguments: row.arguments,
+                strength: super::contrast::fairness_strength(row.kind),
+                enabled_count: row.enabled_count,
+                satisfied_count: row.satisfied_count,
+                positions: row
+                    .positions
+                    .into_iter()
+                    .map(|position| {
+                        if position.satisfies {
+                            Position::Satisfied
+                        } else if position.enabled {
+                            Position::Enabled
+                        } else {
+                            Position::Disabled
+                        }
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
 }

@@ -152,6 +152,8 @@ enum Request {
         work_limit: Option<String>,
     },
     Replay {
+        #[serde(default)]
+        explain_fairness: bool,
         source: String,
         trace: String,
         work_limit: Option<String>,
@@ -210,7 +212,9 @@ impl Session {
                 if matches!(
                     result["report"]["kind"].as_str(),
                     Some("invariant_coverage_v1" | "pending_coverage_v1" | "replay_diagram_v1")
-                ) {
+                ) || (result["report"]["kind"] == "replay"
+                    && result["report"].get("fairness").is_some())
+                {
                     use sha2::{Digest, Sha256};
                     self.presentation_digest = Some(Sha256::digest(&output.0).into());
                 }
@@ -527,10 +531,17 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             },
         ),
         Request::Replay {
+            explain_fairness,
             source,
             trace,
             work_limit,
-        } => replay::execute(session, &source, &trace, work_limit, replay::View::Steps),
+        } => replay::execute(
+            session,
+            &source,
+            &trace,
+            work_limit,
+            replay::View::Steps { explain_fairness },
+        ),
         Request::ReplayDiagram {
             detail,
             source,

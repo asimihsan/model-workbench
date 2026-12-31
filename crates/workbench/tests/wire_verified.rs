@@ -316,3 +316,63 @@ fn replay_evidence_keeps_exact_steps_bindings_and_loop_across_encodings() {
         }
     }
 }
+
+#[test]
+fn replay_explains_weak_fairness_without_changing_the_budget_or_witness() {
+    use model_workbench_protocol::replay_fairness::Explanation;
+    for (source, scenario, property) in [
+        (FAIR_LOCK, "Weak", "NoStarvation"),
+        (FAIR_LOCK, "Weak", "BothWaiting"),
+    ] {
+        let checked = call(request(source, scenario, property, "auto"));
+        let mut input =
+            json!({"operation":"replay","source":source,"trace":checked["report"]["trace"]});
+        let plain = call(input.clone());
+        assert_eq!(plain["ok"], true, "{plain}");
+        let work = plain["report"]["work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        input["work_limit"] = json!(work.to_string());
+        input["explain_fairness"] = json!(true);
+        let mut session = model_workbench::wire::Session::default();
+        let mut detailed: Value =
+            serde_json::from_str(&session.execute_json(&input.to_string())).unwrap();
+        let trace = input["trace"].as_str().unwrap();
+        assert!(session.matches_replay_evidence(source, trace, &detailed["report"].to_string()));
+        assert_eq!(detailed["ok"], true, "{detailed}");
+        if property == "NoStarvation" {
+            let Explanation::Loop {
+                rules,
+                grounded_rules,
+                ..
+            } = Explanation::from_report(&detailed["report"]).unwrap();
+            assert_eq!(grounded_rules, 4);
+            let mut forged = detailed["report"].clone();
+            forged["fairness"]["grounded_rules"] = json!(0);
+            forged["fairness"]["rules"] = json!([]);
+            assert!(Explanation::from_report(&forged).is_some());
+            assert!(!session.matches_replay_evidence(source, trace, &forged.to_string()));
+            let waiting = rules
+                .iter()
+                .find(|r| r.action == "acquire" && r.satisfied_count == 0)
+                .unwrap();
+            assert!(waiting.enabled_count > 0 && waiting.enabled_count < waiting.positions.len());
+        }
+        session.execute_json("{}");
+        assert!(!session.matches_replay_evidence(source, trace, &detailed["report"].to_string()));
+        let evidence = detailed["report"]
+            .as_object_mut()
+            .unwrap()
+            .remove("fairness")
+            .unwrap();
+        assert_eq!(evidence.is_null(), property == "BothWaiting");
+        assert_eq!(plain, detailed);
+        input["work_limit"] = json!((work - 1).to_string());
+        let stopped = call(input.clone());
+        input["explain_fairness"] = json!(false);
+        assert_eq!(stopped, call(input));
+        assert_eq!(stopped["ok"], false);
+    }
+}
