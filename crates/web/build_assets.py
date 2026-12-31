@@ -62,17 +62,6 @@ def stage_assets(stage: Path) -> None:
         raise SystemExit("Refresh Mermaid notices against the new renderer source map")
     shutil.copyfile(renderer, stage / "mermaid.min.js")
     shutil.copyfile(notices, stage / "notices/mermaid.txt")
-    for asset in (
-        "webmcp.js",
-        "tool-worker.js",
-        "tool-evidence.js",
-        "tool-summary.js",
-        "tool-relaxation.js",
-        "tool-reduction.js",
-        "diagram.js",
-        "mermaid-frame.js",
-    ):
-        shutil.copyfile(root / "crates/web/public" / asset, stage / asset)
     artifacts = {
         str(p.relative_to(stage)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(stage.rglob("*"))

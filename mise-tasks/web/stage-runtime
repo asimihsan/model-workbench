@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Stage the JavaScript modules shared by browser packaging and runtime tests"
+set -euo pipefail
+if [[ $# != 1 || -z $1 ]]; then
+  echo 'Usage: mise run web:stage-runtime -- OUTPUT_DIRECTORY' >&2
+  exit 2
+fi
+output=$1
+[[ $output = /* ]] || output="$PWD/$output"
+cd "${MISE_PROJECT_ROOT:?}"
+mkdir -p -- "$output"
+assets=(webmcp.js tool-worker.js tool-evidence.js tool-relaxation.js tool-reduction.js diagram.js mermaid-frame.js)
+for asset in "${assets[@]}"; do
+  cp -- "crates/web/public/$asset" "$output/$asset"
+done
+bun build crates/web/bridge/runtime/tool-summary.ts --outdir "$output" \
+  --entry-naming '[name].[ext]' --format esm --target browser

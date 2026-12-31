@@ -1,4 +1,3 @@
-import {toolNames} from "../crates/web/public/webmcp.js";
 import {checkScenarios,checkScenarioDrift} from "./check-webmcp-scenarios.mjs";
 import {checkSummary} from "./check-webmcp-summary.mjs";
 import {checkColdReduction} from "./check-webmcp-reduction.mjs";
@@ -22,6 +21,7 @@ import {serveSite} from "./site-server.mjs";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const {chromium, expect} = require("@playwright/test");
 const root = resolve(process.argv[2] ?? "target/site");
+const {toolNames} = await import(pathToFileURL(root+"/workbench/webmcp.js"));
 const packaged=await import(pathToFileURL(root+"/workbench/pkg/engine.js"));
 packaged.initSync({module:await readFile(root+"/workbench/pkg/engine_bg.wasm")});
 const selectionSession=new packaged.WorkbenchSession();
@@ -35,7 +35,7 @@ const fair = await readFile(root+"/examples/fair-lock/fair_lock.model","utf8");
 const {server,origin} = await serveSite(root);
 const browser = await chromium.launch({args:["--enable-features=WebMCP"]});
 try {
-  await checkColdReduction(browser,origin,source);
+  await checkColdReduction(browser,origin,source,toolNames.length);
   const page = await browser.newPage();
   const requests = [];
   page.on("request", r => requests.push([r.method(),r.url()]));

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
 
-import {install} from "../crates/web/public/webmcp.js";
+import {stagedModule} from "./staged-web-runtime.mjs";
+const {install} = await stagedModule("webmcp.js");
 
 const inventory = [
   // CLI variants, browser wire variants, tool, remaining scope

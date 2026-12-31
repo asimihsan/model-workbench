@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Test WebMCP and summary receipts on the staged browser modules"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+mise run web:stage-runtime -- "$temporary"
+WORKBENCH_RUNTIME_DIR="$temporary" node --test scripts/webmcp-*.test.mjs

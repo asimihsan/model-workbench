@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Type-check the browser, module Worker and Node TypeScript projects"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}/crates/web/bridge"
+for project in browser worker node; do
+  node node_modules/typescript/bin/tsc -p "tsconfig.$project.json"
+done

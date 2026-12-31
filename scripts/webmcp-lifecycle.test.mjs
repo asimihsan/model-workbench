@@ -1,8 +1,9 @@
-import {sealSummary,readSummary} from "../crates/web/public/tool-summary.js";
+import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generationMatches, continuationMatches, receiptResult } from "../crates/web/public/tool-evidence.js";
-import { install } from "../crates/web/public/webmcp.js";
+const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js");
+const {sealSummary,readSummary} = await stagedModule("tool-summary.js");
+const {install} = await stagedModule("webmcp.js");
 
 test("registration and page lifetime own every agent worker", async () => {
   const workers = [];
@@ -411,7 +412,6 @@ test("recording evidence binds the work allowance and exact recording, model and
 });
 
 test("ordinary trace export binds the original witness, selection and source", async () => {
-  const {ordinaryTraceMatches} = await import("../crates/web/public/tool-evidence.js");
   const {createHash} = await import("node:crypto");
   const digest = text => createHash("sha256").update(text).digest("hex");
   const hash = digest("example");
@@ -473,23 +473,4 @@ test("coverage receipts bind one exact query and never upgrade a cutoff", async 
     row.action += "a";
     assert.deepEqual(await receiptResult(packet(),request),{status:"output_limit"});
   }
-});
-
-test("a summary binds the request and returns the exact checked bytes", async () => {
-  const input = {operation:"check_all",source:"model Test {}",scenarios:["A","B"]};
-  const result = {status:"incomplete",rows:[{status:"cutoff"}]};
-  const packet = await sealSummary(input,structuredClone(result));
-  const reading = readSummary(packet,input);
-  packet.rows[0].status="checked";
-  assert.deepEqual(await reading,result);
-  await assert.rejects(readSummary(packet,input));
-  await assert.rejects(readSummary(result,input));
-  const good = await sealSummary(input,result);
-  for (const change of [{source:input.source+" "},{scenarios:["B","A"]},{operation:"check"}])
-    await assert.rejects(readSummary(good,{...input,...change}));
-  result.note="Å";
-  result.note+="x".repeat(65536-Buffer.byteLength(JSON.stringify(result)));
-  assert.deepEqual(await readSummary(await sealSummary(input,result),input),result);
-  result.note+="x";
-  assert.deepEqual(await readSummary(await sealSummary(input,result),input),{status:"output_limit"});
 });

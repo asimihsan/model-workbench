@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {diagramMatches,receiptResult,usesReceipt} from "../crates/web/public/tool-evidence.js";
+import {stagedModule} from "./staged-web-runtime.mjs";
+const {diagramMatches,receiptResult,usesReceipt} = await stagedModule("tool-evidence.js");
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
   const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};

@@ -259,6 +259,12 @@ jobs:
           path: ${{ steps.map_initialization.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Type-check browser runtime modules
+        if: matrix.lane == 'checks'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:typecheck
+      - name: Test staged browser runtime modules
+        if: matrix.lane == 'checks'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:runtime-test
       - name: Verify protocol schema exports
         if: matrix.lane == 'checks'
         env:

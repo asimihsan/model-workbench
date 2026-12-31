@@ -1,7 +1,5 @@
-import {toolNames} from "../crates/web/public/webmcp.js";
-
 // Delay UI initialization until the independent checking Worker has answered.
-export async function checkColdReduction(browser,origin,source) {
+export async function checkColdReduction(browser,origin,source,expectedToolCount) {
   const page=await browser.newPage();
   const gate=Promise.withResolvers();
   try {
@@ -35,7 +33,7 @@ export async function checkColdReduction(browser,origin,source) {
       if (!tool) throw Error("Cold check missing");
       window.pendingReduction=api.executeTool(tool,{source,scenario:"fifo",
         property:"ConvergedWhenQuiescent",work_limit:"5000000"});
-    },{source,expected:toolNames.length});
+    },{source,expected:expectedToolCount});
     await page.waitForFunction(()=>window.receivedReduction,null,{timeout:10000});
     gate.resolve();
     const answer=await page.evaluate(()=>window.pendingReduction);
