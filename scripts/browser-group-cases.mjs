@@ -23,6 +23,10 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await expect(rows).toContainText([expected[1],expected[3]]);
     await panel.getByText("This property across scenarios").click();
     await expect(rows).toContainText(expected.slice(2));
+    await expect(rows.first()).toContainText("Baseline for input changes",{timeout:3000});
+    await expect(rows.last()).toContainText("order changed from Fifo to Reorderable");
+    await expect(panel.locator(".input-change")).toHaveCount(2);
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await rows.last().getByRole("button").press("Enter");
     await expect(page.locator("#check-evidence")).toBeFocused();
     await expect(page.locator("#check-evidence")).toBeInViewport();
@@ -30,6 +34,24 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+  });
+  test("group of checks distinguishes a scope change from a chosen witness", async ({page})=>{
+    await ready(page);
+    await openSource(page,source("rollback")
+      .replace("scope Device = {bus}","scope Device = {bus, car}")
+      .replace("bind order = Fifo","")
+      .replace("bind order = Reorderable","scope Device = {bus} bind order = Reorderable"));
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    const panel=page.locator("#group-checks");
+    await panel.locator("summary").click();
+    await panel.getByText("This property across scenarios").click();
+    await expect(panel.locator("li")).toContainText(["fifo","reorderable"]);
+    await expect(panel.locator(".input-change")).toHaveText([
+      "Baseline for input changes",
+      "Scope Device changed from {bus, car} to {bus}",
+      "order changed from <free> to Reorderable",
+    ]);
   });
   test("group of checks reports incomplete searches and clears stale results", async ({page}) => {
     const panel = await open(page);
@@ -42,6 +64,10 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await panel.getByText("All declared checks").click();
     await expect(panel.locator("li")).toHaveCount(4);
     await expect(panel.locator("li")).toContainText(Array(4).fill("Cutoff"));
+    await expect(panel.locator(".input-change")).toHaveCount(0);
+    await panel.getByText("This property across scenarios").click();
+    await expect(panel.locator("li")).toContainText(["Cutoff","Cutoff"]);
+    await expect(panel.locator(".input-change").last()).toContainText("order changed from Fifo to Reorderable");
     await page.locator("#work-limit").fill("5000001");
     await expect(panel.locator("li")).toHaveCount(0);
     await panel.getByText("All declared checks").click();

@@ -145,6 +145,7 @@ select { padding-block: 0; }
 #trace-links {flex-wrap:wrap}
 #trace-links button {max-width:100%;white-space:normal;height:auto;overflow-wrap:anywhere}
 #group-checks { overflow-wrap: anywhere; }
+#group-checks .input-change { font-size:.9rem; color:var(--muted); margin:.3rem 0; }
 
 #progress-order{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
 #progress-order fieldset{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));min-width:0;border:1px solid var(--line);border-radius:.6rem;margin:.75rem 0;padding:.75rem}

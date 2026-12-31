@@ -243,6 +243,7 @@ impl Inputs {
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug)]
 pub(crate) struct GroupRow {
+    pub changes: Vec<String>,
     pub query: Query,
     pub label: String,
 }

@@ -3,6 +3,8 @@
 mod artifact_digest;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod editor_index;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod group_inputs;
 mod guide;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod quality_report;

@@ -6,6 +6,7 @@ use std::sync::Arc;
 pub(super) struct Run {
     queries: Vec<Query>,
     rows: Vec<Row>,
+    baseline: Option<crate::group_inputs::Baseline>,
 }
 
 enum Scope {
@@ -71,6 +72,8 @@ fn start(scope: Scope) {
         }
         runtime.debounce.take();
         Run {
+            baseline: (matches!(scope, Scope::Property) && queries.len() > 1)
+                .then(Default::default),
             queries,
             rows: Vec::new(),
         }
@@ -166,7 +169,18 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
         runtime.fail("Invalid group response. Discarded all group results.");
         return;
     };
+    let changes = run
+        .baseline
+        .as_mut()
+        .map(|baseline| {
+            baseline.describe(
+                run.rows.is_empty(),
+                response["report"]["result"].get("selection"),
+            )
+        })
+        .unwrap_or_default();
     run.rows.push(Row {
+        changes,
         query: run.queries[run.rows.len()].clone(),
         label,
     });
@@ -189,7 +203,9 @@ pub(crate) fn GroupChecks(state: RwSignal<AppState>) -> impl IntoView {
                 <ol>{rows.iter().map(|row|{
                     let query=row.query.clone();
                     let title=format!("{} · {} — {}",query.scenario,query.property,row.label);
-                    view!{<li>{title}" "<button disabled=disabled on:click=move |_|{
+                    view!{<li>{title}
+                    {row.changes.iter().cloned().map(|line|view!{<div class="input-change">{line}</div>}).collect_view()}
+                    " "<button disabled=disabled on:click=move |_|{
                         change_input(|s|{
                             s.inputs.scenario=query.scenario.clone();
                             s.inputs.property=query.property.clone();

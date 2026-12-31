@@ -40,9 +40,17 @@ relation to see which package depends on which. In a generated catalog,
 
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
-but reordered delivery violates it. Choose **Rerun to inspect** on the
+but reordered delivery violates it. The first declared scenario is the
+baseline. Look for **order changed from Fifo to Reorderable** under the
+second verdict. Choose **Rerun to inspect** on the
 violation to see and replay the execution. This replaces the list.
 **All declared checks** also checks whether each queue can drain.
+
+The comparison covers scope and fixed bindings. A free constant can
+take different values in different checks. A cutoff can still show
+changed inputs. A diagnostic or a selection larger than 64 KiB makes
+that comparison unavailable. The list shows up to eight changes per
+scenario and counts any others. Long values may be omitted.
 
 Groups use the open source and run up to 32 checks in declaration order,
 each with its own work limit of up to 5,000,000. Clear any pinned configuration
