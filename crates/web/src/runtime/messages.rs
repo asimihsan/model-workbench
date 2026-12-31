@@ -33,7 +33,9 @@ fn validate_replay_receipt(
     }
     let expected = reveal_loop && !report["lasso"].is_null();
     if report.get("guards").is_some() != expected
-        || (expected && report["guards"]["work_limit"] != GUARD_LIMIT.to_string())
+        || (expected
+            && WorkUnits::deserialize(&report["guards"]["work_limit"]).ok()
+                != Some(WorkUnits(GUARD_LIMIT)))
     {
         return Err(invalid);
     }
