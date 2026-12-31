@@ -2,7 +2,7 @@
 #MISE description="Generate a check report JSON Schema at a new path"
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|operation-mapping-v1|operation-recording-check-v1|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|fairness-relaxation-v1|fairness-assumptions-v1|replay-fairness-v1|replay-disabling-v1|replay-guards-v1|loop-shortening-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1|reduced-safety-batch-v1|rule-subsets-v3|rule-removals-v4|event-subsets-v1|event-comparisons-v2|event-parameter-v2|effect-suppression-v1|distinguishing-schedule-v1|distinguishing-lasso-v1|skill-manifest-v1|review-inventory-v1|review-inventory-v2|review-inventory-v3|review-inventory-v4|review-verification-v1]" >&2
+  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|operation-mapping-v1|operation-recording-check-v1|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|fairness-evidence-v1|fairness-relaxation-v1|fairness-assumptions-v1|replay-fairness-v1|replay-disabling-v1|replay-guards-v1|loop-shortening-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1|reduced-safety-batch-v1|rule-subsets-v3|rule-removals-v4|event-subsets-v1|event-comparisons-v2|event-parameter-v2|effect-suppression-v1|distinguishing-schedule-v1|distinguishing-lasso-v1|skill-manifest-v1|review-inventory-v1|review-inventory-v2|review-inventory-v3|review-inventory-v4|review-verification-v1]" >&2
   exit 2
 fi
 target=(-p model-workbench-protocol --features report-schema --test schema_exports)
@@ -22,6 +22,7 @@ case ${2:-legacy-result} in
   quality-action-activity) export_test=write_action_activity_schema ;;
   quality-report) export_test=write_quality_report_schema ;;
   owned-enumeration-v1) export_test=write_owned_enumeration_schema ;;
+  fairness-evidence-v1) export_test=write_fairness_evidence_schema ;;
   fairness-relaxation-v1) export_test=write_fairness_relaxation_schema ;;
   fairness-v1) export_test=write_fairness_schema ;;
   fairness-assumptions-v1) export_test=write_fairness_assumptions_schema ;;

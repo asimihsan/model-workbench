@@ -203,6 +203,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             include_bytes!("../../../schemas/replay-guards-v1.json"),
         ),
         (
+            "fairness-evidence-v1",
+            reference_schema::<fairness::relaxation::SelectedEvidence>(),
+            include_bytes!("../../../schemas/fairness-evidence-v1.json"),
+        ),
+        (
             "fairness-relaxation-v1",
             fairness::relaxation::schema(),
             include_bytes!("../../../schemas/fairness-relaxation-v1.json"),
@@ -507,4 +512,13 @@ fn write_loop_shortening_schema() {
 #[ignore = "schema export via Mise"]
 fn write_fairness_relaxation_schema() {
     export(fairness::relaxation::schema(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_fairness_evidence_schema() {
+    export(
+        reference_schema::<fairness::relaxation::SelectedEvidence>(),
+        false,
+    );
 }

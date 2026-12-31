@@ -51,6 +51,8 @@ enum Request {
         reuse_graph: bool,
     },
     RelaxFairness {
+        #[serde(default, deserialize_with = "supplied_row")]
+        evidence_row: Option<u8>,
         source: String,
         scenario: String,
         property: String,
@@ -282,6 +284,10 @@ fn reuse_by_default() -> bool {
     true
 }
 
+fn supplied_row<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    model_workbench_protocol::fairness::relaxation::evidence_ordinal(d).map(Some)
+}
+
 fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Vec<Vec<u8>>>, D::Error> {
@@ -370,6 +376,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             reuse_graph,
         ),
         Request::RelaxFairness {
+            evidence_row,
             source,
             scenario,
             property,
@@ -381,6 +388,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             &property,
             instance.as_deref(),
             work_limit.0,
+            evidence_row,
         ),
         Request::InspectFairness {
             source,

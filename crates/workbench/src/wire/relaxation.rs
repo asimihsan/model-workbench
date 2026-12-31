@@ -50,16 +50,54 @@ fn assessment(result: RelaxationResult<'_>) -> Result<ResultRow, Diagnostic> {
     })
 }
 
+// Copy at most one verified pair while the walk owns both artifacts.
+// Export never reruns a check or changes the remaining logical allowance.
+fn artifact(result: &RelaxationResult<'_>) -> Result<Artifact, Diagnostic> {
+    Ok(match result {
+        RelaxationResult::Checked {
+            outcome: Outcome::Violation,
+            replay: Some(RelaxationReplay::Verified(trace)),
+            source,
+            ..
+        } => {
+            if source.len().saturating_add(trace.bytes.len()) > PAIR_BYTES {
+                Artifact::SizeLimit {}
+            } else {
+                Artifact::Pair {
+                    source: (*source).into(),
+                    trace: std::str::from_utf8(&trace.bytes)
+                        .map_err(|_| bad("invalid verified trace encoding"))?
+                        .into(),
+                }
+            }
+        }
+        RelaxationResult::Checked {
+            outcome: Outcome::Holds,
+            ..
+        } => Artifact::NoViolation {},
+        RelaxationResult::Checked {
+            outcome: Outcome::Violation,
+            ..
+        } => Artifact::ReplayUnavailable {},
+        _ => Artifact::Unresolved {},
+    })
+}
+
 pub(super) fn execute(
     document: &Document,
     scenario: &str,
     property: &str,
     instance: Option<&str>,
     limit: u64,
+    evidence_row: Option<u8>,
 ) -> Result<Value, Diagnostic> {
     let pin = instance
         .map(|text| crate::decode_instance(document, text.as_bytes()))
         .transpose()?;
+    let mut evidence = evidence_row.map(|ordinal| SelectedEvidence {
+        ordinal,
+        artifact: Artifact::MissingRow {},
+    });
     let mut inspection = None;
     let mut rows = Vec::new();
     let summary = visit_fairness_relaxations(
@@ -95,6 +133,11 @@ pub(super) fn execute(
                     work,
                     result,
                 } => {
+                    if let Some(selected) = evidence.as_mut()
+                        && usize::from(selected.ordinal) == ordinal
+                    {
+                        selected.artifact = artifact(&result)?;
+                    }
                     let edit = match change {
                         None => Edit::Baseline {},
                         Some(edit) => match edit.operation {
@@ -149,5 +192,42 @@ pub(super) fn execute(
         remaining: WorkUnits(summary.remaining),
     };
     report.validate().map_err(bad)?;
-    Ok(json!({"kind":"fairness_relaxation_v1","relaxation":report}))
+    let mut reply = json!({"kind":"fairness_relaxation_v1","relaxation":report});
+    if let Some(selected) = evidence {
+        reply["selected_evidence"] = json!(selected);
+    }
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_pair_uses_combined_utf8_bytes_and_never_splits_artifacts() {
+        let source = "ø".repeat(1024 * 1024 - 1);
+        for n in [2, 3] {
+            let result = RelaxationResult::Checked {
+                source: &source,
+                outcome: Outcome::Violation,
+                coverage: &crate::TriggerCoverage::NotStarted,
+                replay: Some(RelaxationReplay::Verified(crate::FairnessTrace {
+                    bytes: vec![b'x'; n],
+                    work: 1,
+                })),
+            };
+            match artifact(&result).unwrap() {
+                Artifact::Pair {
+                    source: actual,
+                    trace,
+                } => {
+                    assert_eq!(n, 2);
+                    assert_eq!(actual, source);
+                    assert_eq!(trace, "xx");
+                }
+                Artifact::SizeLimit {} => assert_eq!(n, 3),
+                _ => panic!("unexpected artifact disposition"),
+            }
+        }
+    }
 }

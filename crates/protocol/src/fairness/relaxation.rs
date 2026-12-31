@@ -363,3 +363,87 @@ pub fn schema() -> schemars::Schema {
         .into_generator()
         .into_root_schema_for::<Report>()
 }
+
+/// Optional companion to a single-edit report. A pair is a claim until its
+/// digests match the selected row and the trace replays on this source.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SelectedEvidence {
+    #[serde(deserialize_with = "evidence_ordinal")]
+    #[cfg_attr(feature = "report-schema", schemars(range(max = 63)))]
+    pub ordinal: u8,
+    pub artifact: Artifact,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Artifact {
+    Pair { source: String, trace: String },
+    MissingRow {},
+    Unresolved {},
+    NoViolation {},
+    ReplayUnavailable {},
+    SizeLimit {},
+}
+
+/// Shared by selected evidence and the optional gateway request field.
+pub fn evidence_ordinal<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let row = u8::deserialize(d)?;
+    if row >= 64 {
+        return Err(D::Error::custom("evidence_row must be between 0 and 63"));
+    }
+    Ok(row)
+}
+
+pub const PAIR_BYTES: usize = 2 * 1024 * 1024;
+
+impl SelectedEvidence {
+    /// Check the standalone object. The caller must still bind it to the
+    /// requested row, verify both digests and replay the trace.
+    pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        // Even Unicode-escaped control characters fit in six bytes per byte.
+        if bytes.len() > 6 * PAIR_BYTES + 1024 {
+            return Err(serde_json::Error::custom("oversize selected evidence"));
+        }
+        let Strict(raw) = serde_json::from_slice(bytes)?;
+        if !raw.is_object() {
+            return Err(serde_json::Error::custom(
+                "expected selected evidence object",
+            ));
+        }
+        let selected = Self::deserialize(&raw)?;
+        if serde_json::to_value(&selected)? != raw {
+            return Err(serde_json::Error::custom(
+                "unexpected selected evidence shape",
+            ));
+        }
+        if let Artifact::Pair { source, trace } = &selected.artifact
+            && (source.is_empty() || trace.is_empty() || source.len() + trace.len() > PAIR_BYTES)
+        {
+            return Err(serde_json::Error::custom("empty or oversize replay pair"));
+        }
+        Ok(selected)
+    }
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+    #[test]
+    fn selected_evidence_requires_a_bounded_object_and_unique_fields() {
+        for invalid in [
+            r#"[0,{"status":"missing_row"}]"#,
+            r#"{"ordinal":0,"ordinal":0,"artifact":{"status":"missing_row"}}"#,
+            r#"{"ordinal":64,"artifact":{"status":"missing_row"}}"#,
+            r#"{"ordinal":0,"artifact":{"status":"pair","source":"","trace":"x"}}"#,
+        ] {
+            assert!(SelectedEvidence::decode(invalid.as_bytes()).is_err());
+        }
+        let mut pair = serde_json::json!({"ordinal":63,"artifact":{"status":"pair","source":"é".repeat(PAIR_BYTES/2-1),"trace":"xx"}});
+        SelectedEvidence::decode(&serde_json::to_vec(&pair).unwrap()).unwrap();
+        pair["artifact"]["trace"] = "xxx".into();
+        assert!(SelectedEvidence::decode(&serde_json::to_vec(&pair).unwrap()).is_err());
+    }
+}

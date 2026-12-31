@@ -199,13 +199,6 @@ fn relax_rejects_the_graph_reuse_policy() {
 #[test]
 fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
     const PRINT_SHOP: &str = include_str!("../../../examples/print-shop/print_shop.model");
-    use sha2::{Digest, Sha256};
-    let digest = |bytes: &[u8]| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    };
     let receipt = gateway(5_000_000);
     assert_eq!(receipt["source_sha256"], digest(PRINT_SHOP.as_bytes()));
     assert_eq!(
@@ -487,4 +480,15 @@ proptest::proptest! {
             }
         }
     }
+}
+
+#[path = "fairness_relaxation/selected.rs"]
+mod selected;
+
+fn digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }

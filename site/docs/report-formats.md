@@ -158,6 +158,7 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Report | Rust reader | Schema format |
 | --- | --- | --- |
 | Fairness | `fairness::v1::Report::decode` | `fairness-v1` |
+| Selected replay pair | `fairness::relaxation::SelectedEvidence::decode` | `fairness-evidence-v1` |
 | Single fairness changes | `fairness::relaxation::Report::decode` | `fairness-relaxation-v1` |
 | Distinguishing schedule | `contrast::distinguish::Report::decode` | `distinguishing-schedule-v1` |
 | Distinguishing lasso | `contrast::distinguish_temporal::Report::decode` | `distinguishing-lasso-v1` |
@@ -197,10 +198,25 @@ nothing about removing two rules together.
 Read `comparison` and `evidence` separately. The last check can finish
 just as the shared allowance runs out, leaving a violation with no
 verified replay. A verified row identifies the exact edited source and
-trace by their SHA-256 digests. To get the files, run the Print Shop
-command with `--trace-dir`. Match both digests and replay the trace
-against its paired model. Decoding the report alone cannot verify a
-counterexample.
+trace by their SHA-256 digests.
+
+To get one pair from the gateway, add `"evidence_row": 3` to the Print
+Shop request. The integer ranges from 0 (baseline) to 63. Use the row
+ordinal from the report. Each request runs the full comparison. Selecting
+a row changes neither the comparison nor its work charges.
+
+Validate `report.selected_evidence` with `fairness-evidence-v1`. When
+`artifact.status` is `pair`, save `artifact.source` and `artifact.trace`
+exactly as UTF-8 without adding a newline. Match both digests against
+row 3 and replay the trace against the edited model. The original pin
+belongs to the original model. Decoding alone cannot verify a failure.
+
+A missing row, unresolved check, holding guarantee or incomplete replay
+returns `missing_row`, `unresolved`, `no_violation` or `replay_unavailable`,
+respectively. A later cutoff leaves earlier verified pairs available.
+The gateway returns `size_limit` if the pair exceeds 2 MiB before JSON
+escaping. To save every pair locally, use the Print Shop command with
+`--trace-dir`.
 
 ### Inspect the guards on a repeating trace
 
