@@ -1,3 +1,4 @@
+import {shorteningResult} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
 const bytes = new TextEncoder();
 const validText = (value, max) => typeof value === "string" && value.length <= max &&
@@ -190,7 +191,10 @@ function run(input, signal) {
     try {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
-      worker.onmessage = event => finish(event.data);
+      worker.onmessage = event => {
+        if (input.operation !== "shorten_loop") return finish(event.data);
+        shorteningResult(event.data,input).then(finish,failed);
+      };
       worker.postMessage(input);
     } catch { failed(); }
   });

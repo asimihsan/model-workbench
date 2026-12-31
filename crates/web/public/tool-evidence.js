@@ -443,3 +443,32 @@ export function generationMatches(requested, {engine,coverage,outcome,stats}, ca
   if (["auto","projected"].includes(requested) || engine === requested) return true;
   return requested === "structured" && engine === "generic" && !canonical && planningCutoff;
 }
+
+// Verify the final Worker hop before exposing a replacement artifact.
+// The digest detects transport drift. The engine performs strict replay.
+export async function shorteningResult(packet, request, local = false) {
+  const encoder = new TextEncoder();
+  const digest = async text => Array.from(new Uint8Array(
+    await crypto.subtle.digest("SHA-256",encoder.encode(text))),
+    b => b.toString(16).padStart(2,"0")).join("");
+  if (!packet?.raw) {
+    if (packet?.status === "diagnostic" && typeof packet.message === "string")
+      return {status:"diagnostic",kind:packet.kind,message:packet.message,span:packet.span,
+        truncated:packet.truncated,source_sha256:packet.source_sha256};
+    if (packet?.status === "output_limit") return {status:"output_limit"};
+    throw Error();
+  }
+  const {raw,presentation_sha256} = packet;
+  if (typeof raw !== "string" || raw.length > (local ? 67108864 : 65536) ||
+      presentation_sha256 !== await digest(raw)) throw Error();
+  const {ok,report} = JSON.parse(raw);
+  if (ok !== true || report.kind !== "loop_shortening_v1" ||
+      report.trace_sha256 !== await digest(request.trace) ||
+      report.source_sha256 !== await digest(request.source) ||
+      report.work_limit !== request.work_limit || !paid(report.work,request.work_limit)) throw Error();
+  const {status} = report.outcome;
+  if (!["cutoff","unchanged","shortened"].includes(status) ||
+      (status === "shortened") !== (typeof report.outcome.trace === "string")) throw Error();
+  const result = {status,report,source_sha256:report.source_sha256};
+  return local || encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+}

@@ -13,12 +13,14 @@ export function registerWitnessCases({test, expect, ready, run}) {
     const panel=page.locator(".replay-diagram");
     await expect(panel).toContainText("Reduced 7 steps to 4");
     await expect(page.locator("#step-index")).toHaveValue("6");
-    const capture=async button=>{
+    const capture=async (button,filename)=>{
       const download=page.waitForEvent("download");
       await button.click();
-      return readFileSync(await (await download).path(),"utf8");
+      const file=await download;
+      if(filename) expect(file.suggestedFilename()).toBe(filename);
+      return readFileSync(await file.path(),"utf8");
     };
-    const trace=await capture(panel.getByRole("button",{name:"Save shorter trace"}));
+    const trace=await capture(panel.getByRole("button",{name:"Save shorter trace"}),"shorter.trace.json");
     await page.locator(".advanced summary").click();
     const original=JSON.parse(await capture(page.locator("#save-trace"))).payload;
     const kept=JSON.parse(trace).payload;
@@ -32,6 +34,38 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await shorten.click();
     await expect(panel).toContainText("No exact loop repetition found");
     await expect(panel.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
+  });
+
+  test("a substituted shorter trace cannot be downloaded or returned by the tool", async ({page}) => {
+    await page.route("**/tool-worker.js",async route=>{
+      const worker=await route.fetch();
+      await route.fulfill({response:worker,body:(await worker.text())+`
+        const sendPacket=self.postMessage.bind(self);
+        let original;
+        self.addEventListener("message",e=>{ original=e.data.trace; });
+        self.postMessage=packet=>{
+          const response=packet.raw ? JSON.parse(packet.raw) : packet;
+          if(response.report?.outcome?.status==="shortened"){
+            response.report.outcome.trace=original;
+            if(packet.raw) packet.raw=JSON.stringify(response);
+          }
+          sendPacket(packet);
+        };
+      `});
+    });
+    await ready(page,"/nested/workbench/?example=fair-lock");
+    await run(page,"violation");
+    await page.locator("#shorten-loop").click();
+    await expect(page.locator(".replay-diagram")).toContainText("Loop shortening unavailable",{timeout:5000});
+    await expect(page.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
+    const result=await page.evaluate(async()=>{
+      const {executeTool}=await import("./webmcp.js");
+      const source=await (await fetch("./examples/fair-lock/fair_lock.model")).text();
+      const work_limit="5000000";
+      const checked=await executeTool("check_verified",{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit});
+      return executeTool("shorten_loop",{source,trace:checked.report.trace,work_limit});
+    });
+    expect(result).toEqual({status:"execution_error"});
   });
 
   test("late sticky navigation measurement keeps the focused lease guide readable", async ({page}) => {

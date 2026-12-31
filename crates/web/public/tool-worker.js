@@ -120,15 +120,6 @@ async function summarize(request, response, sourceHash, session, local = false) 
     const status = request.command.kind === "choices" ? report.completeness : report.outcome;
     return {status, report};
   }
-  if (request.operation === "shorten_loop") {
-    const outcome = report.outcome;
-    if (report.kind !== "loop_shortening_v1" || report.source_sha256 !== sourceHash ||
-        report.trace_sha256 !== await digest(request.trace) || report.work_limit !== request.work_limit ||
-        BigInt(report.work) > BigInt(request.work_limit) ||
-        !["cutoff","unchanged","shortened"].includes(outcome.status) ||
-        (outcome.status === "shortened") !== (typeof outcome.trace === "string")) throw Error();
-    return {status:outcome.status,report};
-  }
   if (request.operation === "replay_diagram") {
     const serialized = JSON.stringify(report);
     if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
@@ -242,14 +233,16 @@ self.onmessage = async ({data}) => {
       if (reply.ok && (request.include_fairness_groups || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || request.operation === "shorten_loop") &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
+      if (reply.ok && request.operation === "shorten_loop") {
+        const packet = {raw,presentation_sha256:session.presentation_sha256()};
+        if (shortening) self.postMessage(packet);
+        else send(packet);
+        return;
+      }
       result = await summarize(request,reply,sourceHash,session,local);
     }
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});
-      return;
-    }
-    if (shortening) {
-      self.postMessage(result);
       return;
     }
     result.source_sha256 = sourceHash;

@@ -1,3 +1,4 @@
+import {shorteningResult} from "./tool-evidence.js";
 // One transient worker per explicit request. Never let a detached result
 // publish into its replacement or retain a running worker after edits.
 const active = new WeakMap();
@@ -11,7 +12,7 @@ function button(label, action) {
 
 function save(text, filename = "execution.mmd") {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
+  link.href = URL.createObjectURL(new Blob([text], {type:filename.endsWith(".json") ? "application/json;charset=utf-8" : "text/plain;charset=utf-8"}));
   link.download = filename;
   document.body.append(link);
   link.click();
@@ -101,9 +102,15 @@ export function draw(host, source, trace, work_limit, operation = "replay_diagra
   try {
     worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
     worker.onerror = worker.onmessageerror = unavailable;
-    worker.onmessage = ({data}) => {
+    worker.onmessage = async ({data}) => {
       worker.terminate();
       if (!current()) return;
+      if (shorten) {
+        try {
+          data = await shorteningResult(data,{source,trace,work_limit},true);
+        } catch { return unavailable(); }
+        if (!current()) return;
+      }
       if (data?.status === "diagnostic") return fail(label + " unavailable. " + data.message);
       if (shorten) {
         const outcome = data?.report?.outcome;
