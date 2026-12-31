@@ -259,6 +259,12 @@ jobs:
           path: ${{ steps.map_initialization.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Execute native CLI help examples
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+          MODEL_WORKBENCH_REVISION: ${{ github.sha }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:cli-help
       - name: Check Rust and reference examples
         if: matrix.lane == 'checks'
         id: check_examples

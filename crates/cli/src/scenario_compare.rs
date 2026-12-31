@@ -35,8 +35,8 @@ pub(crate) struct Request {
         "An existing trace file is kept.\n\n",
         "Exit status in precedence order: 2 for an error, 1 for a failed check, ",
         "3 for a cutoff, and 0 when all checks pass.\n\n",
-        "Examples:\n  model-workbench compare examples/fair-lock/fair_lock.model ",
-        "--property MutualExclusion --scenario Weak --scenario Strong"
+        "Examples:\n  model-workbench compare examples/fair-lock/fair_lock.model \\\n",
+        "    --property MutualExclusion --scenario Weak --scenario Strong"
     )
 )]
 pub(crate) struct Arguments {

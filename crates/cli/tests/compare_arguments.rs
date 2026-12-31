@@ -3,37 +3,6 @@ use std::{path::Path, process::Command};
 const CLI: &str = env!("CARGO_BIN_EXE_model-workbench");
 
 #[test]
-fn compare_example_printed_by_clap_runs() {
-    let help = Command::new(CLI)
-        .args(["compare", "absent.model", "--help"])
-        .output()
-        .unwrap();
-    assert!(help.status.success());
-    assert!(help.stderr.is_empty());
-    let text = String::from_utf8(help.stdout).unwrap();
-    assert!(text.contains("Usage: model-workbench compare "));
-    let (invocation, remainder) = text
-        .split_once("Examples:\n")
-        .unwrap()
-        .1
-        .trim()
-        .split_once(' ')
-        .unwrap();
-    assert_eq!(invocation, "model-workbench");
-    let output = Command::new(CLI)
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .args(remainder.split_whitespace())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout.find("Weak").unwrap() < stdout.find("Strong").unwrap(),
-        "{stdout}"
-    );
-}
-
-#[test]
 fn compare_accepts_options_before_the_model_and_rejects_missing_values() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new(CLI)

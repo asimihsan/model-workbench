@@ -64,6 +64,10 @@ fn nested_and_model_help_resolve_before_file_access() {
                 "model-workbench review verify MODEL",
             ),
             (["skill", "write", flag], "model-workbench skill write DIR"),
+            (
+                ["compare", "absent.model", flag],
+                "Usage: model-workbench compare",
+            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let output = Command::new(CLI)

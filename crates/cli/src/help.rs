@@ -299,5 +299,31 @@ fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> {
     for note in topic.notes {
         writeln!(out, "  {note}")?;
     }
+    match topic.name {
+        "check" => writeln!(
+            out,
+            r#"
+From the repository root, choose a fresh trace destination.
+The second command shows a failed check (1). The third shows a cutoff (3).
+
+Examples:
+  model-workbench check examples/fair-lock/fair_lock.model \
+    --scenario Weak --property BothWaiting --trace "waiting trace.json"
+  model-workbench check examples/rollback/rollback.model \
+    --scenario reorderable --property ConvergedWhenQuiescent
+  model-workbench check examples/fair-lock/fair_lock.model \
+    --scenario Weak --property BothWaiting --work-limit 0"#
+        )?,
+        "replay" => writeln!(
+            out,
+            r#"
+Run the first example in check --help to create the trace.
+
+Examples:
+  model-workbench replay examples/fair-lock/fair_lock.model \
+    "waiting trace.json""#
+        )?,
+        _ => {}
+    }
     Ok(())
 }

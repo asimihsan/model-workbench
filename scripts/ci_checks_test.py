@@ -72,7 +72,7 @@ shift
 printf '%s\\t' "$@" >> commands
 printf '\\n' >> commands
 case $1 in
-  check:examples)
+  check:examples|check:cli-help)
     [[ "$MODEL_WORKBENCH_REVISION" == "$(git rev-parse HEAD)" ]]
     ;;
   check:browser)
