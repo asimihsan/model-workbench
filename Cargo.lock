@@ -1730,6 +1730,7 @@ dependencies = [
 name = "model-workbench-protocol"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "proptest",
  "schemars",
  "serde",

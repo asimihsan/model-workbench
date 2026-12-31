@@ -26,6 +26,7 @@ mise run check:prose -- --baseline-ref "$baseline"
 mise run site:preflight
 mise run check:rust -- --format-only
 mise run setup:browser
+mise run contracts:check
 MODEL_WORKBENCH_REVISION="$revision" mise run check:cli-help
 MODEL_WORKBENCH_REVISION="$revision" mise run check:examples -- "$evidence/report-contracts"
 mise run conformance:rust -- "$evidence/rust-inbox"

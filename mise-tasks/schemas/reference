@@ -12,7 +12,9 @@ esac
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
 cd "${MISE_PROJECT_ROOT:?}"
-for schema in check-v2 check-all-v2; do
+selection=$(mise run contracts:list -- --reference --names)
+test -n "$selection"
+while IFS= read -r schema; do
   mise run schemas:generate -- "$output/$schema.json" "$schema"
   python -B scripts/render_report_schema.py "$output/$schema.json" "$output/$schema.md"
-done
+done <<< "$selection"

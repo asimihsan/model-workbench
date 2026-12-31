@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Check the retained protocol schemas and deterministic bulk generation"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+run_exporter() {
+  cargo run --locked --quiet -p model-workbench-protocol --features report-schema --example schema_export -- "$@"
+}
+if cargo check --locked -p model-workbench-protocol --no-default-features --example schema_export >"$temporary/disabled.log" 2>&1; then
+  echo 'Schema exporter built without report-schema' >&2
+  exit 1
+fi
+if ! grep -Fq 'requires the features: `report-schema`' "$temporary/disabled.log"; then
+  cat "$temporary/disabled.log" >&2
+  exit 1
+fi
+cargo test --locked -p model-workbench-protocol --features report-schema --test schema_exports --example schema_export
+run_exporter generate "$temporary/first"
+run_exporter generate "$temporary/second"
+run_exporter check schemas --generated "$temporary/first"
+diff -r -- "$temporary/first" "$temporary/second"

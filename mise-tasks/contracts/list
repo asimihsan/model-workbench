@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="List the protocol schema roots, availability and export conventions"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec cargo run --locked --quiet -p model-workbench-protocol --features report-schema --example schema_export -- list "$@"

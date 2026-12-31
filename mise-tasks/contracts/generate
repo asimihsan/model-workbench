@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Export protocol schemas and their manifest to a fresh directory"
+set -euo pipefail
+if [[ $# != 1 || -z $1 ]]; then
+  echo 'Usage: mise run contracts:generate -- NEW_DIRECTORY' >&2
+  exit 2
+fi
+output=$1
+[[ $output = /* ]] || output="$PWD/$output"
+cd "${MISE_PROJECT_ROOT:?}"
+exec cargo run --locked --quiet -p model-workbench-protocol --features report-schema --example schema_export -- generate -- "$output"

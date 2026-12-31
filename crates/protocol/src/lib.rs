@@ -24,6 +24,8 @@ pub mod replay_guards;
 pub mod review;
 mod row_stream;
 pub mod rule_subsets;
+#[cfg(feature = "report-schema")]
+pub mod schema_catalog;
 pub mod sensitivity;
 pub mod shortening;
 pub mod skill;
