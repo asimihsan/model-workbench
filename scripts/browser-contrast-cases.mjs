@@ -112,17 +112,18 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#contrast-result")).toHaveCount(0);
   });
 
-  test("an omitted baseline never links to a substituted blocked action", async ({page}) => {
-    await alterComparison(page,`
-      Object.assign(packet.report.baseline.replay,{trace:null,trace_omitted:true});
-      packet.report.assessment.path.blocked_step.action="publish";
-    `);
+  test("an omitted baseline never links to a blocked action", async ({page}) => {
+    // Twenty singleton fields add no choices. Their labels in five concrete
+    // states put the real baseline trace over the engine's 1 MiB inline cap.
+    const padding = ["  enum Extra { E" + "x".repeat(12288) + " }",
+      ...Array.from({length:20}, (_,i) => "  var tag" + i + ": Extra")].join("\n");
     await ready(page);
-    await example(page,"rollback");
+    await openSource(page, source("rollback").replace("  sig Device", padding + "\n  sig Device"));
     await compare(page, {scenario:"reorderable",property:"ConvergedWhenQuiescent",
       alternative:"fifo",mode:"behavior"});
     await expect(page.locator("#contrast-blocked")).toContainText("without the inline trace");
-    await expect(page.locator("#contrast-blocked")).not.toContainText("publish");
+    await expect(page.locator("#contrast-blocked")).not.toContainText("deliver(");
+    await expect(page.locator("#comparison-source")).toHaveCount(0);
     await expect(page.locator("#blocked-link")).toHaveCount(0);
   });
 

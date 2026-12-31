@@ -1,6 +1,6 @@
 // A comparison owns its baseline trace. Its original check can be absent.
 export function registerComparisonSource({test,expect,ready,alterComparison}) {
-  async function open(page) {
+  async function compare(page) {
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=fencing");
     await page.locator("#scenario").selectOption("VolatileFence");
@@ -8,6 +8,9 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await page.locator("#compare-heading").click();
     await page.locator("#contrast-alternative").selectOption("Safe");
     await page.locator("#run-contrast").click();
+  }
+  async function open(page) {
+    await compare(page);
     await page.getByRole("button",{name:"First difference",exact:true}).click();
   }
   test("comparison source links return to the exact Fencing difference without a check",async({page})=>{
@@ -45,5 +48,16 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await open(page);
     await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3500});
     await expect(page.locator("#contrast-incoming-call, #comparison-source")).toHaveCount(0);
+  });
+  test("comparison source rejects a substituted first difference before navigation",async({page})=>{
+    await alterComparison(page,`
+      if (!Object.hasOwn(input,"state")) {
+        if (packet.report.assessment.path.first_different_state !== 5) throw Error("Unexpected Fencing control");
+        packet.report.assessment.path.first_different_state = 4;
+      }
+    `);
+    await compare(page);
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3500});
+    await expect(page.locator("#contrast-result, #comparison-source")).toHaveCount(0);
   });
 }
