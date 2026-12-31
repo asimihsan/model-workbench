@@ -66,3 +66,43 @@ export async function checkFairnessHints(page,fair) {
   assert.deepEqual(fairness_groups,[null,null,null,0,0]);
   assert.deepEqual(policy.fairness_groups,[null,0,0,1]);
 }
+
+// Mutate a real engine result before the tool worker verifies the receipt.
+// Tampering must fail even if the reply still has plausible field types.
+export async function checkFairnessTransport(page,source) {
+  const url = "**/tool-worker.js";
+  const change = async route => {
+    const response = await route.fetch();
+    const script = await response.text();
+    const call = "const raw = session.execute(JSON.stringify(request));";
+    assert(script.includes(call));
+    await route.fulfill({response,body:script.replace(call,`
+      let raw = session.execute(JSON.stringify(request));
+      const packet = JSON.parse(raw);
+      if (request.operation === "describe" && packet.report?.fairness_groups?.[4] === 0) {
+        packet.report.fairness_groups[4] = 1;
+        raw = JSON.stringify(packet);
+      } else if (packet.report?.assessment?.fairness?.rejected?.[0]?.enabled_count === 4) {
+        packet.report.assessment.fairness.rejected[0].enabled_count = 3;
+        raw = JSON.stringify(packet);
+      }
+    `)});
+  };
+  await page.route(url,change);
+  try {
+    const statuses = await page.evaluate(async source=>{
+      const api = document.modelContext;
+      const tools = await api.getTools();
+      async function status(name,args) {
+        const reply = await api.executeTool(tools.find(t=>t.name==="model_workbench_"+name),{source,...args});
+        return (typeof reply==="string" ? JSON.parse(reply) : reply).status;
+      }
+      return [await status("describe",{include_fairness_groups:true}),
+        await status("contrast",{mode:"fairness",baseline:"Weak",alternative:"Strong",
+          property:"NoStarvation",work_limit:"5000000"})];
+    },source);
+    assert.deepEqual(statuses,["execution_error","execution_error"]);
+  } finally {
+    await page.unroute(url,change);
+  }
+}

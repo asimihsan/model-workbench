@@ -8,7 +8,7 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
-import {checkBlockedCalls,checkFairnessHints} from "./check-webmcp-contrast.mjs";
+import {checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
 import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {checkBundle} from "./check-webmcp-bundle.mjs";
 import {serveSite} from "./site-server.mjs";
@@ -36,6 +36,7 @@ try {
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
+  await checkFairnessTransport(page,fair);
   await checkBundle(page,root);
   await checkRecording(page);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
