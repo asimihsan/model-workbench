@@ -25,6 +25,7 @@ const recorded = {
 };
 const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
+  replay:["explain_fairness"],
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys"],
   check_all:["scenarios","properties"],
@@ -48,7 +49,8 @@ const fields = {
     observables:{type:"array",items:name,minItems:1,maxItems:16,uniqueItems:true,
       description:"Behavior only. Choose declared state variables from describe to compare over the aligned prefix."},
     state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
-  replay: {source, trace, work_limit},
+  replay: {source, trace, work_limit, explain_fairness:{type:"boolean",
+    description:"Include bounded loop fairness observations. Finite replays return null fairness."}},
   replay_diagram: {source, trace, work_limit, detail:{type:"string",enum:["explained","full"],
     description:"Defaults to explained. Use full to include scenario bindings and the initial state."}},
   invariant_coverage: {source, scenario:name, property:name, work_limit},

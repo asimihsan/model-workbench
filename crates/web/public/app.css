@@ -57,7 +57,12 @@ select { padding-block: 0; }
 .continuation-result { border-inline-start: 3px solid var(--line); padding-inline-start: 12px; }
 .continuation-assumption { color: var(--muted); }
 .lasso p { margin: 0 0 6px; }
-.lasso .loop-jumps { flex-wrap: wrap; }
+.lasso .loop-jumps, #replay-fairness .loop-jumps { flex-wrap: wrap; }
+#replay-fairness { overflow-wrap: anywhere; margin-block: 1rem; }
+#replay-fairness ul { padding: 0; list-style: none; }
+#replay-fairness li { padding-block: 0.75rem; border-top: 1px solid var(--line); }
+#replay-fairness p { margin-block: 0.4rem; }
+#replay-fairness button { max-width: 100%; white-space: normal; }
 
 .pin-conflict {
   grid-column: 1 / -1;

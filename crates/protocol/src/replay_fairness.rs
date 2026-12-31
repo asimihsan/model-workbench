@@ -107,7 +107,7 @@ impl Explanation {
             if offset < 128 {
                 let prior = known.insert(source, offset);
                 let pair = pairs.insert((source, destination), offset);
-                for rule in rules {
+                for (i, rule) in rules.iter().enumerate() {
                     let status = rule.positions[offset];
                     if prior.is_some_and(|i| {
                         (rule.positions[i] == Position::Disabled) != (status == Position::Disabled)
@@ -116,7 +116,7 @@ impl Explanation {
                         || (changing
                             && step["action"] == rule.action
                             && status != Position::Satisfied
-                            && step["arguments"] == serde_json::to_value(&rule.arguments).ok()?)
+                            && step["arguments"] == raw["rules"][i]["arguments"])
                     {
                         return None;
                     }

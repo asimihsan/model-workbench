@@ -388,6 +388,29 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#evidence-interpretation")).toContainText("question remains open");
   });
 
+  test("Fair Lock explains intermittent eligibility and links back to the replay", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    await page.locator("#explain-fairness").click();
+    const panel = page.locator("#replay-fairness");
+    await expect(panel).toContainText("Showing 4 of 4 grounded rules");
+    const waiting = panel.locator("li").filter({hasText:"wait forever"});
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toContainText("Weak · acquire(");
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    for (const label of ["Enabled at state","Disabled at state","Satisfied by step"]) {
+      const link = (label.startsWith("Satisfied") ? panel : waiting).getByRole("button",{name:new RegExp(label)}).first();
+      const index = (await link.innerText()).split(" ").at(-1);
+      await link.click();
+      await expect(page.locator("#step-index")).toHaveValue(index);
+      await expect(page.locator("#selected-step")).toBeFocused();
+    }
+    await page.locator("#scenario").selectOption("Strong");
+    await expect(panel).toHaveCount(0);
+  });
+
   test("verified solver keeps temporal replay available and invalidates it on edit", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js", async (route) => {
       const worker = await route.fetch();
@@ -410,6 +433,10 @@ export function registerResultCases({test, expect, ready, example, run}) {
             delete report.witness;
           } else if (input.work_limit === "1000005") {
             delete envelope.ok;
+          } else if (input.work_limit === "1000006") {
+            Object.assign(report.fairness, {grounded_rules:0,rules:[]});
+          } else if (input.work_limit === "1000007") {
+            delete report.fairness;
           }
           response = JSON.stringify(envelope);
         }
@@ -435,7 +462,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await allowance.fill("1000000");
     await expect(page.locator("#stale-result")).toBeVisible();
 
-    for (const limit of ["1000001", "1000002", "1000003", "1000004", "1000005"]) {
+    for (const limit of ["1000001", "1000002", "1000003", "1000004", "1000005", "1000006", "1000007"]) {
       await allowance.fill(limit);
       await page.locator("#replay").click();
       await expect(page.locator("#engine-error")).toContainText("invalid replay evidence");

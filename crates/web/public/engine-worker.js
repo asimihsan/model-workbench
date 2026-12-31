@@ -23,7 +23,18 @@ self.onmessage = async (event) => {
     send({ type: "started", id, revision });
     if (!(await ready)) throw new Error("WASM engine is unavailable");
     const response = session.execute(request.request);
-    JSON.parse(response); // Transport failures never impersonate semantic outcomes.
+    const packet = JSON.parse(response);
+    if (packet.ok === true && packet.report?.kind === "replay") {
+      const replayInput = JSON.parse(request.request);
+      if (replayInput.explain_fairness === true &&
+          (!Object.hasOwn(packet.report,"fairness") ||
+           !session.matches_replay_evidence(replayInput.source,replayInput.trace,JSON.stringify(packet.report)))) {
+        send({type:"result",id,revision,response:JSON.stringify({ok:false,error:{
+          kind:"unsupported_response",message:"The Worker returned invalid replay evidence."
+        }})});
+        return;
+      }
+    }
     send({ type: "result", id, revision, response });
   } catch (error) {
     send({ type: "error", id, revision, message: String(error) });

@@ -120,6 +120,21 @@ execution** beside it. The checker validates the steps against the model.
 The original verdict stays visible. Use **Configuration and traces** to
 replay a saved file instead.
 
+### Why can a waiting client starve?
+
+Choose **Fair Lock**. Check `NoStarvation` in `Weak`. Beside the repeating
+execution, choose **Replay and explain fairness**. Find the `acquire`
+rule with zero satisfying pairs and some enabled positions. Follow
+**Enabled at state** and **Disabled at state**. Who holds the lock
+when the waiting client loses its chance?
+
+Weak fairness requires a turn only if the action stays enabled.
+Strong fairness also covers repeated opportunities. Check the same
+property in `Strong` to test that change across the whole modeled scope.
+The replay alone explains one execution.
+
+### Draw an execution
+
 To draw a failure, choose **Rollback**, `reorderable` and
 `ConvergedWhenQuiescent`. Run the check, choose **View result**, then
 **Draw execution diagram**. Choose **Actual size** to read a small
@@ -254,7 +269,13 @@ agent.
   supplied trace. If the full report exceeds 64 KiB, use **Verify by
   replay** beside the witness. The viewer keeps the states in a local
   worker and displays a compact receipt.
-- `model_workbench_replay_diagram` takes the same inputs as replay.
+  Set `explain_fairness` to `true` to include `report.fairness`.
+  Finite executions return null. For a loop, `replay_fairness_v1`
+  reports the first 32 grounded rules and the first 128 positions
+  per rule. Counts cover the entire loop. A `satisfied` pair also
+  counts as enabled and can carry a different action label.
+  Position zero starts at `loop_start`.
+- `model_workbench_replay_diagram` takes `source`, `trace` and `work_limit`.
   Set `detail` to `full` for the starting state and scenario bindings.
   Omit it or use `explained` for the shorter diagram.
   Read `report.mermaid` as sequence diagram text after `replayed_diagram`.

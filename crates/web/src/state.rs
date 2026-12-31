@@ -139,7 +139,7 @@ impl Inputs {
                 return Err("The loaded trace belongs to an earlier editor source. Reopen it to validate against this source.".into());
             }
             return Ok(
-                json!({"operation":"replay", "source":self.source, "trace":trace, "work_limit":self.work_limit}),
+                json!({"operation":"replay", "explain_fairness":true, "source":self.source, "trace":trace, "work_limit":self.work_limit}),
             );
         }
         if self.scenario.is_empty() || self.property.is_empty() {

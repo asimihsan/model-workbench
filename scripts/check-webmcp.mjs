@@ -144,6 +144,11 @@ try {
     const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};
     const fairness = await invoke("contrast",fairPair);
+    const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace,explain_fairness:true});
+    const rules = fairReplay.report.fairness.rules;
+    if (rules.length !== 4 || !rules.some(rule=>rule.action==="acquire" && rule.strength==="weak" &&
+        rule.enabled_count>0 && rule.satisfied_count===0 && rule.positions.includes("disabled"))) throw Error("Missing intermittent acquisition");
+    if ((await invoke("replay",{...replay,explain_fairness:true})).report.fairness!==null) throw Error("Finite fairness claim");
     const supplied = {...pair,baseline_trace:positional,state:0};
     const inspection = await invoke("contrast",supplied);
     if (inspection.report.baseline.origin !== "supplied" || inspection.report.baseline.result !== null ||

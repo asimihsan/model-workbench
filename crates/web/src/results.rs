@@ -1,4 +1,5 @@
 //! Semantic results remain separate from browser transport status.
+mod fairness;
 mod outcome;
 pub(crate) use outcome::CheckOutcome;
 
@@ -233,6 +234,7 @@ fn Witness(
     } else {
         format!("{}. {}", selected, action_label(&steps[selected - 1]))
     };
+    let fairness = fairness::panel(&report, state);
     let positions = crate::state::loop_positions::LoopPositions::read(&report["lasso"], count);
     let response = Arc::downgrade(&report.0);
     let expand = disclosure.with_value(|saved| {
@@ -277,6 +279,7 @@ fn Witness(
                 </div>
             }
         })}
+        {fairness}
         <div class="step-navigation"><button disabled=selected==0 on:click=move |_|runtime::select_step(selected.saturating_sub(1))>"Previous"</button><label>"State"<input id="step-index" type="number" min="0" max=count.to_string() prop:value=selected.to_string() on:change=move |event|{if let Ok(index)=event_target_value(&event).parse::<usize>(){runtime::select_step(index.min(count));}} /></label><span>{format!("of {count}")}</span><button disabled=selected==count on:click=move |_|runtime::select_step((selected+1).min(count))>"Next"</button></div>
         <ol class="step-list" start=start.to_string()>{(start..end).map(|index|{let label=if index==0{"Initial".into()}else{action_label(&steps[index-1])};view!{<li><button class:active=index==selected on:click=move |_|runtime::select_step(index)>{format!("{index}. {label}")}</button></li>}}).collect_view()}</ol>
         <h4 id="selected-step" tabindex="-1">{caption}</h4>
