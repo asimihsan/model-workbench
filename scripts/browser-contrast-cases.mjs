@@ -98,6 +98,20 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#contrast-result")).toHaveCount(0);
   });
 
+  test("an omitted baseline never links to a substituted blocked action", async ({page}) => {
+    await alterComparison(page,`
+      Object.assign(packet.report.baseline.replay,{trace:null,trace_omitted:true});
+      packet.report.assessment.path.blocked_step.action="publish";
+    `);
+    await ready(page);
+    await example(page,"rollback");
+    await compare(page, {scenario:"reorderable",property:"ConvergedWhenQuiescent",
+      alternative:"fifo",mode:"behavior"});
+    await expect(page.locator("#contrast-blocked")).toContainText("without the inline trace");
+    await expect(page.locator("#contrast-blocked")).not.toContainText("publish");
+    await expect(page.locator("#blocked-link")).toHaveCount(0);
+  });
+
   test("failed contrast details cannot display a selected state", async ({page}) => {
     await alterComparison(page,`
       if (Object.hasOwn(input, "state")) {

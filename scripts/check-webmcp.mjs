@@ -8,7 +8,8 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
-import {contrastMatches,diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
+import {checkBlockedCalls} from "./check-webmcp-contrast.mjs";
+import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {checkBundle} from "./check-webmcp-bundle.mjs";
 import {serveSite} from "./site-server.mjs";
 
@@ -153,10 +154,6 @@ try {
       property:"BedIsWatered",work_limit:"100000"};
     const interrupted = await invoke("contrast",hail);
     if (interrupted.report.assessment.path.blocked_step.action !== "hailFalls") throw Error("Missing storm");
-    reject(hail,interrupted,r=>{
-      r.assessment.property.first_false_state=0;
-      r.assessment.disposition="survives";
-    });
     const blockedCall = repaired.report.assessment.path.blocked_step.call;
     for (const state of [blockedCall-1,blockedCall]) {
       const step = await invoke("contrast",{...supplied,baseline_trace:trace,state});
@@ -267,15 +264,6 @@ try {
       if (accepts(input,report,result.source_sha256)) throw Error("Accepted altered comparison "+mutate);
     }
     for (const change of [
-      r=>r.assessment.path.blocked_step.arguments=[],
-      r=>r.assessment.path.blocked_step.action="publish",
-      r=>r.assessment.path.blocked_step.source_state=0,
-      r=>r.assessment.path.blocked_step.call=1,
-      r=>r.assessment.path.completed_steps=0,
-      r=>r.assessment.path.blocked_step=null,
-      r=>r.assessment.disposition="initial_rejected"
-    ]) reject(pair,repaired,change);
-    for (const change of [
       r=>r.selected_state.baseline=compared[2].report.selected_state.baseline,
       r=>r.selected_state.incoming_call=compared[2].report.selected_state.incoming_call,
       r=>r.selected_state.difference.state=2, r=>r.selected_state.difference=null,
@@ -344,7 +332,7 @@ try {
       await invoke("describe",{source:generated}),
       await invoke("describe",{source:generated.replaceAll(predicate,"Y".repeat(260))}),
       await invoke("describe",{source:"model Demo { sig C predicate P = true scenario S { scope C = exactly 4097 } find instance P in S }"}),
-      repaired,
+      interrupted,repaired,
       await invoke("replay",replay),
       await invoke("replay",{...replay,source:source+" "}),
       await invoke("contrast",{...pair,work_limit:"0"}),
@@ -392,7 +380,7 @@ try {
     ];
   },{source,changed,fair,publishing,backup,delivery,garden});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
-    fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
+    interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
     exercised,blocked,unfinished,violated,nonInvariant,folded,
     verified,pinned,invalidSolver,stalePin,impossible,limitedProof,behavior,reproduced] = answers;
@@ -453,15 +441,7 @@ try {
   for (const receipt of [legacy,legacyEnvelope,legacyPayload]) assert.equal(receipt.status,"valid_replay");
   assert.equal(lasso.report.witness.steps.length,7);
   assert(lasso.report.lasso);
-  const request = {mode:"behavior",baseline:"reorderable",alternative:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
-  for (const corrupt of [
-    r=>delete r.assessment, r=>delete r.alternative.result, r=>r.alternative.result.outcome="unknown",
-    r=>r.alternative.result.selection.scenario="reorderable", r=>r.baseline.result.stats.work="5000001"
-  ]) {
-    const copy = structuredClone(fixed.report);
-    corrupt(copy);
-    assert.equal(contrastMatches(request,copy,fixed.source_sha256),false);
-  }
+  checkBlockedCalls(fixed,interrupted);
   for (const corrupt of [r=>r.selection={}, r=>delete r.witness.initial, r=>r.witness.steps.pop(), r=>r.selection.scenario="fifo"]) {
     const copy = structuredClone(replayed.report);
     corrupt(copy);
