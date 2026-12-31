@@ -250,3 +250,37 @@ test("single edits bind the baseline, scenario, property, pin and allowance",asy
   row.assessment.result.replay={status:"unstarted"};
   await assert.rejects(receiptResult(await packet(),request));
 });
+
+test("a selected fairness pair binds both artifacts to its row and respects the final byte limit",async()=>{
+  const encode=s=>new TextEncoder().encode(s);
+  const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",encode(s))).toHex();
+  const request={operation:"relax_fairness",source:"fixture",scenario:"S",property:"Progress",work_limit:"2",evidence_row:0};
+  const artifact={status:"pair",source:request.source,trace:"é\"\n"};
+  const replay={status:"verified",verified_work:"1",trace_sha256:await digest(artifact.trace)};
+  const source_sha256=await digest(request.source);
+  const row={ordinal:0,edit:{operation:"baseline"},work:"1",assessment:{status:"checked",source_sha256,
+    result:{verdict:"violation",replay}}};
+  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256,pin_sha256:null,
+    scenario:"S",property:"Progress",work_limit:"2",inspection_limit:"5000000",inspection_work:"2",rules:[],
+    remaining:"0",check_work:"1",verified_replay_work:"1",combinations_tested:false,comparison:"complete",evidence:"complete",rows:[row]};
+  const selected_evidence={ordinal:0,artifact};
+  const report={kind:"fairness_relaxation_v1",relaxation,selected_evidence};
+  async function packet(selected=selected_evidence){
+    const raw=JSON.stringify({ok:true,report:{...report,selected_evidence:selected}});
+    return {raw,presentation_sha256:await digest(raw)};
+  }
+  const valid=await packet();
+  const full=await receiptResult(valid,request);
+  assert.equal(full.status,"compared");
+  await assert.rejects(receiptResult(valid,{...request,evidence_row:1}));
+  await assert.rejects(receiptResult(valid,{...request,evidence_row:undefined}));
+  for(const substitute of [{source:"other"},{trace:"other"},{status:"unresolved"},{extra:true}]) {
+    await assert.rejects(receiptResult(await packet({ordinal:0,artifact:{...artifact,...substitute}}),request));
+  }
+  artifact.trace+="a".repeat(65536-encode(JSON.stringify(full)).length);
+  replay.trace_sha256=await digest(artifact.trace);
+  assert.equal(encode(JSON.stringify(await receiptResult(await packet(),request))).length,65536);
+  artifact.trace+="a";
+  replay.trace_sha256=await digest(artifact.trace);
+  assert.deepEqual(await receiptResult(await packet(),request),{status:"output_limit"});
+});

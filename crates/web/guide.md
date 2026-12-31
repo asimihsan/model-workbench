@@ -386,7 +386,13 @@ agent.
   leaves unlabeled rules in place. Inspection has a separate allowance
   of 5,000,000 units. Each violation uses the remaining work to replay
   before the next check. Look for `incomplete` even if all checks finished.
-  The tool returns source and trace digests. Use the CLI to save files.
+  For a verified violation, request `evidence_row` (integer 0 to 63) to
+  get one model and trace. Row 0 is the baseline. When
+  `report.selected_evidence.artifact.status` is `pair`, pass its `source`
+  and `trace` unchanged to `model_workbench_replay`. An earlier pair can
+  remain available if a later replay runs out of work. If the reply exceeds
+  the 64 KiB tool limit, retry without `evidence_row` for the digests and
+  use the CLI to save files. Each request reruns the full comparison.
 - `model_workbench_compare_fairness` takes `source`, `property`, 1 to 64
   ordered `scenarios`, a shared `work_limit` and an optional `instance`.
   Set `reuse_graph` to false to rebuild each graph. Read

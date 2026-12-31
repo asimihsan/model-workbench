@@ -121,6 +121,18 @@ try {
       const partial=await invoke("relax_fairness",{...request,work_limit:short});
       if (partial.status!=="incomplete" || partial.report.relaxation.comparison!=="complete" ||
           partial.report.relaxation.evidence!=="partial") throw Error("Missing relaxation replay cutoff");
+      for(const [evidence_row,expected] of [[0,"no_violation"],[1,"pair"],[3,"replay_unavailable"],[63,"missing_row"]]) {
+        const selection=await invoke("relax_fairness",{...request,work_limit:short,evidence_row});
+        const {ordinal,artifact}=selection.report.selected_evidence;
+        if(ordinal!==evidence_row || artifact.status!==expected ||
+            JSON.stringify(selection.report.relaxation)!==JSON.stringify(partial.report.relaxation))
+          throw Error("Selecting evidence changed the comparison");
+        if(expected==="pair"){
+          const replay=await invoke("replay",{source:artifact.source,trace:artifact.trace,work_limit:request.work_limit});
+          if(replay.status!=="valid_replay" || replay.report.lasso.loop_start!==1)
+            throw Error("Failed to replay the first scheduling change");
+        }
+      }
       if ((await invoke("relax_fairness",args)).status!=="diagnostic") throw Error("Accepted non-temporal relaxation");
     }
     const assumptionReply = await invoke("inspect_fairness",inspect);

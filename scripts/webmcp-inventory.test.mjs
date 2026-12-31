@@ -22,7 +22,7 @@ const inventory = [
   ["ReducedBatch ReducedCheck", "StudySafetyBatch", "", "shared study and certified reduction"],
   ["", "InspectFairness", "inspect_fairness", ""],
   ["Fairness", "CompareFairness", "compare_fairness", ""],
-  ["", "RelaxFairness", "relax_fairness", "download paired evidence"],
+  ["", "RelaxFairness", "relax_fairness", "pairs exceeding the tool output limit"],
   ["", "Continuation", "continuation_choices", ""],
   ["", "", "continuation_check", ""],
   ["CheckRecording", "CheckRecording", "check_recording", ""],

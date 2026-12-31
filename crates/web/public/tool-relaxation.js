@@ -59,6 +59,34 @@ function checkRows(receipt) {
   return comparison === "complete" && evidence === "complete" ? "compared" : "incomplete";
 }
 
+async function verifySelection(report, ordinal, digest) {
+  if (ordinal === undefined) {
+    if (Object.hasOwn(report,"selected_evidence")) throw Error();
+    return;
+  }
+  const selected = report.selected_evidence;
+  if (selected.ordinal !== ordinal || Object.keys(selected).length !== 2) throw Error();
+  const row = report.relaxation.rows[ordinal];
+  const assessment = row?.assessment;
+  const result = assessment?.result;
+  const artifact = selected.artifact;
+  let expected;
+  if (!row) expected = "missing_row";
+  else if (assessment.status !== "checked" || result.verdict === "cutoff") expected = "unresolved";
+  else if (result.verdict === "holds") expected = "no_violation";
+  else if (result.replay.status !== "verified") expected = "replay_unavailable";
+  else if (artifact.status === "size_limit") expected = "size_limit";
+  else {
+    const {source,trace} = artifact;
+    if (artifact.status !== "pair" || Object.keys(artifact).length !== 3 ||
+        typeof source !== "string" || !source || typeof trace !== "string" || !trace ||
+        await digest(source) !== assessment.source_sha256 ||
+        await digest(trace) !== result.replay.trace_sha256) throw Error();
+    return;
+  }
+  if (artifact.status !== expected || Object.keys(artifact).length !== 1) throw Error();
+}
+
 export async function relaxationResult(report, request, digest) {
   const receipt = report.relaxation;
   const pin = request.instance === undefined ? null : await digest(request.instance);
@@ -69,5 +97,6 @@ export async function relaxationResult(report, request, digest) {
       receipt.work_limit !== request.work_limit || receipt.inspection_limit !== "5000000" ||
       units(receipt.inspection_work) > 5000000n || receipt.combinations_tested !== false) throw Error();
   const result = {status:checkRows(receipt),report,source_sha256:receipt.source_sha256};
+  await verifySelection(report,request.evidence_row,digest);
   return new TextEncoder().encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
 }

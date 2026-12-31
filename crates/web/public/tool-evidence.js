@@ -471,7 +471,7 @@ export async function receiptResult(packet, request, local = false) {
       presentation_sha256 !== await digest(raw)) throw Error();
   const {ok,report} = JSON.parse(raw);
   if (request.operation === "relax_fairness") {
-    if (ok !== true) throw Error();
+    if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();
     return relaxationResult(report, request, digest);
   }
   if (request.operation === "compare_fairness") {
