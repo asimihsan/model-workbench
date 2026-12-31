@@ -6,6 +6,7 @@ use crate::{
 use model_workbench_protocol::replay_fairness::{
     Disabling, DisablingRow, Explanation, Position, Rule,
 };
+use model_workbench_protocol::replay_guards::{Edge, Evidence, Guards, Version};
 use model_workbench_protocol::{WorkUnits, diagram::Diagram};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
@@ -24,7 +25,7 @@ impl Session {
             return false;
         };
         let storage = self.storage;
-        if report.get("disabling_edges").is_some()
+        if (report.get("disabling_edges").is_some() || report.get("guards").is_some())
             && (report.get("fairness").is_none() || report["lasso"].is_null())
         {
             return false;
@@ -42,11 +43,21 @@ impl Session {
                 if !evidence.is_null() {
                     return false;
                 }
-            } else if Explanation::from_report(&report)
-                .and_then(|rules| Disabling::from_report(&report, &rules))
-                .is_none()
-            {
-                return false;
+            } else {
+                let Some(edges) = Explanation::from_report(&report)
+                    .and_then(|rules| Disabling::from_report(&report, &rules))
+                else {
+                    return false;
+                };
+                if let Some(raw) = report.get("guards") {
+                    let Ok(limit) = serde_json::from_value::<WorkUnits>(raw["work_limit"].clone())
+                    else {
+                        return false;
+                    };
+                    if Guards::read(raw, &edges, source, limit.0).is_none() {
+                        return false;
+                    }
+                }
             }
         }
         report["trace_sha256"] == crate::lower_hex(&Sha256::digest(trace.as_bytes()))
@@ -57,7 +68,10 @@ impl Session {
 }
 
 pub(super) enum View {
-    Steps { explain_fairness: bool },
+    Steps {
+        explain_fairness: bool,
+        guard_work_limit: Option<WorkUnits>,
+    },
     Diagram(crate::DiagramDetail),
 }
 
@@ -77,10 +91,27 @@ pub(super) fn execute(
     let trace_sha256 = crate::lower_hex(&Sha256::digest(trace.as_bytes()));
     let (report, explanation) = match view {
         View::Steps {
+            explain_fairness: false,
+            guard_work_limit: Some(_),
+        } => return Err(super::bad("guard_work_limit requires explain_fairness")),
+        View::Steps {
             explain_fairness: true,
+            guard_work_limit,
         } => {
-            let observed =
-                crate::replay_with_fairness_transitions(document, trace.as_bytes(), &options)?;
+            let (observed, guards) = if let Some(limit) = guard_work_limit {
+                let result = crate::replay_with_fairness_guards(
+                    document,
+                    trace.as_bytes(),
+                    &options,
+                    limit.0,
+                )?;
+                (result.transitions, Some(guard_report(result.guards, limit)))
+            } else {
+                (
+                    crate::replay_with_fairness_transitions(document, trace.as_bytes(), &options)?,
+                    None,
+                )
+            };
             let details = observed.replay.fairness.map(|rules| {
                 let edges = Disabling::Loop {
                     rules: observed
@@ -92,7 +123,7 @@ pub(super) fn execute(
                         })
                         .collect(),
                 };
-                (explain(rules), edges)
+                (explain(rules), edges, guards)
             });
             (observed.replay.report, Some(details))
         }
@@ -109,9 +140,12 @@ pub(super) fn execute(
                 "lasso": report.lasso, "work": report.work.to_string()
             });
             if let Some(fairness) = explanation {
-                if let Some((rules, edges)) = fairness {
+                if let Some((rules, edges, guards)) = fairness {
                     result["fairness"] = json!(rules);
                     result["disabling_edges"] = json!(edges);
+                    if let Some(guards) = guards {
+                        result["guards"] = json!(guards);
+                    }
                 } else {
                     result["fairness"] = Json::Null;
                 }
@@ -242,6 +276,34 @@ fn explain(observed: crate::ReplayFairness) -> Explanation {
                         }
                     })
                     .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn guard_report(report: crate::ReplayGuardReport, work_limit: WorkUnits) -> Guards {
+    use crate::GuardEvidence as G;
+    Guards {
+        kind: Version::V1,
+        work_limit,
+        work: WorkUnits(report.work),
+        exhausted: report.exhausted,
+        unstarted: report.unstarted,
+        edges: report
+            .edges
+            .into_iter()
+            .map(|edge| Edge {
+                rule: edge.rule,
+                source: edge.source,
+                evidence: match edge.evidence {
+                    G::FalseGuard { span, .. } => Evidence::FalseGuard { span },
+                    G::UnchangedUpdate => Evidence::UnchangedUpdate,
+                    G::RelationWithoutChangingSuccessor => {
+                        Evidence::RelationWithoutChangingSuccessor
+                    }
+                    G::Cutoff => Evidence::Cutoff,
+                    G::Unavailable => Evidence::Unavailable,
+                },
             })
             .collect(),
     }

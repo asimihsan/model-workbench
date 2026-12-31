@@ -70,7 +70,7 @@ fn browser_fairness_outputs_validate_separately_and_reject_wrong_shapes() {
     let checked = report(json!({"operation":"check_verified","source":SOURCE,
         "scenario":"Weak","property":"NoStarvation","solver":"auto"}));
     let replay = report(json!({"operation":"replay","source":SOURCE,
-        "trace":checked["trace"],"explain_fairness":true}));
+        "trace":checked["trace"],"explain_fairness":true,"guard_work_limit":"100000"}));
     assert_eq!(inspected.get("pin_sha256"), Some(&Value::Null));
     let read = |value: Value| serde_json::from_value::<v1::Inspection>(value);
     assert!(read(inspected.clone()).is_ok());
@@ -97,6 +97,11 @@ fn browser_fairness_outputs_validate_separately_and_reject_wrong_shapes() {
             include_str!("../../../schemas/replay-disabling-v1.json"),
             &replay["disabling_edges"],
             "rules",
+        ),
+        (
+            include_str!("../../../schemas/replay-guards-v1.json"),
+            &replay["guards"],
+            "work_limit",
         ),
     ] {
         let schema: Value = serde_json::from_str(schema).unwrap();

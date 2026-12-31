@@ -399,3 +399,61 @@ fn replay_explains_weak_fairness_without_changing_the_budget_or_witness() {
         assert_eq!(stopped["ok"], false);
     }
 }
+
+#[test]
+fn diagnostic_cutoffs_do_not_change_strict_replay() {
+    use model_workbench_protocol::{
+        replay_fairness::{Disabling, Explanation},
+        replay_guards::Guards,
+    };
+    let checked = call(request(FAIR_LOCK, "Weak", "NoStarvation", "auto"));
+    let trace = checked["report"]["trace"].as_str().unwrap();
+    let mut input =
+        json!({"operation":"replay","source":FAIR_LOCK,"trace":trace,"explain_fairness":true});
+    let original = call(input.clone());
+    let report = &original["report"];
+    let disabling =
+        Disabling::from_report(report, &Explanation::from_report(report).unwrap()).unwrap();
+    let mut session = model_workbench::wire::Session::default();
+    input["guard_work_limit"] = json!("1000000");
+    let complete = call(input.clone());
+    let needed = complete["report"]["guards"]["work"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!(needed > 1);
+    for limit in [0, 1, needed - 1, needed, needed + 1] {
+        input["guard_work_limit"] = json!(limit.to_string());
+        let mut response: Value =
+            serde_json::from_str(&session.execute_json(&input.to_string())).unwrap();
+        assert!(session.matches_replay_evidence(FAIR_LOCK, trace, &response["report"].to_string()));
+        let mut forged = response["report"].clone();
+        forged["guards"]["work_limit"] = json!((limit + 1).to_string());
+        assert!(!session.matches_replay_evidence(FAIR_LOCK, trace, &forged.to_string()));
+        let raw = response["report"]
+            .as_object_mut()
+            .unwrap()
+            .remove("guards")
+            .unwrap();
+        assert_eq!(response, original);
+        let parsed = Guards::read(&raw, &disabling, FAIR_LOCK, limit).unwrap();
+        assert_eq!(parsed.exhausted, limit < needed);
+        assert_eq!(parsed.work.0, needed.min(limit));
+        assert!(Guards::read(&raw, &disabling, FAIR_LOCK, limit + 1).is_none());
+        for (field, value) in [
+            ("rule", json!(99)),
+            ("source", json!(99)),
+            (
+                "evidence",
+                json!({"status":"false_guard","span":{"start":1,"end":0}}),
+            ),
+        ] {
+            let mut bad = raw.clone();
+            bad["edges"][0][field] = value;
+            assert!(Guards::read(&bad, &disabling, FAIR_LOCK, limit).is_none());
+        }
+    }
+    input["explain_fairness"] = json!(false);
+    assert_eq!(call(input)["ok"], false);
+}

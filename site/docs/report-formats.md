@@ -175,6 +175,15 @@ on a repeating execution. A finite replay returns null fairness and omits
 the transitions. Schema validation checks the shape of these fields.
 Replay the trace against the model to establish which actions were enabled.
 
+For a repeating trace, the engine accepts an optional decimal string
+`guard_work_limit` alongside `explain_fairness: true`. Validate
+`report.guards` with `replay-guards-v1`. The diagnostic visits retained
+disabling steps in rule order. A false guard can identify a half-open
+UTF-8 byte range in the source. An unchanged update or a relation with
+no changing successor can also disable an action. A cutoff leaves the
+replay intact. Check `exhausted` and `unstarted` before interpreting
+missing details. Finite traces omit this report.
+
 The refinement reader checks counts, source digest formats, and
 failure prefix shapes. Replay against the original two models
 with `replay-refinement` to verify the claimed failure.

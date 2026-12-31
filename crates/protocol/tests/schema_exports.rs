@@ -101,7 +101,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 21] = [
+    let schemas: [(&str, Schema, &[u8]); _] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -191,6 +191,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "replay-disabling-v1",
             reference_schema::<model_workbench_protocol::replay_fairness::Disabling>(),
             include_bytes!("../../../schemas/replay-disabling-v1.json"),
+        ),
+        (
+            "replay-guards-v1",
+            reference_schema::<model_workbench_protocol::replay_guards::Guards>(),
+            include_bytes!("../../../schemas/replay-guards-v1.json"),
         ),
         (
             "fairness-v1",
@@ -469,6 +474,15 @@ fn write_replay_fairness_schema() {
 fn write_replay_disabling_schema() {
     export(
         reference_schema::<model_workbench_protocol::replay_fairness::Disabling>(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_replay_guards_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::replay_guards::Guards>(),
         false,
     );
 }

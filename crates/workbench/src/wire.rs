@@ -163,6 +163,7 @@ enum Request {
     Replay {
         #[serde(default)]
         explain_fairness: bool,
+        guard_work_limit: Option<crate::WorkUnits>,
         source: String,
         trace: String,
         work_limit: Option<String>,
@@ -596,6 +597,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         ),
         Request::Replay {
             explain_fairness,
+            guard_work_limit,
             source,
             trace,
             work_limit,
@@ -604,7 +606,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             &source,
             &trace,
             work_limit,
-            replay::View::Steps { explain_fairness },
+            replay::View::Steps {
+                explain_fairness,
+                guard_work_limit,
+            },
         ),
         Request::ReplayDiagram {
             detail,

@@ -324,6 +324,22 @@ fn check_graph(graph: Graph) -> CheckReport {
             assert_eq!(actual["count"], expected.count);
             assert_eq!(actual["sources"], serde_json::json!(expected.sources));
         }
+        // Both generated actions are relations. Every retained fall in the
+        // independent graph oracle must therefore have no changing successor.
+        let mut guarded = input.clone();
+        guarded["guard_work_limit"] = serde_json::json!("1000000");
+        let mut diagnosed: serde_json::Value =
+            serde_json::from_str(&model_workbench::wire::execute_json(&guarded.to_string()))
+                .unwrap();
+        let raw = diagnosed["report"]
+            .as_object_mut()
+            .unwrap()
+            .remove("guards")
+            .unwrap();
+        assert_eq!(diagnosed, response);
+        assert_eq!(raw["exhausted"], false);
+        let expected:Vec<_>=transitions.disabling_edges.iter().enumerate().flat_map(|(rule,row)|row.sources.iter().map(move |source|serde_json::json!({"rule":rule,"source":source,"evidence":{"status":"relation_without_changing_successor"}}))).collect();
+        assert_eq!(raw["edges"], serde_json::json!(expected));
         let observed = transitions.replay;
         assert_eq!(
             observed.fairness,
