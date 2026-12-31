@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 
@@ -211,7 +211,7 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      const receipt = usesReceipt(request.operation,request.include_trace);
+      const receipt = usesReceipt(request);
       if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
@@ -222,7 +222,7 @@ self.onmessage = async ({data}) => {
         // The receiver also bounds the actual tool result after verification.
         // Leave fixed space for the ordinary wire envelope and its digest.
         // The receiver enforces 64 KiB on the actual exported answer.
-        const packetLimit = request.operation === "check" ? 65536 + 256 : 65536;
+        const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
         if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
           self.postMessage(packet);
         } else {

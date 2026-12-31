@@ -74,6 +74,68 @@ export async function checkPolicy(page, source, packages, fair) {
       property:"Bad",scenario:"S",instance:pick.report.instance_artifact,options:free.options})));
     if (first.report.stats.named_edges!=="0" || JSON.parse(pinned.report.trace).payload.witness.steps.length!==1)
       throw Error("Missing free choice control");
+    // A genuine configuration from the same scenario still cannot be
+    // substituted for the free choice recorded by this execution.
+    const both={...free,include_instance:true};
+    const combined=JSON.parse(session.execute(JSON.stringify(both)));
+    const returned=await invoke({source:free.source,scenario:"S",property:"Bad",
+      work_limit:args.work_limit,include_instance:true,include_trace:true});
+    if (!combined.ok || returned.instance_artifact!==combined.report.instance_artifact ||
+        returned.trace!==first.report.trace || returned.instance_artifact===pick.report.instance_artifact)
+      throw Error("Missing original configuration or trace");
+    combined.report.instance_artifact=pick.report.instance_artifact;
+    combined.report.instance_sha256=await digest(combined.report.instance_artifact);
+    const substituted=JSON.stringify(combined);
+    if (await receiptResult({raw:substituted,presentation_sha256:await digest(substituted)},both)
+        .then(()=>true,()=>false)) throw Error("Accepted a configuration from another execution");
+    const selection={source:free.source,scenario:"S",property:"Pick",work_limit:args.work_limit};
+    const saved=await invoke({...selection,include_instance:true});
+    if (saved.outcome!=="instance_found" || saved.instance_artifact!==pick.report.instance_artifact ||
+        Object.hasOwn(saved,"trace") || Object.hasOwn(await invoke(selection),"instance_artifact") ||
+        (await invoke({...selection,include_instance:true,work_limit:"0"})).instance_artifact!==null)
+      throw Error("Structural configuration export changed the summary");
+    const only={...free,property:"Pick",include_trace:false,include_instance:true};
+    const selected=session.execute(JSON.stringify(only));
+    // Recompute all transport digests to exercise structural rejection.
+    for (const edit of [
+      i=>i.bindings.push(i.bindings[0]), i=>i.bindings[0]=null,
+      i=>i.bindings[0].value={kind:"bool",value:"false"},
+      i=>i.bindings[0].value={kind:"map",value:[[null]]},
+      i=>i.bindings[0].value={kind:"atom",value:{sort:"Absent",name:"X"}},
+      i=>i.extra=true, i=>i.scope={Another:["X"]}
+    ]) {
+      const copy=JSON.parse(selected);
+      const artifact=JSON.parse(copy.report.instance_artifact);
+      edit(artifact.payload.instance);
+      artifact.sha256=await digest(JSON.stringify(artifact.payload));
+      copy.report.instance_artifact=JSON.stringify(artifact);
+      copy.report.instance_sha256=await digest(copy.report.instance_artifact);
+      const malformed=JSON.stringify(copy);
+      if (await receiptResult({raw:malformed,presentation_sha256:await digest(malformed)},only)
+          .then(()=>true,()=>false)) throw Error("Malformed instance passed ordinary receipt validation");
+    }
+    for (const [type,condition] of [["TotalMap<Key,Bool>","true"],["Set<Key>","A in mapping and B in mapping"]]) {
+      const request={...only,source:`model Test { enum Key { A, B } const mapping: ${type}
+        predicate Pick = ${condition} scenario S {} find instance Pick in S }`};
+      const raw=session.execute(JSON.stringify(request));
+      const accepted=await receiptResult({raw,presentation_sha256:await digest(raw)},request);
+      const swapped=JSON.parse(raw);
+      const artifact=JSON.parse(accepted.instance_artifact);
+      const entries=artifact.payload.instance.bindings[0].value.value;
+      if (entries.length!==2) throw Error("Need two entries to test canonical order");
+      entries.reverse();
+      artifact.sha256=await digest(JSON.stringify(artifact.payload));
+      swapped.report.instance_artifact=JSON.stringify(artifact);
+      swapped.report.instance_sha256=await digest(swapped.report.instance_artifact);
+      const malformed=JSON.stringify(swapped);
+      if (await receiptResult({raw:malformed,presentation_sha256:await digest(malformed)},request)
+          .then(()=>true,()=>false)) throw Error("Accepted reversed "+type);
+    }
+    const verifier=(await api.getTools()).find(t=>t.name==="model_workbench_check_verified");
+    const pinReply=await api.executeTool(verifier,{...selection,property:"Bad",solver:"auto",instance:saved.instance_artifact});
+    const pinResult=typeof pinReply==="string"?JSON.parse(pinReply):pinReply;
+    if (pinResult.report?.pin_sha256!==await digest(saved.instance_artifact) ||
+        pinResult.report.trace!==pinned.report.trace) throw Error("Cannot verify exported configuration");
     first.report.trace=pinned.report.trace;
     const swapped=JSON.stringify(first);
     const accepted=await receiptResult({raw:swapped,presentation_sha256:await digest(swapped)},free)
@@ -87,6 +149,14 @@ export async function checkPolicy(page, source, packages, fair) {
         (await invoke({...large(11975),include_trace:false})).stats.work !== exact.stats.work) {
       throw Error("Ordinary trace boundary");
     }
+    // The wire response carries two extra digests and the presentation
+    // receipt. Neither should reduce the user's 64 KiB answer allowance.
+    const withBoth = n => ({...large(n),include_instance:true,property:args.property+"X",
+      source:large(n).source.replaceAll(args.property,args.property+"X")});
+    const complete=await invoke(withBoth(11838));
+    if (complete.outcome!=="violation" || !complete.trace || !complete.instance_artifact ||
+        new TextEncoder().encode(JSON.stringify(complete)).length!==65536 ||
+        (await invoke(withBoth(11839))).status!=="output_limit") throw Error("Combined artifact boundary");
     // A DAG admits structured search. Its independent Boolean gives projection
     // an unread axis. Rollback admits neither request.
     const dag = {source:"model G { sig V const edges: Rel<V,V> const unused: Bool fact Dag = acyclic(edges) predicate Pick = true scenario S {scope V = exactly 2} find instance Pick in S }",
@@ -95,9 +165,10 @@ export async function checkPolicy(page, source, packages, fair) {
       for (const execution of ["auto","enumerate"]) {
         for (const work_limit of ["0","50000"]) {
           const options = {generation,execution,work_limit};
-          const answer = await invoke({...dag,...options});
+          const answer = await invoke({...dag,...options,include_instance:true});
           const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",...dag,options})));
-          if (!raw.ok || answer.outcome !== (work_limit === "0" ? "cutoff" : "instance_found") ||
+          if (!raw.ok || answer.instance_artifact !== raw.report.instance_artifact ||
+              answer.outcome !== (work_limit === "0" ? "cutoff" : "instance_found") ||
               answer.status !== (work_limit === "0" ? "cutoff" : "checked") ||
               answer.generation !== generation || answer.execution.mode !== execution ||
               answer.stats.work !== raw.report.stats.work || answer.engine !== raw.report.engine ||
@@ -174,7 +245,11 @@ export async function checkPolicy(page, source, packages, fair) {
       }
     }
     const pair = {...placement,scenario:"Pair",work_limit:"50000",canonical_keys:keys};
-    if ((await invoke(pair)).outcome !== "instance_found" ||
+    const placed = await invoke({...pair,include_instance:true});
+    const placementReport = JSON.parse(session.execute(JSON.stringify({operation:"check",...placement,
+      scenario:"Pair",options:{work_limit:"50000",symmetry:{keys}}})));
+    if (placed.outcome !== "instance_found" || !placed.instance_artifact ||
+        placed.instance_artifact !== placementReport.report.instance_artifact ||
         (await invoke({...pair,work_limit:"0"})).status !== "cutoff" ||
         (await invoke({...pair,generation:"projected"})).kind !== "unsupported") throw Error("Canonical controls");
     const catalog = {source:packages,scenario:"inferred",property:"VersionClash",work_limit:"5000000"};

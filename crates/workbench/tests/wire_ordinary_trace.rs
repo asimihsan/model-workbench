@@ -99,3 +99,44 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn exported_configuration_can_be_consumed_without_changing_search(
+        wanted in any::<bool>(), extra in 0usize..4, with_trace in any::<bool>(), budget in 0u64..100
+    ) {
+        let unused=(0..extra).map(|i|format!("const unused{i}: Bool ")).collect::<String>();
+        let source=format!("model Choice {{ const key: Bool {unused} predicate Pick = key == {wanted} scenario S {{}} find instance Pick in S }}");
+        let mut session=Session::default();
+        let mut request=json!({"operation":"check","source":source,"property":"Pick","scenario":"S","options":{"work_limit":budget.to_string()}});
+        let full:Value=serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+        assert_eq!(full["ok"],true,"{full}");
+        request["include_instance"]=json!(true);
+        request["include_trace"]=json!(with_trace);
+        let raw=session.execute_json(&request.to_string());
+        let answer:Value=serde_json::from_str(&raw).unwrap();
+        assert_eq!(answer["ok"],true,"{answer}");
+        assert_eq!(session.presentation_sha256(),Some(hash(&raw)));
+        let row=&answer["report"];
+        assert_eq!(row["kind"],"check_artifacts_v1");
+        for field in ["stats","selection","outcome","instance_artifact"] {
+            assert_eq!(row.get(field).unwrap(),&full["report"][field]);
+        }
+        assert_eq!(row.get("trace").is_some(),with_trace);
+        assert!(row.get("instance").is_none());
+        if let Some(bytes)=row["instance_artifact"].as_str(){
+            let doc=model_workbench::prepare(&source).unwrap();
+            let instance=model_workbench::decode_instance(&doc,bytes.as_bytes()).unwrap();
+            let portable=model_workbench_protocol::configuration::ConfigurationArtifact::read_canonical(bytes.as_bytes()).unwrap();
+            assert_eq!(portable.payload.instance,instance);
+            assert_eq!(instance.bindings.len(),extra+1);
+            let pinned=model_workbench::check_instance(&doc,"S","Pick",&instance,Some(5000)).unwrap();
+            assert_eq!(pinned.outcome,model_workbench::Outcome::InstanceFound);
+            assert_eq!(row["instance_sha256"],hash(bytes));
+        }else{
+            assert_eq!(row["outcome"],"cutoff");
+            assert_eq!(row.get("instance_sha256"),Some(&Value::Null));
+        }
+    }
+}

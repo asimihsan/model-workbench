@@ -106,3 +106,59 @@ pub(crate) fn valid_digest(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
+
+impl ConfigurationArtifact {
+    /// Read the exact compact encoding emitted by ordinary checks. This rejects
+    /// duplicate keys, positional structs and unordered collections. The caller
+    /// still checks digests, source identity and scenario admission separately.
+    pub fn read_canonical(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > INSTANCE_BYTE_LIMIT {
+            return None;
+        }
+        let artifact: Self = serde_json::from_slice(bytes).ok()?;
+        let instance = &artifact.payload.instance;
+        let mut names = BTreeSet::new();
+        (artifact.version == 1
+            && valid_digest(&artifact.sha256)
+            && valid_digest(&artifact.payload.source_sha256)
+            && !artifact.payload.model.is_empty()
+            && !artifact.payload.origin_scenario.is_empty()
+            && instance.scope.iter().all(|(sort, atoms)| {
+                let mut seen = BTreeSet::new();
+                !sort.is_empty() && atoms.iter().all(|a| !a.is_empty() && seen.insert(a))
+            })
+            && instance.bindings.iter().all(|binding| {
+                !binding.name.is_empty()
+                    && names.insert(&binding.name)
+                    && canonical_value(&binding.value, &instance.scope, 1, &mut 4096)
+            })
+            && serde_json::to_vec(&artifact).ok()? == bytes)
+            .then_some(artifact)
+    }
+}
+
+fn canonical_value(
+    value: &crate::Value,
+    scope: &crate::Scope,
+    depth: usize,
+    remaining: &mut usize,
+) -> bool {
+    use crate::Value;
+    // Match the engine's per-binding materialization and nesting limits.
+    if depth > 32 || *remaining == 0 {
+        return false;
+    }
+    *remaining -= 1;
+    let mut child = |v: &Value| canonical_value(v, scope, depth + 1, remaining);
+    match value {
+        Value::Bool(_) | Value::Nat(_) => true,
+        Value::Atom(a) => scope
+            .get(&a.sort)
+            .is_some_and(|names| names.contains(&a.name)),
+        Value::Seq(items) | Value::Record(items) => items.iter().all(child),
+        Value::Set(items) => items.is_sorted_by(|a, b| a < b) && items.iter().all(child),
+        Value::Map(items) => {
+            items.is_sorted_by(|a, b| a.0 < b.0) && items.iter().all(|(k, v)| child(k) && child(v))
+        }
+    }
+}

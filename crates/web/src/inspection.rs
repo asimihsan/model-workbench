@@ -424,3 +424,13 @@ pub fn valid_reduced_receipt(raw: &str) -> bool {
     };
     Run::read(&reply["report"], sha256).is_some()
 }
+
+/// Read a compact configuration without granting semantic trust to a receipt.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn valid_configuration_receipt(raw: &str) -> bool {
+    raw.len() <= 65_536
+        && model_workbench_protocol::configuration::ConfigurationArtifact::read_canonical(
+            raw.as_bytes(),
+        )
+        .is_some()
+}

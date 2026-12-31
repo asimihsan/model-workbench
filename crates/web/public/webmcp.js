@@ -28,7 +28,7 @@ const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:t
 const optional = {
   replay:["explain_fairness","guard_work_limit"],
   replay_diagram:["detail"],
-  check:["generation","execution","canonical_keys","include_trace"],
+  check:["generation","execution","canonical_keys","include_trace","include_instance"],
   check_all:["scenarios","properties"],
   describe:["include_action_locations","include_fairness_groups","include_reduction_choices"],
   check_verified:["instance"],
@@ -52,6 +52,7 @@ const fields = {
     include_action_locations:{type:"boolean",
     description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
   check: {source, scenario:name, property:name, work_limit,
+    include_instance:{type:"boolean",description:"Return instance_artifact as exact JSON text when this check selected a configuration, otherwise null. Pass unchanged as instance to check_verified."},
     include_trace:{type:"boolean",description:"Return the exact trace for a witnessed execution, otherwise null. Replay separately. Omit for a compact summary."},
     canonical_keys:{...batchNames,description:"Ordered names of 1–32 distinct maps that uniquely identify anonymous rows. Do not combine with projected generation."},
     generation:{type:"string",enum:["auto","generic","structured","projected"],
@@ -114,7 +115,7 @@ const descriptions = {
   continuation_choices:"Replay a temporal failure prefix and list concrete next steps. Supply report.trace and report.instance_artifact from check_verified. Truncated and cutoff lists do not establish absence. Choices alone cannot establish fairness.",
   continuation_check:"Check one exact next step after a temporal failure prefix. Inspect report.outcome for this obligation only. Replay report.failure_trace for fair_failure. A cutoff is inconclusive.",
   describe:"List state variables and declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
-  check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Set include_trace to pass trace unchanged to replay or replay_diagram. Retry without it on output_limit.",
+  check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Set include_trace to pass trace unchanged to replay or replay_diagram. Set include_instance to pin the selected configuration. Retry without artifacts on output_limit.",
   contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Use observables in behavior mode to track variable differences before a blocked call. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
   shorten_loop:"Remove exact copies of a repeated temporal loop under a shared work limit. Only shortened returns a replacement trace, after independent strict replay. Unchanged does not establish global minimality. Cutoff names the interrupted phase.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Use explain_fairness with an optional separate guard_work_limit to diagnose disabling steps. Incomplete diagnoses do not change replay validity.",
@@ -251,7 +252,7 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!usesReceipt(input.operation,input.include_trace)) return finish(event.data);
+        if (!usesReceipt(input)) return finish(event.data);
         receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);

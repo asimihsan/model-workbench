@@ -93,7 +93,7 @@ export function ordinarySummary(report,request) {
       execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
       !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
       (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
-  if (request.operation !== "check" || report.kind !== (request.include_trace ? "check_trace_v1" : "check") ||
+  if (request.operation !== "check" || report.kind !== (request.include_instance ? "check_artifacts_v1" : request.include_trace ? "check_trace_v1" : "check") ||
       typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
       Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||
       !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
@@ -101,6 +101,27 @@ export function ordinarySummary(report,request) {
   return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
     work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution,
     ...(canonical_keys ? {canonical_keys} : {})};
+}
+
+// A structural counterexample can select a configuration without a trace.
+// For a behavioral witness require the same free choices in both envelopes.
+async function ordinaryInstanceMatches(report, sourceHash, digest) {
+  const {instance_artifact,selection,outcome,trace} = report;
+  const selected = ["instance_found","violation","found"].includes(outcome);
+  if (instance_artifact === null) return !selected;
+  if (!selected) return false;
+  const {version,sha256,payload} = JSON.parse(instance_artifact);
+  if (!await globalThis.WorkbenchUiReady) return false;
+  const ui=await import("./pkg/ui.js");
+  if (!ui.valid_configuration_receipt(instance_artifact)) return false;
+  const {scope,bindings} = payload.instance;
+  return version === 1 && payload.source_sha256 === sourceHash && payload.model === selection.model &&
+    payload.origin_scenario === selection.scenario && sameJson(scope,selection.scope) &&
+    Array.isArray(bindings) && Array.isArray(selection.bindings) &&
+    selection.bindings.every(fixed=>bindings.some(actual=>sameJson(fixed,actual))) &&
+    (trace == null || sameJson(tracePayload(trace).bindings,bindings)) &&
+    JSON.stringify({version,sha256,payload}) === instance_artifact &&
+    await digest(JSON.stringify(payload)) === sha256;
 }
 
 export async function ordinaryTraceMatches(report, sourceHash, digest) {
@@ -488,10 +509,14 @@ export function shorteningResult(packet, request, local = false) {
   return receiptResult(packet,{...request,operation:"shorten_loop"},local);
 }
 
+// Internal envelope, two artifact digests and the presentation digest
+// add up to 261 bytes. The exported answer retains its own 64 KiB cap.
+export const ordinaryPacketLimit = 65536 + 320;
+
 // The worker and its caller must agree on which successful replies carry
 // the original response bytes instead of a summarized tool result.
-export function usesReceipt(operation,includeTrace) {
-  if (operation === "check") return includeTrace === true;
+export function usesReceipt({operation,include_trace,include_instance}) {
+  if (operation === "check") return include_trace === true || include_instance === true;
   return ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction",
     "check_reduced_safety","check_recording"].includes(operation);
 }
@@ -510,18 +535,29 @@ export async function receiptResult(packet, request, local = false) {
     throw Error();
   }
   const {raw,presentation_sha256} = packet;
-  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? 65536 + 192 : 65536) ||
+  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? ordinaryPacketLimit - 64 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
-  if (request.operation === "check" && request.include_trace === true) {
+  if (request.operation === "check" && usesReceipt(request)) {
     const source_sha256 = await digest(request.source);
-    if (ok !== true || encoder.encode(raw).length + 64 > 65536 + 256 ||
+    if (ok !== true || encoder.encode(raw).length + 64 > ordinaryPacketLimit ||
         report.source_sha256 !== source_sha256 || report.work_limit !== request.options.work_limit ||
-        report.generation !== request.options.generation ||
-        report.trace_sha256 !== (report.trace === null ? null : await digest(report.trace)) ||
-        !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
-    const result = {...ordinarySummary(report,request),source_sha256,trace:report.trace};
+        report.generation !== request.options.generation) throw Error();
+    const result = {...ordinarySummary(report,request),source_sha256};
+    for (const [flag,key,hash] of [["include_trace","trace","trace_sha256"],
+        ["include_instance","instance_artifact","instance_sha256"]]) {
+      if (!request[flag]) {
+        if (Object.hasOwn(report,key) || Object.hasOwn(report,hash)) throw Error();
+        continue;
+      }
+      const value = report[key];
+      if (value !== null && typeof value !== "string" ||
+          report[hash] !== (value === null ? null : await digest(value))) throw Error();
+      result[key] = value;
+    }
+    if (request.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
+    if (request.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   if (request.operation === "check_recording") {

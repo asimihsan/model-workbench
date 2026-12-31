@@ -246,7 +246,17 @@ agent.
   The check itself does not run replay. A successful request for a trace
   returns `null` in that field when there is no execution witness.
   Inspect the outcome separately. A cutoff is inconclusive.
-  Omit the flag for a summary or retry without it after `output_limit`.
+  To check another property on the same configuration, set
+  `"include_instance": true`. Pass the returned `instance_artifact` string
+  unchanged as `instance` to `model_workbench_check_verified`. Keep the
+  source and scenario and select the other property with solver `auto`.
+  The new verdict applies only to the pinned configuration.
+
+  You can request both artifacts together. A structural search can find
+  an instance without an execution trace. When the check selects no
+  configuration, the requested `instance_artifact` is `null`. Omit both
+  flags for a summary or retry without them after `output_limit`.
+
   Two optional settings default to `auto`. Use `generation` to require
   `generic` or `structured` configuration generation. For a structural
   query, `projected` can use one representative for each unread constant.
@@ -254,12 +264,14 @@ agent.
   reported search. If every constant matters, coverage stays `labeled` even
   with `projected`. An unsupported request produces a diagnostic. A cutoff
   can occur before the engine selects a generator.
+
   To cross-check Rollback, repeat the FIFO check with
   `"execution": "enumerate"`. This enumerates initial states.
   Rollback still applies its guarded `when` updates. For models with
   relational `where` actions, this setting also enumerates candidate
   destinations. Compare the verdict and `stats.work` with the default.
   The `execution` object describes which shortcuts were available.
+
   For the package example above, pass `"canonical_keys": ["name","version"]`.
   Supply one to 32 distinct map names in order. Omit this option for
   projected generation. Read `coverage` before interpreting the count.

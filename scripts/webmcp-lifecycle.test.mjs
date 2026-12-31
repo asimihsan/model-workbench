@@ -33,7 +33,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
   assert.equal(check.inputSchema.properties.include_trace?.type,"boolean");
-  for (const options of [{include_trace:"true"},{include_trace:null},{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
+  assert.equal(check.inputSchema.properties.include_instance?.type,"boolean");
+  for (const options of [{include_instance:"true"},{include_instance:null},{include_trace:"true"},{include_trace:null},{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",...options})).status,"invalid_input");
   }
   assert.equal(check.inputSchema.properties.canonical_keys.uniqueItems,true);
