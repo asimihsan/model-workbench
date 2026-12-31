@@ -1,156 +1,10 @@
-//! Legacy check result shared by check, batch, contrast, and fairness.
-
-use model_workbench::{
-    CheckReport, CheckStatistics, Coverage, CutoffProgress, ExecutionInfo, GenerationEngine,
-    Instance, InvariantInstanceProgress, Judgement, Outcome, SelectionInfo, WorkUnits,
-};
-use serde::Serialize;
-
-use crate::render;
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
-enum Verdict {
-    Holds,
-    Found,
-    Violation,
-    Unreachable,
-    InstanceFound,
-    InstanceNotFound,
-    Cutoff,
-}
-
-impl From<Outcome> for Verdict {
-    fn from(value: Outcome) -> Self {
-        match value {
-            Outcome::Holds => Self::Holds,
-            Outcome::Found => Self::Found,
-            Outcome::Violation => Self::Violation,
-            Outcome::Unreachable => Self::Unreachable,
-            Outcome::InstanceFound => Self::InstanceFound,
-            Outcome::InstanceNotFound => Self::InstanceNotFound,
-            Outcome::Cutoff => Self::Cutoff,
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Progress {
-    InvariantCutoff {
-        completed_instances: WorkUnits,
-        active: Option<ActiveProgress>,
-    },
-    TemporalCutoff {
-        phase: &'static str,
-        graph_complete: bool,
-    },
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct ActiveProgress {
-    initial_states_complete: bool,
-    discovered: WorkUnits,
-    predicate_checked: WorkUnits,
-    fully_expanded: WorkUnits,
-    waiting: WorkUnits,
-    partial_source: Option<PartialSource>,
-    recent_checked_layers: Vec<Layer>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct PartialSource {
-    ordinal: WorkUnits,
-    depth: WorkUnits,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Layer {
-    depth: WorkUnits,
-    states: WorkUnits,
-}
-
-impl From<&InvariantInstanceProgress> for ActiveProgress {
-    fn from(progress: &InvariantInstanceProgress) -> Self {
-        Self {
-            initial_states_complete: progress.initial_states_complete,
-            discovered: WorkUnits(progress.discovered),
-            predicate_checked: WorkUnits(progress.predicate_checked),
-            fully_expanded: WorkUnits(progress.fully_expanded),
-            waiting: WorkUnits(progress.waiting),
-            partial_source: progress.partial_source.map(|source| PartialSource {
-                ordinal: WorkUnits(source.ordinal),
-                depth: WorkUnits(source.depth),
-            }),
-            recent_checked_layers: progress
-                .recent_checked_layers
-                .iter()
-                .map(|layer| Layer {
-                    depth: WorkUnits(layer.depth),
-                    states: WorkUnits(layer.states),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<&CutoffProgress> for Progress {
-    fn from(progress: &CutoffProgress) -> Self {
-        match progress {
-            CutoffProgress::Invariant(snapshot) => Self::InvariantCutoff {
-                completed_instances: WorkUnits(snapshot.completed_instances),
-                active: snapshot.active.as_ref().map(ActiveProgress::from),
-            },
-            CutoffProgress::Temporal(phase) => Self::TemporalCutoff {
-                phase: render::temporal_phase(*phase),
-                graph_complete: phase.graph_complete(),
-            },
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct CheckResult<'a> {
-    selection: &'a SelectionInfo,
-    verdict: Verdict,
-    expectation: Option<Verdict>,
-    judgement: Option<Judgement>,
-    generation: GenerationEngine,
-    coverage: Coverage,
-    execution: ExecutionInfo,
-    instance: Option<&'a Instance>,
-    has_witness: bool,
-    stats: CheckStatistics,
-    progress: Option<Progress>,
-}
+//! Compatibility checks against the shared version 1 payload.
+pub(crate) use model_workbench::wire::legacy_result as report_json;
 
 #[cfg(test)]
+use model_workbench_protocol::check::v1::CheckResult;
+#[cfg(test)]
 mod schema;
-
-pub(crate) fn report_json<'a>(
-    report: &'a CheckReport,
-    progress: Option<&CutoffProgress>,
-) -> impl Serialize + 'a {
-    CheckResult {
-        selection: &report.selection,
-        verdict: report.outcome.into(),
-        expectation: report.expectation.map(|item| item.outcome().into()),
-        judgement: report.judgement(),
-        generation: report.engine,
-        coverage: report.coverage,
-        execution: report.execution,
-        instance: report.instance.as_ref(),
-        has_witness: report.witness.is_some(),
-        stats: report.stats.into(),
-        progress: progress.map(Progress::from),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -159,7 +13,9 @@ mod tests {
     };
     use serde_json::{json, to_value};
 
-    use super::*;
+    use crate::render;
+    use model_workbench::{CutoffProgress, InvariantInstanceProgress, Outcome};
+    use model_workbench_protocol::check::v1::{Progress, Verdict};
 
     #[test]
     fn legacy_verdict_words_match_the_contract_and_text() {

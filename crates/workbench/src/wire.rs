@@ -9,10 +9,12 @@ mod continuation;
 mod contrast;
 #[cfg(feature = "branch-observation-study")]
 mod coverage;
+mod legacy;
 #[cfg(feature = "model-session-study")]
 mod recording_check;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
+pub use legacy::{legacy_result, temporal_phase};
 mod replay;
 mod session;
 mod shortening;

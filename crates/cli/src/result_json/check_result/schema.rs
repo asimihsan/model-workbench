@@ -63,7 +63,12 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
             && row["query"]["property"] == "NoStarvation"
             && row["result"]["verdict"] == "violation"
     }));
+    let round_trip = |value: &Value| {
+        let report: CheckResult<'static> = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(report).unwrap(), *value);
+    };
     for row in rows {
+        round_trip(&row["result"]);
         validator
             .validate(&row["result"])
             .unwrap_or_else(|error| panic!("{error}: {row}"));
@@ -104,6 +109,7 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
     assert_eq!(actual["verdict"], "cutoff");
     assert_eq!(actual["progress"]["kind"], "invariant_cutoff");
     validator.validate(actual).unwrap();
+    round_trip(actual);
 
     let mut invalid = actual.clone();
     invalid.as_object_mut().unwrap().remove("verdict");
@@ -127,6 +133,10 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
         ("1\n", false),
     ] {
         invalid["stats"]["work"] = json!(value);
+        assert_eq!(
+            serde_json::from_value::<CheckResult<'static>>(invalid.clone()).is_ok(),
+            accepted
+        );
         assert_eq!(
             validator.is_valid(&invalid),
             accepted,

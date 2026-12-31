@@ -1,4 +1,5 @@
 mod map_delta;
+pub(crate) use model_workbench::wire::temporal_phase;
 
 use std::io::{self, Write};
 
@@ -146,18 +147,6 @@ pub(crate) fn cutoff_progress(
         )?;
     }
     Ok(())
-}
-
-pub(crate) fn temporal_phase(phase: model_workbench::TemporalCutoffPhase) -> &'static str {
-    use model_workbench::TemporalCutoffPhase;
-    match phase {
-        TemporalCutoffPhase::GraphConstruction => "graph-construction",
-        TemporalCutoffPhase::Fairness => "fairness",
-        TemporalCutoffPhase::ResponseScan => "response-scan",
-        TemporalCutoffPhase::SuffixReachability => "suffix-reachability",
-        TemporalCutoffPhase::FairScc => "fair-scc",
-        TemporalCutoffPhase::Witness => "witness",
-    }
 }
 
 /// The verdict word the report prints.
