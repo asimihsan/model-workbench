@@ -120,6 +120,16 @@ execution** beside it. The checker validates the steps against the model.
 The original verdict stays visible. Use **Configuration and traces** to
 replay a saved file instead.
 
+### Can I remove a repeated loop from a trace?
+
+Try **Fair Lock** with `NoStarvation` in `Weak`. Run the check and choose
+**Shorten repeated loop** beside the witness. The first step stays.
+The next three steps repeat twice, so seven steps become four. Workbench
+checks the original, looks for an exact repetition of the loop, then
+checks any shorter trace against the same model. Choose **Save shorter
+trace** to keep a separate file. The original stays on screen. If the
+loop has no exact repetition, a different path might still be shorter.
+
 ### Why can a waiting client starve?
 
 Choose **Fair Lock** and select `NoStarvation` in `Weak`.

@@ -2,6 +2,38 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
+  test("shorten the Fair Lock loop without replacing the seven-step witness", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/nested/workbench/?example=fair-lock");
+    await run(page,"violation");
+    await page.locator("#step-index").fill("6");
+    await page.locator("#step-index").press("Tab");
+    const shorten = page.getByRole("button",{name:"Shorten repeated loop"});
+    await shorten.click();
+    const panel=page.locator(".replay-diagram");
+    await expect(panel).toContainText("Reduced 7 steps to 4");
+    await expect(page.locator("#step-index")).toHaveValue("6");
+    const capture=async button=>{
+      const download=page.waitForEvent("download");
+      await button.click();
+      return readFileSync(await (await download).path(),"utf8");
+    };
+    const trace=await capture(panel.getByRole("button",{name:"Save shorter trace"}));
+    await page.locator(".advanced summary").click();
+    const original=JSON.parse(await capture(page.locator("#save-trace"))).payload;
+    const kept=JSON.parse(trace).payload;
+    expect(original.witness.steps.length).toBe(7);
+    expect(kept).toEqual({...original,witness:{...original.witness,steps:original.witness.steps.slice(0,4)}});
+    await page.locator("#trace-file").setInputFiles({name:"shorter.trace.json",mimeType:"application/json",buffer:Buffer.from(trace)});
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await shorten.click();
+    await expect(panel).toContainText("No exact loop repetition found");
+    await expect(panel.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
+  });
+
   test("late sticky navigation measurement keeps the focused lease guide readable", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await page.addInitScript(()=>{

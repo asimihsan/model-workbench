@@ -61,13 +61,15 @@ function markdownControls(report, current) {
   return [copy, download, feedback];
 }
 
-export function draw(host, source, trace, work_limit, render = true, detail = "explained") {
+export function draw(host, source, trace, work_limit, operation = "replay_diagram", detail = "explained") {
+  const render = operation === "replay_diagram";
+  const shorten = operation === "local_shorten";
   active.get(host)?.();
   let worker, timer, frame, port;
   const status = host.querySelector("[role=status]");
   const controls = host.querySelector(".replay-controls");
-  const trigger = document.getElementById(render ? "draw-replay" : "replay-witness");
-  status.textContent = "Replaying this execution…";
+  const trigger = document.getElementById(shorten ? "shorten-loop" : render ? "draw-replay" : "replay-witness");
+  status.textContent = shorten ? "Checking for exact loop repetitions…" : "Replaying this execution…";
   const watch = new MutationObserver(() => { if (!host.isConnected) close(); });
   const close = () => {
     clearTimeout(timer);
@@ -80,9 +82,9 @@ export function draw(host, source, trace, work_limit, render = true, detail = "e
   };
   active.set(host, close);
   watch.observe(document.body, {childList:true,subtree:true});
-  const cancel = button(render ? "Cancel diagram" : "Cancel replay", () => {
+  const cancel = button(shorten ? "Cancel shortening" : render ? "Cancel diagram" : "Cancel replay", () => {
     close();
-    status.textContent = render
+    status.textContent = shorten ? "Original execution kept." : render
       ? (cancel.textContent === "Close diagram" ? "Diagram closed." : "Diagram cancelled.")
       : "Replay cancelled.";
   });
@@ -93,7 +95,7 @@ export function draw(host, source, trace, work_limit, render = true, detail = "e
     close();
     status.textContent = message;
   };
-  const label = render ? "Diagram" : "Replay";
+  const label = shorten ? "Loop shortening" : render ? "Diagram" : "Replay";
   const unavailable = () => fail(label + " unavailable. Inspect the witness below or try again.");
   timer = setTimeout(() => fail(label + " timed out. The check result is unchanged."), 30000);
   try {
@@ -103,6 +105,30 @@ export function draw(host, source, trace, work_limit, render = true, detail = "e
       worker.terminate();
       if (!current()) return;
       if (data?.status === "diagnostic") return fail(label + " unavailable. " + data.message);
+      if (shorten) {
+        const outcome = data?.report?.outcome;
+        if (!outcome || outcome.status !== data.status) return unavailable();
+        const cost = data.report.work + " work units.";
+        if (data.status === "cutoff") {
+          const phase = {original_replay:"the original replay",repetition_scan:"the repetition scan",
+            retained_replay:"replay of the shorter trace"}[outcome.phase];
+          return fail("Work limit reached during " + phase + ". Original execution kept. " + cost);
+        }
+        if (data.status === "unchanged") {
+          return fail("Replay verified. No exact loop repetition found. " + cost);
+        }
+        if (data.status !== "shortened" || typeof outcome.trace !== "string") return unavailable();
+        clearTimeout(timer);
+        status.textContent = "Replayed both traces. Reduced " + outcome.original_steps + " steps to " +
+          outcome.retained_steps + ". The original stays on screen. " + cost;
+        const download = button("Save shorter trace", () => {
+          if (current()) save(outcome.trace,"shorter.trace.json");
+        });
+        const restoreFocus = document.activeElement === cancel;
+        controls.replaceChildren(download);
+        if (restoreFocus) download.focus();
+        return;
+      }
       if (!render) {
         if (data?.status !== "replay_receipt") return unavailable();
         const count = data.steps;
@@ -148,12 +174,12 @@ export function draw(host, source, trace, work_limit, render = true, detail = "e
       }, {once:true});
       const toggle = button(detail === "full" ? "Show changes only" : "Show initial state and bindings", () => {
         if (!current()) return;
-        draw(host, source, trace, work_limit, true, detail === "full" ? "explained" : "full");
+        draw(host, source, trace, work_limit, "replay_diagram", detail === "full" ? "explained" : "full");
         controls.querySelector("button")?.focus();
       });
       controls.append(toggle, button("Save Mermaid", () => save(mermaid)),
         ...markdownControls(data.report, current), frame, alternate);
     };
-    worker.postMessage({operation:render ? "replay_diagram" : "local_replay", source, trace, work_limit, ...(render ? {detail} : {})});
+    worker.postMessage({operation, source, trace, work_limit, ...(render ? {detail} : {})});
   } catch { unavailable(); }
 }

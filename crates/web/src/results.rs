@@ -319,7 +319,12 @@ pub(crate) fn action_label(step: &Value) -> String {
 #[component]
 fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
-    let replay = move |render| {
+    let temporal = state.with_untracked(|s| {
+        s.response
+            .as_ref()
+            .is_some_and(|r| r["report"]["lasso"].is_object())
+    });
+    let replay = move |operation: &'static str| {
         let Some(host) = host.get() else { return };
         state.with_untracked(|app| {
             if app.stale() || app.busy {
@@ -332,7 +337,7 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
                     &app.inputs.source,
                     &trace,
                     &app.inputs.work_limit,
-                    render,
+                    operation,
                 )
                 .is_ok()
             }) && let Some(status) = host.first_element_child()
@@ -344,8 +349,11 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
     };
     view! {
         <div class="button-row">
-            <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(false)>"Verify by replay"</button>
-            <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(true)>"Draw execution diagram"</button>
+            <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay("local_replay")>"Verify by replay"</button>
+            <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=move |_| replay("replay_diagram")>"Draw execution diagram"</button>
+            {temporal.then(||view!{
+                <button id="shorten-loop" disabled=move ||state.with(|s|s.busy) on:click=move |_| replay("local_shorten")>"Shorten repeated loop"</button>
+            })}
         </div>
         <div class="replay-diagram" node_ref=host>
             <div role="status"></div>
