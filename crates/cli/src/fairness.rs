@@ -6,10 +6,10 @@ mod relaxation;
 use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
-    CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
-    FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessSetting, Outcome, TriggerCoverage,
+    CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, FAIRNESS_AXIS_LIMIT,
+    FairnessBudget, FairnessMinimality, FairnessSetting, FairnessTrace, Outcome, TriggerCoverage,
     compare_fairness, compare_fairness_minimality, compare_fairness_minimality_reusing_graph,
-    compare_fairness_reusing_graph, decode_instance, encode_trace, replay,
+    compare_fairness_reusing_graph, decode_instance,
 };
 
 use crate::{files, output_error, render};
@@ -212,11 +212,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let mut sufficient_ordinal = None;
     let mut partial_comparison = !comparison.unstarted.is_empty();
     let mut errors = false;
-    let mut evidence = Evidence {
-        remaining: limit - comparison.work,
-        verified_work: 0,
-        partial: false,
-    };
+    let mut evidence = FairnessBudget::new(limit);
+    evidence.charge_checks(comparison.work)?;
+    let mut publication_failed = false;
     for (index, probe) in comparison.probes.iter().enumerate() {
         let name = &probe.scenario;
         let report = match &probe.check.result {
@@ -263,11 +261,11 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 None
             }
             Outcome::Violation => Some(if setup.is_err() {
-                evidence.partial = true;
+                publication_failed = true;
                 ReplayResult::Unstarted
             } else {
                 match evidence.recheck(&document, report) {
-                    Ok(Some((bytes, work))) => {
+                    Ok(Some(FairnessTrace { bytes, work })) => {
                         let publication = request.trace_dir.as_ref().map(|directory| {
                             let name = format!("{:02}-{name}.trace.json", index + 1);
                             let path = directory.join(&name);
@@ -281,7 +279,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                         });
                         if publication.as_ref().is_some_and(Result::is_err) {
                             errors = true;
-                            evidence.partial = true;
+                            publication_failed = true;
                         }
                         ReplayResult::Verified { work, publication }
                     }
@@ -353,7 +351,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     } else {
         "complete"
     };
-    let evidence_status = if evidence.partial {
+    let evidence_status = if publication_failed || evidence.replay_incomplete() {
         "partial"
     } else {
         "complete"
@@ -370,7 +368,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     evidence_status
                 },
                 check_work: comparison.work,
-                verified_work: evidence.verified_work,
+                verified_work: evidence.verified_work(),
             }),
         )?;
     } else {
@@ -379,14 +377,14 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         "sufficient={} comparison={comparison_status} evidence={evidence_status} check_work={} verified_replay_work={} work_limit={limit}",
         sufficient.unwrap_or("-"),
         comparison.work,
-        evidence.verified_work,
+        evidence.verified_work(),
     )
     .map_err(output_error)?;
     }
     setup?;
     Ok(if errors {
         2
-    } else if partial_comparison || evidence.partial {
+    } else if partial_comparison || publication_failed || evidence.replay_incomplete() {
         3
     } else {
         u8::from(sufficient.is_none())
@@ -444,58 +442,4 @@ impl ReplayResult {
         }
         .map_err(output_error)
     }
-}
-
-struct Evidence {
-    remaining: u64,
-    verified_work: u64,
-    partial: bool,
-}
-
-impl Evidence {
-    fn recheck(
-        &mut self,
-        document: &Document,
-        report: &CheckReport,
-    ) -> Result<Option<(Vec<u8>, u64)>, Diagnostic> {
-        if self.remaining == 0 {
-            self.partial = true;
-            return Ok(None);
-        }
-        match replay_exact(document, report, self.remaining) {
-            Ok((bytes, work)) => {
-                self.remaining -= work;
-                self.verified_work += work;
-                Ok(Some((bytes, work)))
-            }
-            Err(error) => {
-                // A failed replay does not return its charged prefix. Stop
-                // replaying so no subsequent attempt can reuse that budget.
-                self.remaining = 0;
-                self.partial = true;
-                Err(error)
-            }
-        }
-    }
-}
-
-fn replay_exact(
-    document: &Document,
-    report: &CheckReport,
-    remaining: u64,
-) -> Result<(Vec<u8>, u64), Diagnostic> {
-    let bytes = encode_trace(report)?;
-    let checked = replay(document, &bytes, Some(remaining))?;
-    if checked.selection != report.selection
-        || Some(&checked.instance) != report.instance.as_ref()
-        || Some(&checked.witness) != report.witness.as_ref()
-        || checked.lasso != report.lasso
-    {
-        return Err(Diagnostic {
-            kind: DiagnosticKind::InvalidReplay,
-            message: "replayed fairness counterexample differs from its check".into(),
-            span: None,
-        });
-    }
-    Ok((bytes, checked.work))
 }

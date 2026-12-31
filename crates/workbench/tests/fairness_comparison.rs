@@ -424,3 +424,70 @@ fn a_shared_pin_still_has_to_satisfy_the_model_facts() {
     assert!(probe.work > 0);
     assert_eq!(comparison.work, probe.work);
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn repeated_violations_replay_only_the_affordable_prefix(
+        count in 1u64..6, paid in 0u64..6, pinned in any::<bool>()
+    ) {
+        let document = prepare(MODEL).unwrap();
+        let pin = pinned.then(|| pin(true));
+        let report = check_exact(&document, "Base", pin.as_ref(), None);
+        let bytes = encode_trace(&report).unwrap();
+        let unit = replay(&document, &bytes, None).unwrap().work;
+        let checks = count * report.stats.work;
+        for spare in [0, unit - 1, paid * unit, (paid + 1) * unit - 1] {
+            let mut budget = model_workbench::FairnessBudget::new(checks + spare);
+            budget.charge_checks(checks).unwrap();
+            for index in 0..count {
+                let result = budget.recheck(&document, &report);
+                if index < spare / unit {
+                    let trace = result.unwrap().unwrap();
+                    prop_assert_eq!(trace.bytes.as_slice(), bytes.as_slice());
+                    prop_assert_eq!(trace.work, unit);
+                } else if index == spare / unit && spare % unit != 0 {
+                    prop_assert_eq!(result.unwrap_err().kind, DiagnosticKind::Cutoff);
+                } else {
+                    prop_assert!(result.unwrap().is_none());
+                }
+            }
+            prop_assert_eq!(budget.verified_work(), count.min(spare / unit) * unit);
+            prop_assert_eq!(budget.remaining(), spare.saturating_sub(count * unit));
+            prop_assert_eq!(budget.replay_incomplete(), spare / unit < count);
+        }
+    }
+}
+
+#[test]
+fn an_overcharge_or_a_different_source_closes_the_replay_budget() {
+    let document = prepare(MODEL).unwrap();
+    let other = prepare(&format!("{MODEL}\n")).unwrap();
+    let report = check_exact(&document, "Base", None, None);
+    let mut budget = model_workbench::FairnessBudget::new(100_000);
+    assert!(budget.recheck(&other, &report).is_err());
+    assert_eq!(budget.remaining(), 0);
+    assert_eq!(budget.verified_work(), 0);
+    assert!(budget.recheck(&document, &report).unwrap().is_none());
+    let mut bounded = model_workbench::FairnessBudget::new(1);
+    assert!(bounded.charge_checks(u64::MAX).is_err());
+    assert_eq!(bounded.remaining(), 0);
+}
+
+#[test]
+fn a_replayable_finite_violation_cannot_pay_for_temporal_evidence() {
+    let document = prepare(MODEL).unwrap();
+    let finite = model_workbench::check(&document, "Base", "Waiting", None).unwrap();
+    assert_eq!(finite.outcome, Outcome::Violation);
+    replay(&document, &encode_trace(&finite).unwrap(), None).unwrap();
+    let mut budget = model_workbench::FairnessBudget::new(100_000);
+    assert_eq!(
+        budget.recheck(&document, &finite).unwrap_err().kind,
+        DiagnosticKind::InvalidReplay
+    );
+    assert_eq!(budget.remaining(), 0);
+    assert_eq!(budget.verified_work(), 0);
+    let temporal = check_exact(&document, "Base", None, None);
+    assert!(budget.recheck(&document, &temporal).unwrap().is_none());
+}

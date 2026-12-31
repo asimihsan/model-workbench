@@ -14,6 +14,7 @@ mod description;
 mod elaborate;
 mod expectation;
 mod fairness_assumptions;
+mod fairness_budget;
 mod fairness_minimality;
 mod fairness_relaxation;
 mod mermaid;
@@ -77,6 +78,7 @@ pub use expectation::{Expectation, Judgement};
 pub use fairness_assumptions::{
     FairnessAssumptions, FairnessObligation, FairnessSourceGroup, inspect_fairness_assumptions,
 };
+pub use fairness_budget::{FairnessBudget, FairnessTrace};
 pub use fairness_minimality::{
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
     compare_fairness_minimality, compare_fairness_minimality_reusing_graph,

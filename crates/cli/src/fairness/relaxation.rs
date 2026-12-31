@@ -2,11 +2,12 @@ use std::{io::Write, path::Path};
 
 use model_workbench::{
     CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, FAIRNESS_PROBE_LIMIT,
-    FairnessAssumptions, FairnessKind, FairnessRelaxation, Outcome, check_with_trigger_coverage,
-    decode_instance, derive_fairness_relaxation, inspect_fairness_assumptions, prepare,
+    FairnessAssumptions, FairnessBudget, FairnessKind, FairnessRelaxation, FairnessTrace, Outcome,
+    check_with_trigger_coverage, decode_instance, derive_fairness_relaxation,
+    inspect_fairness_assumptions, prepare,
 };
 
-use super::{Evidence, Request};
+use super::Request;
 use crate::{args::input, files, output_error, render};
 
 const INSPECTION_WORK_LIMIT: u64 = DEFAULT_WORK_LIMIT;
@@ -46,11 +47,8 @@ pub(super) fn run(
     let unlabeled = baseline.groups.len() - labeled;
     let changes = changes(&baseline)?;
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
-    let mut evidence = Evidence {
-        remaining: limit,
-        verified_work: 0,
-        partial: false,
-    };
+    let mut evidence = FairnessBudget::new(limit);
+    let mut publication_failed = false;
     let mut baseline_holds = false;
     let mut check_work = 0;
     let mut comparison_partial = false;
@@ -85,7 +83,7 @@ pub(super) fn run(
         } else {
             write!(out, " operation=baseline").map_err(output_error)?;
         }
-        if comparison_partial || evidence.remaining == 0 {
+        if comparison_partial || evidence.remaining() == 0 {
             comparison_partial = true;
             writeln!(out, " verdict=unstarted").map_err(output_error)?;
             continue;
@@ -124,11 +122,11 @@ pub(super) fn run(
             property,
             Some(&baseline.instance),
             &CheckOptions {
-                work_limit: Some(evidence.remaining),
+                work_limit: Some(evidence.remaining()),
                 ..Default::default()
             },
         );
-        evidence.remaining -= checked.work;
+        evidence.charge_checks(checked.work)?;
         check_work += checked.work;
         let report = match checked.result {
             Ok(report) => report,
@@ -159,13 +157,13 @@ pub(super) fn run(
                     .map_err(output_error)?;
             }
             match evidence.recheck(selected, &report) {
-                Ok(Some((trace, _))) => {
+                Ok(Some(FairnessTrace { bytes: trace, .. })) => {
                     write!(out, " evidence=replayed").map_err(output_error)?;
                     if let Some(directory) = &request.trace_dir
                         && let Err(error) = publish(out, directory, ordinal, source, &trace)
                     {
                         errors = true;
-                        evidence.partial = true;
+                        publication_failed = true;
                         write!(out, " publication_error={error}").map_err(output_error)?;
                     }
                 }
@@ -186,7 +184,7 @@ pub(super) fn run(
     } else {
         "complete"
     };
-    let evidence_status = if evidence.partial {
+    let evidence_status = if publication_failed || evidence.replay_incomplete() {
         "partial"
     } else {
         "complete"
@@ -194,12 +192,12 @@ pub(super) fn run(
     writeln!(
         out,
         "comparison={comparison} evidence={evidence_status} check_work={check_work} verified_replay_work={} work_limit={limit} budget_remaining={}",
-        evidence.verified_work, evidence.remaining,
+        evidence.verified_work(), evidence.remaining(),
     )
     .map_err(output_error)?;
     Ok(if errors {
         2
-    } else if comparison_partial || evidence.partial {
+    } else if comparison_partial || publication_failed || evidence.replay_incomplete() {
         3
     } else {
         u8::from(!baseline_holds)
