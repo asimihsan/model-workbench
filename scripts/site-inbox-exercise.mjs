@@ -34,40 +34,7 @@ export async function inspectInbox(page, expect, origin, mount) {
   // Forgotten has a real violation and replay on the same model. Neither
   // is evidence for the lesson's Split question.
   for (const change of ["scenario","recording","marker","identity","alternative","array-like"]) {
-    await page.evaluate(change=>{
-      window.inboxSwap = {post:Worker.prototype.postMessage, count:0};
-      Worker.prototype.postMessage = function(input,...args) {
-        if (["marker","identity","alternative","array-like"].includes(change) && input?.operation === "check_recording") {
-          const receive = this.onmessage;
-          this.onmessage = event => {
-            const result = event.data?.report?.result;
-            if (result?.status === "mismatch") {
-              if (change === "array-like") {
-                result.expected_examples = {0:result.expected_examples[0],length:1};
-              } else if (change === "identity") {
-                result.observed.arguments[0].value.value.name="Second";
-              } else {
-                const example = structuredClone(result.expected_examples[0]);
-                example.fields.find(field=>field.name==="inbox").value.value=[];
-                if (change === "alternative") result.expected_examples.push(example);
-                else result.expected_examples[0]=example;
-              }
-              window.inboxSwap.count++;
-            }
-            receive.call(this,event);
-          };
-        } else if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
-          window.inboxSwap.count++;
-          input = {...input,scenario:"Forgotten"};
-        } else if (change === "recording" && input?.operation === "check_recording" &&
-            JSON.parse(input.recording).steps.length === 7) {
-          // Still a valid match but for different bytes.
-          window.inboxSwap.count++;
-          input = {...input,recording:input.recording+" "};
-        }
-        return window.inboxSwap.post.call(this,input,...args);
-      };
-    },change);
+    await page.evaluate(installRecordingProbe,change);
     try {
       await check.click();
       await expect(lab.getByRole("status")).not.toContainText("Checking",{timeout:35000});
@@ -183,30 +150,16 @@ export async function compareRustWorkers(page, expect, origin, mount) {
   await expect(preview).toBeHidden();
   await expect(result).toBeHidden();
   for (const target of ["matched","mismatch"]) {
-    await page.evaluate(target=>{
-      window.rustProbe = {original:Worker, changes:0};
-      window.Worker = class extends Worker {
-        constructor(...args) {
-          super(...args);
-          this.addEventListener("message",({data})=>{
-            if (data.status!==target) return;
-            const result = data.report.result;
-            if (target==="matched") result.path.steps[0].action="anotherAction";
-            else result.observed.arguments[0].value.value.name="Second";
-            window.rustProbe.changes++;
-          });
-        }
-      };
-    },target);
+    await page.evaluate(installRecordingProbe,target);
     try {
       await run.click();
       await expect(run).toBeEnabled({timeout:35000});
-      assert.equal(await page.evaluate(()=>window.rustProbe.changes),1);
+      assert.equal(await page.evaluate(()=>window.inboxSwap.count),1);
       await expect(status).toContainText("Could not verify",{timeout:500});
       await expect(result).toBeHidden();
       await expect(preview).toBeHidden();
     } finally {
-      await page.evaluate(()=>{window.Worker=window.rustProbe.original;delete window.rustProbe;});
+      await page.evaluate(()=>{Worker.prototype.postMessage=window.inboxSwap.post;delete window.inboxSwap;});
     }
   }
   await run.evaluate(button=>{
@@ -224,4 +177,48 @@ export async function compareRustWorkers(page, expect, origin, mount) {
     await expect(result).toBeHidden();
     await expect(preview).toBeHidden();
   } finally { await page.unroute(altered); }
+}
+
+// Preserve the packet digest so these cases still exercise the lesson's
+// checks after transport validation. Each test requires one actual change.
+function installRecordingProbe(change) {
+  window.inboxSwap = {post:Worker.prototype.postMessage, count:0};
+  Worker.prototype.postMessage = function(input,...args) {
+    if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
+      window.inboxSwap.count++;
+      input = {...input,scenario:"Forgotten"};
+    } else if (change === "recording" && input?.operation === "check_recording" &&
+        JSON.parse(input.recording).steps.length === 7) {
+      window.inboxSwap.count++;
+      input = {...input,recording:input.recording+" "};
+    } else if (input?.operation === "check_recording" && !["scenario","recording"].includes(change)) {
+      const receive = this.onmessage;
+      this.onmessage = async event => {
+        const packet = event.data;
+        const reply = packet?.raw && JSON.parse(packet.raw);
+        const result = reply?.report?.result;
+        if (result?.status === (change === "matched" ? "matched" : "mismatch")) {
+          if (change === "matched") {
+            result.path.steps[0].action="anotherAction";
+          } else if (change === "array-like") {
+            result.expected_examples = {0:result.expected_examples[0],length:1};
+          } else if (change === "identity" || change === "mismatch") {
+            result.observed.arguments[0].value.value.name="Second";
+          } else {
+            const example = structuredClone(result.expected_examples[0]);
+            example.fields.find(field=>field.name==="inbox").value.value=[];
+            if (change === "alternative") result.expected_examples.push(example);
+            else result.expected_examples[0]=example;
+          }
+          packet.raw = JSON.stringify(reply);
+          const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(packet.raw));
+          packet.presentation_sha256 = Array.from(new Uint8Array(hash),
+            byte=>byte.toString(16).padStart(2,"0")).join("");
+          window.inboxSwap.count++;
+        }
+        receive.call(this,event);
+      };
+    }
+    return window.inboxSwap.post.call(this,input,...args);
+  };
 }
