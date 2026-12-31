@@ -164,7 +164,24 @@ export function registerResultCases({test, expect, ready, example, run}) {
       const marker="JSON.parse(response); // Transport";
       expect(text).toContain(marker);
       await route.fulfill({response,body:"let plans=0;\n"+text.replace(marker,`
-        if (JSON.parse(request.request).operation==="inspect_reduction" && ++plans===2) {
+        const input=JSON.parse(request.request);
+        if (input.operation==="inspect_reduction" && ++plans===3) {
+          input.request.work_limit="4999999";
+          const other=session.execute(JSON.stringify(input));
+          send({type:"result",id,revision,response:other,presentation_sha256:session.presentation_sha256()});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===4) {
+          const malformed={report:{},error:{message:"Reduced search can start."}};
+          send({type:"result",id,revision,response:JSON.stringify(malformed)});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===5) {
+          const diagnostic={ok:false,error:{kind:"cutoff",message:"Plan too large",span:null}};
+          send({type:"result",id,revision,response:JSON.stringify(diagnostic)});
+          return;
+        }
+        if (input.operation==="inspect_reduction" && plans===2) {
           const altered=JSON.parse(response);
           altered.report.decision={status:"ready",required_state:[],omitted_state:[]};
           send({type:"result",id,revision,response:JSON.stringify(altered),presentation_sha256:session.presentation_sha256()});
@@ -178,9 +195,14 @@ export function registerResultCases({test, expect, ready, example, run}) {
     const result=page.locator("#reduction-report");
     await page.locator("#plan-reduction").click();
     await expect(result).toContainText("Action acquire uses a relational transition");
+    for (const fault of ["stale digest","other allowance","contradictory diagnostic"]) {
+      await page.locator("#plan-reduction").click();
+      await expect(page.locator("#plan-reduction")).toBeEnabled();
+      await expect(result,fault).toContainText("does not match");
+      await expect(result,fault).not.toContainText("can start");
+    }
     await page.locator("#plan-reduction").click();
-    await expect(result).toContainText("does not match");
-    await expect(result).not.toContainText("can start");
+    await expect(result).toContainText("Could not plan this search (Cutoff). Plan too large");
     await run(page,"holds");
     await page.locator("#property").selectOption("NoStarvation");
     await expect(result).toHaveCount(0);

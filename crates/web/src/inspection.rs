@@ -209,13 +209,41 @@ pub(crate) fn reduction(
 ) -> Result<Vec<String>, String> {
     use model_workbench_protocol::reduction_plan::{Decision, Phase, Report};
     let invalid = "The reduction plan does not match this request.";
-    if response["ok"] != true {
-        return Err(response["error"]["message"]
-            .as_str()
-            .unwrap_or(invalid)
-            .into());
+    if inputs.pin.is_some() || response.as_object().is_none_or(|object| object.len() != 2) {
+        return Err(invalid.into());
     }
-    if !intact || inputs.pin.is_some() || response.get("error").is_some() {
+    if response["ok"] == false && response["error"].is_object() {
+        // Gateway diagnostics use numeric byte offsets. Plan diagnostics use
+        // the portable decimal-string representation inside the report.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct GatewayError {
+            kind: model_workbench_protocol::check::v2::DiagnosticKind,
+            message: String,
+            span: Option<Range>,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Range {
+            start: usize,
+            end: usize,
+        }
+        let error = &response["error"];
+        let diagnostic = GatewayError::deserialize(error).map_err(|_| invalid)?;
+        if !error["span"].is_object() && error.get("span") != Some(&Value::Null)
+            || diagnostic.message.trim().is_empty()
+            || diagnostic
+                .span
+                .is_some_and(|s| inputs.source.get(s.start..s.end).is_none())
+        {
+            return Err(invalid.into());
+        }
+        return Err(format!(
+            "Could not plan this search ({:?}). {}",
+            diagnostic.kind, diagnostic.message
+        ));
+    }
+    if !intact || response["ok"] != true || !response["report"].is_object() {
         return Err(invalid.into());
     }
     let report = Report::decode(&serde_json::to_vec(&response["report"]).map_err(|_| invalid)?)
