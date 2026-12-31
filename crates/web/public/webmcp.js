@@ -33,6 +33,7 @@ const optional = {
   describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
+  relax_fairness:["instance"],
   compare_fairness:["instance","reuse_graph","coordinates"],
   contrast:["instance","baseline_trace","state","observables"]
 };
@@ -73,6 +74,7 @@ const fields = {
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
   check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames},
   shorten_loop:{source, trace, work_limit},
+  relax_fairness:{source,scenario:name,property:name,work_limit,instance},
   compare_fairness:{source,property:name,work_limit,instance,
     scenarios:{type:"array",items:name,minItems:1,maxItems:64,
       description:"Declared scenarios in probe order. Repeats are distinct rows."},
@@ -86,6 +88,7 @@ const fields = {
   }
 };
 const descriptions = {
+  relax_fairness:"Test each labeled scheduling assumption independently against the same baseline. Weaken strong rules and drop each rule. Inspection has a separate 5000000 work allowance. Checks and strict replay share work_limit. Compared may include violations. Inspect report.relaxation for replay status and trace digests. No combinations are tested.",
   compare_fairness:"Compare one temporal property across ordered scenarios sharing a scope and configuration. The shared allowance pays for checks first, then replay. Inspect report.comparison.summary for separate comparison and evidence completion. Compared can include violations. The first listed hold does not establish minimality. Check trigger coverage.",
   inspect_fairness:"List the weak and strong fairness obligations of one declared temporal query. Include a pinned instance if constants are free. Groups show the declaring scenario, source byte span and obligation indices. Inspection checks no executions and gives no progress verdict.",
   check_all:"Run 1 to 32 declared checks in source order, optionally intersecting scenarios and properties lists. Every name must match. Review selection.missing_combinations for undeclared pairs. Use the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
@@ -211,7 +214,7 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!["shorten_loop","compare_fairness"].includes(input.operation)) return finish(event.data);
+        if (!["shorten_loop","compare_fairness","relax_fairness"].includes(input.operation)) return finish(event.data);
         receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);

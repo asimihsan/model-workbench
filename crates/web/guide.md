@@ -378,6 +378,15 @@ agent.
   `fair_failure`, pass `report.outcome.trace` to `model_workbench_replay`.
   The failure shows a possible future in the model. The recording alone
   cannot tell you whether the application will take that path.
+- `model_workbench_relax_fairness` takes `source`, `scenario`, `property`,
+  `work_limit` and an optional `instance` artifact. It tests weakening
+  each labeled strong rule and dropping each labeled rule independently.
+  Read `report.relaxation.rows` in order, starting with the baseline.
+  A violation after one edit only applies to that change. The checker
+  leaves unlabeled rules in place. Inspection has a separate allowance
+  of 5,000,000 units. Each violation uses the remaining work to replay
+  before the next check. Look for `incomplete` even if all checks finished.
+  The tool returns source and trace digests. Use the CLI to save files.
 - `model_workbench_compare_fairness` takes `source`, `property`, 1 to 64
   ordered `scenarios`, a shared `work_limit` and an optional `instance`.
   Set `reuse_graph` to false to rebuild each graph. Read

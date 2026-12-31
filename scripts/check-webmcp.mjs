@@ -32,7 +32,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(19);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(20);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
@@ -44,8 +44,9 @@ try {
   await checkCoverage(page,source,backup);
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
   const garden = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
+  const printShop = await readFile(new URL("../examples/print-shop/print_shop.model",import.meta.url),"utf8");
   const outbox = await readFile(new URL("../examples/transactional-outbox/outbox.model",import.meta.url),"utf8");
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden,outbox}) => {
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden,outbox,printShop}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -100,6 +101,27 @@ try {
       if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
       if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")
         throw Error("Mixed configurations");
+    }
+    {
+      const labeled={...inspect,scenario:"Weak",source:fair.replace(
+        "assume all c in Client: weak_fair(release(c))","assume Unlock: all c in Client: strong_fair(release(c))")};
+      const pin=(await invoke("check_verified",{...labeled,solver:"auto"})).report.instance_artifact;
+      if(typeof pin!=="string") throw Error("No labelled scheduling pin");
+      const pinned=await invoke("relax_fairness",{...labeled,instance:pin});
+      const edits=pinned.report.relaxation.rows.map(r=>r.edit.operation);
+      if(pinned.status!=="compared" || edits.join()!=="baseline,weaken,drop" ||
+          pinned.report.relaxation.unlabeled_untested!==1) throw Error("Lost pinned strong rule");
+      const request={source:printShop,scenario:"RoutineInspection",property:"AllOrdersPrinted",work_limit:"5000000"};
+      const result=await invoke("relax_fairness",request);
+      const report=result.report.relaxation;
+      if (result.status!=="compared" || report.rows.map(r=>r.assessment.result.verdict).join()!=="holds,violation,holds,violation" ||
+          report.rows.slice(1).map(r=>r.edit.label).join()!=="Warmup,BellHandling,LedgerInspection")
+        throw Error("Incorrect Print Shop relaxation");
+      const short=String(BigInt(report.check_work)+BigInt(report.verified_replay_work)-1n);
+      const partial=await invoke("relax_fairness",{...request,work_limit:short});
+      if (partial.status!=="incomplete" || partial.report.relaxation.comparison!=="complete" ||
+          partial.report.relaxation.evidence!=="partial") throw Error("Missing relaxation replay cutoff");
+      if ((await invoke("relax_fairness",args)).status!=="diagnostic") throw Error("Accepted non-temporal relaxation");
     }
     const assumptionReply = await invoke("inspect_fairness",inspect);
     const {groups,obligations,work} = assumptionReply.report.assumptions;
@@ -460,7 +482,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,delivery,garden,outbox});
+  },{source,changed,fair,publishing,backup,delivery,garden,outbox,printShop});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,

@@ -1,3 +1,4 @@
+import {relaxationResult} from "./tool-relaxation.js";
 // Check identities and completeness at the transport boundary. The engine
 // alone establishes whether an execution satisfies the source semantics.
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -456,7 +457,8 @@ export async function receiptResult(packet, request, local = false) {
     await crypto.subtle.digest("SHA-256",encoder.encode(text))),
     b => b.toString(16).padStart(2,"0")).join("");
   if (!packet?.raw) {
-    if (packet?.status === "diagnostic" && typeof packet.message === "string")
+    if (packet?.status === "diagnostic" && typeof packet.message === "string" &&
+        packet.source_sha256 === await digest(request.source))
       return {status:"diagnostic",kind:packet.kind,message:packet.message,span:packet.span,
         truncated:packet.truncated,source_sha256:packet.source_sha256};
     if (packet?.status === "output_limit") return {status:"output_limit"};
@@ -466,6 +468,10 @@ export async function receiptResult(packet, request, local = false) {
   if (typeof raw !== "string" || raw.length > (local ? 67108864 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
   const {ok,report} = JSON.parse(raw);
+  if (request.operation === "relax_fairness") {
+    if (ok !== true) throw Error();
+    return relaxationResult(report, request, digest);
+  }
   if (request.operation === "compare_fairness") {
     const {schema,source_sha256,request:input,rows,summary} = report.comparison;
     const ranked = request.coordinates !== undefined;

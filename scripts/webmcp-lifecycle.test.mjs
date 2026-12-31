@@ -28,7 +28,7 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_property","recording_response","recording_continuation","check_recording","check_all","shorten_loop","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_property","recording_response","recording_continuation","check_recording","check_all","shorten_loop","relax_fairness","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
   assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
@@ -217,4 +217,36 @@ test("a matching receipt from another coordinate order cannot answer the current
     const revised = JSON.stringify(changed);
     await assert.rejects(receiptResult({raw:revised,presentation_sha256:await digest(revised)},request));
   }
+});
+
+test("single edits bind the baseline, scenario, property, pin and allowance",async()=>{
+  const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
+  const request={operation:"relax_fairness",source:"fixture",scenario:"Original",property:"Progress",work_limit:"0"};
+  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256:await digest(request.source),
+    pin_sha256:null,scenario:"Original",property:"Progress",work_limit:"0",inspection_limit:"5000000",
+    inspection_work:"2",rules:[],remaining:"0",check_work:"0",verified_replay_work:"0",combinations_tested:false,comparison:"partial",evidence:"complete",
+    rows:[{ordinal:0,edit:{operation:"baseline"},work:"0",assessment:{status:"unstarted"}}]};
+  async function packet(){
+    const raw=JSON.stringify({ok:true,report:{kind:"fairness_relaxation_v1",relaxation}});
+    return {raw,presentation_sha256:await digest(raw)};
+  }
+  const valid=await packet();
+  assert.equal((await receiptResult(valid,request)).status,"incomplete");
+  for(const change of [{source:"other"},{scenario:"Other"},{property:"Other"},{instance:"pin"},{work_limit:"1"}])
+    await assert.rejects(receiptResult(valid,{...request,...change}));
+  relaxation.combinations_tested=true;
+  await assert.rejects(receiptResult(await packet(),request));
+  relaxation.combinations_tested=false;
+  relaxation.comparison="complete";
+  await assert.rejects(receiptResult(await packet(),request));
+  const diagnostic={status:"diagnostic",message:"invalid",source_sha256:await digest("other")};
+  await assert.rejects(receiptResult(diagnostic,request));
+  request.work_limit=relaxation.work_limit=relaxation.remaining="5";
+  const row=relaxation.rows[0];
+  row.assessment={status:"checked",source_sha256:relaxation.source_sha256,result:{verdict:"holds"}};
+  await assert.rejects(receiptResult(await packet(),request));
+  row.work=relaxation.check_work="5";
+  relaxation.remaining="0";
+  row.assessment.result.replay={status:"unstarted"};
+  await assert.rejects(receiptResult(await packet(),request));
 });

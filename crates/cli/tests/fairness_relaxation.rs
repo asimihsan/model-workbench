@@ -471,7 +471,9 @@ proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(12))]
     #[test]
     fn partial_walks_never_change_a_completed_verdict(fraction in 0_u64..=1000) {
-        let full=gateway(5_000_000);
+        static FULL: std::sync::LazyLock<serde_json::Value> =
+            std::sync::LazyLock::new(|| gateway(5_000_000));
+        let full = &*FULL;
         let required=5_000_000-full["remaining"].as_str().unwrap().parse::<u64>().unwrap();
         let partial=gateway(required*fraction/1000);
         for (index,row) in partial["rows"].as_array().unwrap().iter().enumerate() {
