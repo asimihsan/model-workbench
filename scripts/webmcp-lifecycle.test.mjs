@@ -421,3 +421,46 @@ test("ordinary trace export binds the original witness, selection and source", a
     assert(!await matches({...original,...changes}));
   }
 });
+
+test("coverage receipts bind one exact query and never upgrade a cutoff", async () => {
+  const {createHash} = await import("node:crypto");
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const source = "model Test {}";
+  const source_sha256 = hash(source);
+  for (const operation of ["pending_coverage","invariant_coverage"]) {
+    const question = {scenario:"Broken",property:"Delivery",work_limit:"3"};
+    const request = {operation,source,...question};
+    const pending = operation === "pending_coverage";
+    const table = pending ? {rows:[],exhaustive:false} :
+      {actions:{exhaustive:false,initialized_instances:"0",rows:[]},
+       branches:{status:"unsupported",reason:"No probe"}};
+    const report = {...question,...table,source_sha256,kind:operation+"_v1",
+      verdict:"cutoff",states:"0",work:"3"};
+    function packet(change={}) {
+      const raw = JSON.stringify({ok:true,report:{...report,...change}});
+      return {raw,presentation_sha256:hash(raw)};
+    }
+    const original = packet();
+    assert.deepEqual(await receiptResult(original,request),{status:"cutoff",source_sha256,report});
+    for (const change of [{source:source+" "},{scenario:"Fixed"},{property:"Different"},{work_limit:"4"},
+        {operation:pending?"invariant_coverage":"pending_coverage"}])
+      await assert.rejects(receiptResult(original,{...request,...change}));
+    for (const change of [{work:"4"},{verdict:"unknown"},{verdict:"violation"},
+        {states:"1",work:"0"},{states:"01"},{states:undefined},{states:"18446744073709551616"},pending?{exhaustive:true}:
+        {actions:{...table.actions,exhaustive:true}}])
+      await assert.rejects(receiptResult(packet(change),request));
+    const holds = packet({verdict:"holds"});
+    if (pending) await assert.rejects(receiptResult(holds,request));
+    else assert.equal((await receiptResult(holds,request)).status,"checked");
+    await assert.rejects(receiptResult({...original,raw:holds.raw},request));
+    const name = "Å";
+    const row = pending ? {action:name,named:"0",pending:"0",discharging:"0"} :
+      {action:name,named:"0",changing:"0",finding:"unknown"};
+    (pending ? table.rows : table.actions.rows).push(row);
+    const size = Buffer.byteLength(JSON.stringify({status:"cutoff",source_sha256,report}));
+    row.action += "a".repeat(65536-size);
+    assert.equal(Buffer.byteLength(JSON.stringify(await receiptResult(packet(),request))),65536);
+    row.action += "a";
+    assert.deepEqual(await receiptResult(packet(),request),{status:"output_limit"});
+  }
+});

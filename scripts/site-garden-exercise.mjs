@@ -87,7 +87,12 @@ export async function investigateGarden(page,expect,origin,mount) {
     window.Worker = class extends Worker {
       constructor(...args) {
         super(...args);
-        this.addEventListener("message",({data:{report}})=>{
+        this.addEventListener("message",async event=>{
+          if (!event.isTrusted) return;
+          const {data} = event;
+          const packet = data.raw && JSON.parse(data.raw);
+          const report = packet ? packet.report : data.report;
+          const before = window.changed;
           if (report?.kind === "pending_coverage_v1" && report.scenario === "HailWithShed") {
             if (window.alter === "zero" && report.verdict === "cutoff") {
               report.rows.find(r=>r.action==="hailFalls").named = "1";
@@ -107,6 +112,16 @@ export async function investigateGarden(page,expect,origin,mount) {
               report.result.verdict === "holds") {
             report.result.selection.bindings.find(b=>b.name==="hailPossible").value.value = false;
             window.changed++;
+          }
+          // Keep the transport check valid so the lesson must still reject
+          // a plausible but wrong table. Synthetic events skip this hook.
+          if (packet && window.changed !== before) {
+            event.stopImmediatePropagation();
+            data.raw = JSON.stringify(packet);
+            const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data.raw));
+            data.presentation_sha256 = Array.from(new Uint8Array(hash),
+              b=>b.toString(16).padStart(2,"0")).join("");
+            this.dispatchEvent(new MessageEvent("message",{data}));
           }
         });
       }

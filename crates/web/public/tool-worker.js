@@ -94,14 +94,6 @@ async function summarize(request, response, sourceHash, session, local = false) 
         !session.matches_verified_evidence(request.source,serialized,request.instance)) throw Error();
     return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
   }
-  if (["invariant_coverage","pending_coverage"].includes(request.operation)) {
-    const serialized = JSON.stringify(report);
-    if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
-    if (report.kind !== request.operation+"_v1" || report.source_sha256 !== sourceHash ||
-        report.scenario !== request.scenario || report.property !== request.property ||
-        report.work_limit !== request.work_limit || !session.matches_coverage(request.source,serialized)) throw Error();
-    return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
-  }
   if (request.operation === "recording_response" || request.operation === "recording_continuation") {
     const model = report.outcome?.status === "fair_failure"
       ? JSON.parse(session.execute(JSON.stringify({operation:"describe",source:request.source}))).report.description.model
@@ -217,6 +209,8 @@ self.onmessage = async ({data}) => {
         // The receiver enforces 64 KiB on the actual exported answer.
         const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
         if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
+          if (["invariant_coverage","pending_coverage"].includes(request.operation) &&
+              !session.matches_coverage(request.source,JSON.stringify(reply.report))) throw Error();
           if (request.operation === "replay_diagram" &&
               (!session.matches_diagram(request.source,JSON.stringify(reply.report)) ||
                !diagramMatches(reply.report,request.trace,sourceHash,await digest(request.trace),

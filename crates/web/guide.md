@@ -496,6 +496,12 @@ agent.
   even though the implication never sees its true condition. Only
   exhaustive coverage establishes absence. A cutoff leaves gaps unknown.
 
+For either coverage tool, read `status` first. A `cutoff` can include
+observations from a partial run. An `execution_error` supplies no usable
+report. The page checks the returned bytes against the engine digest and
+matches the model, scenario, property and work limit before showing counts.
+This detects changes in transit. It cannot authenticate the engine.
+
 Try the [Rollback model](../examples/rollback/rollback.model). Supply
 its text as `source` and compare `reorderable` against `fifo` in
 `behavior` mode for `ConvergedWhenQuiescent` with `work_limit` set to

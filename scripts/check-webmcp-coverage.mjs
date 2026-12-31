@@ -1,12 +1,14 @@
 // Retain the exact request identity but corrupt a nested observation after WASM.
 export async function checkCoverage(page, source, backup) {
+  await checkFinalHop(page,source,backup);
   const path = "**/workbench/tool-worker.js";
   const corrupt = async route => {
     const worker = await route.fetch();
     const script = await worker.text();
-    const anchor = "const report = response.report;";
+    const anchor = "const reply = JSON.parse(raw);";
     if (!script.includes(anchor)) throw Error("Missing coverage response");
     await route.fulfill({response:worker,body:script.replace(anchor,anchor+`
+      const report = reply.report;
       if (request.operation === "invariant_coverage") {
         if (report.verdict === "cutoff") {
           report.actions.rows[0].finding = "disabled";
@@ -45,4 +47,41 @@ export async function checkCoverage(page, source, backup) {
   } finally {
     await page.context().unroute(path,corrupt);
   }
+}
+
+// A message can change after the engine and Worker have both validated it.
+async function checkFinalHop(page,source,backup) {
+  const failures = await page.evaluate(async ({source,backup}) => {
+    const api = document.modelContext;
+    const tools = await api.getTools();
+    const original = window.Worker;
+    let changed = 0;
+    window.Worker = class extends original {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message",({data}) => {
+          const report = data.raw ? JSON.parse(data.raw).report : data.report;
+          if (report?.verdict !== "cutoff") return;
+          changed++;
+          if (data.raw) data.raw = data.raw.replace('"verdict":"cutoff"','"verdict":"holds"');
+          else { report.verdict = "holds"; data.status = "checked"; }
+        });
+      }
+    };
+    const accepted = [];
+    try {
+      for (const [operation,args] of [
+        ["invariant_coverage",{source,scenario:"fifo",property:"ConvergedWhenQuiescent"}],
+        ["pending_coverage",{source:backup,scenario:"Standard",property:"BackupFinishes"}]
+      ]) {
+        const raw = await api.executeTool(tools.find(t=>t.name==="model_workbench_"+operation),
+          {...args,work_limit:"1"});
+        const result = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (result.status !== "execution_error") accepted.push([operation,result.status,result.report?.verdict]);
+      }
+      if (changed !== 2) throw Error("Missing coverage mutations");
+      return accepted;
+    } finally { window.Worker = original; }
+  },{source,backup});
+  if (failures.length) throw Error("Accepted altered coverage "+JSON.stringify(failures));
 }
