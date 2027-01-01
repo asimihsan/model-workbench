@@ -28,10 +28,19 @@ for (const name of retained) {
 }
 const study = project(JSON.parse(await readFile(studyBatch, "utf8")), "study-safety-batch-v1");
 files.set("study-safety-batch-v1.json", study);
-const declarations = await compile(study, "StudyBatchReport", {$refOptions: {resolve: {external: false}}});
+const declarationRoots = [
+  ["study-safety-batch-v1", study, "StudyBatchReport"],
+  ["owned-enumeration-v1", files.get("owned-enumeration-v1.json"), "Report"],
+];
+const declarations = new Map();
+for (const [root, schema, name] of declarationRoots) {
+  declarations.set(`${root}.d.ts`, await compile(schema, name, {$refOptions: {resolve: {external: false}}}));
+}
 await mkdir(output);
 for (const [name, schema] of files) {
   await writeFile(join(output, name), JSON.stringify(schema, null, 2) + "\n", {flag: "wx"});
 }
-await writeFile(join(output, "study-safety-batch-v1.d.ts"), declarations, {flag: "wx"});
+for (const [name, declaration] of declarations) {
+  await writeFile(join(output, name), declaration, {flag: "wx"});
+}
 console.log(`Strict Ajv compiled ${retained.length} retained roots and the concrete study batch`);

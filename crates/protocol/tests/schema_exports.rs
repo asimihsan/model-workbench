@@ -3,6 +3,19 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use model_workbench_protocol::schema_catalog::ENTRIES;
+use serde_json::json;
+
+#[test]
+fn owned_enumeration_schema_exposes_the_page_limit() {
+    let entry = ENTRIES
+        .iter()
+        .find(|entry| entry.name == "owned-enumeration-v1")
+        .unwrap();
+    let schema: serde_json::Value = serde_json::from_slice(&entry.bytes().unwrap()).unwrap();
+    let limit = &schema["properties"]["limit"];
+    assert_eq!(limit["minimum"], json!(1));
+    assert_eq!(limit["maximum"], json!(128));
+}
 
 #[test]
 fn retained_inventory_and_bytes_match_the_registry() {

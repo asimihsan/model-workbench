@@ -34,11 +34,15 @@ PROPTEST_CASES=64 PROPTEST_RNG_SEED=20261231 cargo test --locked -p model-workbe
 PROPTEST_CASES=64 PROPTEST_RNG_SEED=20261231 cargo test --locked -p model-workbench-protocol \
   --test review_verification -- receipt_items_follow_one_based_inventory_order --nocapture --test-threads=1 |
   sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
+cargo test --locked -p model-workbench-protocol \
+  --test owned_enumeration -- page_limit_boundaries_match_the_report_contract --exact --nocapture |
+  sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
 node crates/web/bridge/contracts/check-projection.mjs extend "$temporary/rust-fixtures.jsonl" > "$temporary/corpus.jsonl"
 cargo run --quiet --locked -p model-workbench-cli --example schema_oracle \
   < "$temporary/corpus.jsonl" > "$temporary/original.txt"
 node crates/web/bridge/contracts/check-projection.mjs check "$temporary/corpus.jsonl" \
   "$temporary/projected-first" "$temporary/original.txt"
-cp crates/web/bridge/contracts/study-batch-types.mts "$temporary/projected-first/"
+cp crates/web/bridge/contracts/{study-batch,owned-enumeration}-types.mts "$temporary/projected-first/"
 node crates/web/bridge/node_modules/typescript/bin/tsc --strict --exactOptionalPropertyTypes \
-  --noUncheckedIndexedAccess --noEmit --module NodeNext "$temporary/projected-first/study-batch-types.mts"
+  --noUncheckedIndexedAccess --noEmit --module NodeNext \
+  "$temporary/projected-first/"{study-batch,owned-enumeration}-types.mts

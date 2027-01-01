@@ -115,6 +115,7 @@ pub struct Report {
     pub source_sha256: String,
     pub scenario: String,
     pub property: String,
+    #[cfg_attr(feature = "report-schema", schemars(range(min = 1, max = INSTANCE_PAGE_LIMIT)))]
     pub limit: usize,
     /// Requested cursor position, even when reconstruction was interrupted.
     pub start_position: usize,

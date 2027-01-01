@@ -49,6 +49,28 @@ fn decode(value: &Value) -> Result<Report, serde_json::Error> {
     Report::decode(&serde_json::to_vec(value).unwrap())
 }
 
+#[test]
+fn page_limit_boundaries_match_the_report_contract() {
+    let mut report = page();
+    report["completion"] = json!({"status": "no_instance"});
+    report["work"]["proof_verification"] = json!("1");
+    report["work"]["used"] = json!("101");
+    report["configurations"] = json!([]);
+    report["next_cursor"] = Value::Null;
+
+    // Keep this empty page coherent at every limit so only the limit varies.
+    for (limit, expected) in [(0, false), (1, true), (128, true), (129, false)] {
+        report["limit"] = json!(limit);
+        assert_eq!(decode(&report).is_ok(), expected, "page limit {limit}");
+        let case = json!({
+            "root": "owned-enumeration-v1",
+            "text": report.to_string(),
+            "expected": expected,
+        });
+        println!("SCHEMA_CASE {case}");
+    }
+}
+
 proptest! {
     #[test]
     fn a_page_cannot_repeat_a_labeled_assignment(

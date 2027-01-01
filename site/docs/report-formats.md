@@ -151,6 +151,10 @@ assignments, inconsistent publication filenames, and invalid cursor
 metadata. Use the original model to check a saved configuration or
 resume the search.
 
+The owned enumeration v1 schema expresses the integer page limit of 1
+through 128 already enforced by the v1 reader. The nested work allowance
+uses a decimal string.
+
 For a saved configuration, use
 `model_workbench_protocol::configuration::ConfigurationArtifact::read`.
 It accepts whitespace and object field reordering. Use `read_canonical`
