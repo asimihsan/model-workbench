@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_CONTRAST_TOOL;
-assert.ok(path,"run contracts:stage-tool-arguments to stage contrast input");
-const {contrastInputSchema,contrastRequest} = await import(pathToFileURL(path).href);
-const base = {source:"m",mode:"behavior",baseline:"A",alternative:"B",property:"P",work_limit:"0"};
+import {contrastInputSchema, contrastRequest} from "./contrast-tool.mjs";
+import type {ContrastToolArguments} from "./contrast-tool-arguments.mjs";
+const base = {source:"m",mode:"behavior",baseline:"A",alternative:"B",property:"P",work_limit:"0"} satisfies ContrastToolArguments;
 
 test("the registered integer range and exact input options project to the wire", () => {
   const {properties,required} = contrastInputSchema;
@@ -16,10 +14,10 @@ test("the registered integer range and exact input options project to the wire",
   assert.equal(properties.observables.maxItems,16);
   assert.deepEqual(contrastRequest(base),{operation:"contrast",...base});
   for (const state of [0,4294967295]) {
-    const input = {...base,baseline_trace:' { "trace": true }\n',state,observables:["z","a"]};
+    const input = {...base,baseline_trace:' { "trace": true }\n',state,observables:["z","a"]} satisfies ContrastToolArguments;
     assert.deepEqual(contrastRequest(input),{operation:"contrast",...input});
   }
-  const pinned = {...base,mode:"fairness",instance:' { "artifact": true }\n'};
+  const pinned: ContrastToolArguments = {...base,mode:"fairness",instance:' { "artifact": true }\n'};
   assert.deepEqual(contrastRequest(pinned),{operation:"contrast",...pinned});
 });
 

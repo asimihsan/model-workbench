@@ -56,7 +56,7 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
   done
 )
 typed_tests=()
-for tool in describe ordinary-check verified-check batch; do
+for tool in describe ordinary-check verified-check batch replay contrast fairness continuation; do
   test_source="scripts/$tool-tool-arguments.test"
   if [[ -e "$test_source.mjs" ]]; then
     echo "Multiple tool argument tests for $tool" >&2
@@ -69,16 +69,11 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
   --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
   --typeRoots "$bridge/node_modules/@types" "${typed_tests[@]}"
-WORKBENCH_REPLAY_TOOLS="$working/replay-tools.mjs" \
-WORKBENCH_CONTRAST_TOOL="$working/contrast-tool.mjs" \
-WORKBENCH_FAIRNESS_TOOLS="$working/fairness-tools.mjs" \
-WORKBENCH_CONTINUATION_TOOLS="$working/continuation-tools.mjs" \
 WORKBENCH_REDUCTION_TOOLS="$working/reduction-tools.mjs" \
 WORKBENCH_OBSERVATION_TOOLS="$working/observation-tools.mjs" \
 WORKBENCH_BUNDLE_TOOL="$working/bundle-tool.mjs" \
 WORKBENCH_RECORDING_TOOLS="$working/recording-tools.mjs" \
-  node --test "${typed_tests[@]}" \
-    scripts/replay-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs scripts/continuation-tool-arguments.test.mjs scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs scripts/recording-tool-arguments.test.mjs scripts/bundle-tool-arguments.test.mjs
+  node --test "${typed_tests[@]}" scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs scripts/recording-tool-arguments.test.mjs scripts/bundle-tool-arguments.test.mjs
 cp -- "$bridge/tools/webmcp.mts" "$bridge/runtime/tool-summary.ts" "$bridge/runtime/model-context.ts" \
   "$bridge/tools/tool-evidence.d.ts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \

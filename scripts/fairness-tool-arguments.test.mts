@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_FAIRNESS_TOOLS;
-assert.ok(path, "run contracts:stage-tool-arguments to stage fairness tools");
-const {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema,
-  inspectFairnessRequest, relaxFairnessInputSchema, relaxFairnessRequest} = await import(pathToFileURL(path).href);
+import {
+  compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema,
+  inspectFairnessRequest, relaxFairnessInputSchema, relaxFairnessRequest,
+} from "./fairness-tools.mjs";
+import type {CompareFairnessToolArguments} from "./compare-fairness-tool-arguments.mjs";
+import type {InspectFairnessToolArguments} from "./inspect-fairness-tool-arguments.mjs";
 
 const common = {source:"m",property:"P",work_limit:"5000000"};
-const probe = {...common,scenarios:["z","a"]};
-const one = {...common,scenario:"z"};
+const probe = {...common,scenarios:["z","a"]} satisfies CompareFairnessToolArguments;
+const one = {...common,scenario:"z"} satisfies InspectFairnessToolArguments;
 
 test("generated fairness tool schemas expose bounded scalars and ordered coordinates", () => {
   assert.deepEqual(inspectFairnessInputSchema.required,["source","scenario","property","work_limit"]);
@@ -19,7 +20,7 @@ test("generated fairness tool schemas expose bounded scalars and ordered coordin
   assert.equal(ordinal.maximum,63);
   const {scenarios,coordinates} = compareFairnessInputSchema.properties;
   assert.equal(scenarios.maxItems,64);
-  assert.equal(scenarios.uniqueItems,undefined);
+  assert.equal(Object.hasOwn(scenarios,"uniqueItems"),false);
   assert.equal(coordinates.uniqueItems,true);
   assert.equal(coordinates.items.maxItems,64);
   assert.equal(coordinates.items.items.maximum,255);
@@ -66,6 +67,7 @@ test("coordinate arguments are snapshotted before validation", () => {
   let reads = 0;
   Object.defineProperty(axes,"0",{get(){ return ++reads === 1 ? 255 : 256; }});
   const normalized = compareFairnessRequest({...probe,coordinates:[axes,[0]]});
+  assert.ok(normalized?.operation === "compare_fairness");
   assert.deepEqual(normalized.coordinates,[[255],[0]]);
   assert.equal(reads,1);
 });
@@ -78,6 +80,7 @@ test("coordinate dimensions are read once and use the same bound as copying", ()
     },
   });
   const normalized = compareFairnessRequest({...probe,scenarios:["z"],coordinates:[vector]});
+  assert.ok(normalized?.operation === "compare_fairness");
   assert.deepEqual(normalized.coordinates,[[255]]);
   assert.equal(reads,1);
 });

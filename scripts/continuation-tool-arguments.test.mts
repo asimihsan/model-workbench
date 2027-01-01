@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_CONTINUATION_TOOLS;
-assert.ok(path, "run contracts:stage-tool-arguments to stage continuation tools");
-const {continuationChoicesInputSchema, continuationChoicesRequest,
-  continuationCheckInputSchema, continuationCheckRequest} = await import(pathToFileURL(path).href);
+import {
+  continuationChoicesInputSchema, continuationChoicesRequest, continuationCheckInputSchema, continuationCheckRequest,
+} from "./continuation-tools.mjs";
+import type {ContinuationChoicesToolArguments} from "./continuation-choices-tool-arguments.mjs";
+import type {ContinuationRequest} from "./continuation-request.mjs";
+
+type SelectedStep = Extract<ContinuationRequest["command"], {kind: "check"}>["selected"];
 
 const branch = {source:"m",scenario:"A",property:"P",through:4294967295,work_limit:"0",
-  instance:" { \"pin\": true }\n",trace:" { \"trace\": true }\n"};
-const step = {destination:[{name:"v",value:{kind:"nat",value:4294967295}}],action:"go 🙂",arguments:[]};
+  instance:" { \"pin\": true }\n",trace:" { \"trace\": true }\n"} satisfies Omit<ContinuationChoicesToolArguments, "limit">;
+const step = {destination:[{name:"v",value:{kind:"nat",value:4294967295}}],action:"go 🙂",arguments:[]} satisfies SelectedStep;
 
 test("registration uses generated fields and distinguishes tool and engine limits", () => {
   assert.deepEqual([...continuationChoicesInputSchema.required].sort(),[...Object.keys(branch),"limit"].sort());
