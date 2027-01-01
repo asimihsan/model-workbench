@@ -3,7 +3,7 @@ import {checkSummary} from "./check-webmcp-summary.mts";
 import {checkColdReduction} from "./check-webmcp-reduction.mts";
 // Exercise the browser registration surface against the actual packaged engine.
 import {checkSelectedPin} from "./check-webmcp-pair.mts";
-import {checkCoverage} from "./check-webmcp-coverage.mjs";
+import {checkCoverage} from "./check-webmcp-coverage.mts";
 import {checkPolicy} from "./check-webmcp-policy.mjs";
 import {checkBatch} from "./check-webmcp-batch.mjs";
 import {checkRecording} from "./check-webmcp-recording.mjs";
