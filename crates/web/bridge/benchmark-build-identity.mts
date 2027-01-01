@@ -39,16 +39,8 @@ const replyValidators = {
 export async function benchmarkReplyValidator(
   distribution: string, artifacts: Readonly<Record<string, string>>, operation: keyof typeof replyValidators,
 ) {
-  return readBenchmarkReplyValidator(artifacts,operation,name => readFile(path.join(distribution,name)));
-}
-
-export async function readBenchmarkReplyValidator(
-  artifacts: Readonly<Record<string, string>>,
-  operation: keyof typeof replyValidators,
-  readAsset: (name: string) => Promise<Buffer>,
-) {
   const name = replyValidators[operation];
-  const bytes = await readAsset(name);
+  const bytes = await readFile(path.join(distribution,name));
   const digest = createHash("sha256").update(bytes).digest("hex");
   assert.equal(digest, artifacts[name], name);
   const module: unknown = await import(`data:text/javascript;base64,${bytes.toString("base64")}`);
@@ -60,8 +52,8 @@ export async function readBenchmarkReplyValidator(
 
 const plainReportKinds = {describe:"description",check:"check",replay:"replay"} as const;
 
-/** Require the report variant requested by a plain benchmark operation. */
-export function plainBenchmarkReplyMatches(operation: unknown, reply: unknown): boolean {
+/** Require the reply variant selected by the benchmark request. */
+export function benchmarkReplyMatchesRequest(operation: unknown, reply: unknown, request?: unknown): boolean {
   if (!isRecord(reply) || reply["ok"] !== true || !isRecord(reply["report"])) return false;
   const report = reply["report"];
   switch (operation) {
@@ -72,9 +64,12 @@ export function plainBenchmarkReplyMatches(operation: unknown, reply: unknown): 
       return report["kind"] === "continuation_choices";
     case "branch":
       return report["kind"] === "continuation_check";
-    case "replay":
+    case "replay": {
+      const explained = isRecord(request) && request["explain_fairness"] === true;
+      const guarded = isRecord(request) && explained && report["lasso"] !== null && request["guard_work_limit"] != null;
       return report["kind"] === plainReportKinds.replay &&
-        !Object.hasOwn(report,"fairness") && !Object.hasOwn(report,"guards");
+        Object.hasOwn(report,"fairness") === explained && Object.hasOwn(report,"guards") === guarded;
+    }
     default:
       return false;
   }

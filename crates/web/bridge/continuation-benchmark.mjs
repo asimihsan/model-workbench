@@ -1,10 +1,11 @@
 // Opt-in timing for the exact published build with the real browser Worker.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity, plainBenchmarkReplyMatches, readBenchmarkReplyValidator } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, benchmarkReplyMatchesRequest, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { installObservation } from "./continuation-observation.mjs";
@@ -76,7 +77,7 @@ async function observe(page, selector, operation, replyValidators) {
     });
   }
   const validator = replyValidators[operation === "replay" ? "replay" : "continuation"];
-  assert(validator.validate(result.response) && plainBenchmarkReplyMatches(operation,result.response),
+  assert(validator.validate(result.response) && benchmarkReplyMatchesRequest(operation,result.response,result.request),
     `Invalid ${operation} benchmark reply`);
   return result;
 }
@@ -155,7 +156,7 @@ function browserRss() {
     .reduce((total, [, , rss]) => total + rss, 0);
 }
 
-async function buildIdentity(page, base, revision) {
+async function buildIdentity(page, base, revision, replyValidators) {
   const response = await page.request.get(new URL("build.json", base).href);
   assert(response.ok(), "missing build identity");
   const build = benchmarkBuildIdentity(await response.json(), revision);
@@ -163,27 +164,20 @@ async function buildIdentity(page, base, revision) {
   for (const name of ["index.html", "pkg/engine-worker.js", "pkg/engine.js", "pkg/engine_bg.wasm"]) {
     assert.match(build.artifacts_sha256[name], /^[a-f0-9]{64}$/);
   }
-  const verifiedAssets = new Map();
   for (const [name, digest] of Object.entries(build.artifacts_sha256)) {
     assert(/^[a-zA-Z0-9_./-]+$/.test(name) && !name.split("/").includes("..") && !name.startsWith("/"));
     const asset = await page.request.get(new URL(name, base).href);
     assert(asset.ok(), `missing asset ${name}`);
     const bytes = await asset.body();
     assert.equal(hash(bytes), digest, name);
-    if (name.startsWith("validate-") && name.endsWith("-reply.mjs")) verifiedAssets.set(name,bytes);
   }
   const entry = await page.request.get(base);
   assert(entry.ok(), "missing browser entry point");
   assert.equal(hash(await entry.body()), build.artifacts_sha256["index.html"]);
-  const replyValidators = {};
-  for (const operation of ["check", "continuation", "replay"]) {
-    replyValidators[operation] = await readBenchmarkReplyValidator(build.artifacts_sha256,operation,async name => {
-      const bytes = verifiedAssets.get(name);
-      assert(bytes, `missing benchmark validator ${name}`);
-      return bytes;
-    });
+  for (const {name,identity} of Object.values(replyValidators)) {
+    assert.equal(build.artifacts_sha256[name], identity.sha256, `served validator differs from trusted ${name}`);
   }
-  return {build,replyValidators};
+  return build;
 }
 
 export function summarize(rows, measure) {
@@ -206,12 +200,18 @@ async function trial(page, base, fixture, sourceDigest, index, emit, replyValida
     document.querySelector("#property")?.value === property &&
     Boolean(document.querySelector("#run:enabled")), fixture);
   const loadMs = performance.now() - began;
+  // Continuation starts from the full ordinary report, selected before timing.
+  const advanced = page.locator(".advanced summary");
+  await advanced.click();
+  await page.locator("#solver").selectOption("standard");
+  await advanced.click();
   await page.locator("#run").click();
   await page.locator('#verdict[data-outcome="violation"]').waitFor({ state: "visible" });
   const check = await page.evaluate(() => window.continuationBenchmark.lastCheck());
+  assert.equal(check?.request.operation,"check");
   assert.equal(hash(check.request.source), sourceDigest);
   assert.equal(check.worker, 1);
-  assert(replyValidators.check.validate(check.response) && plainBenchmarkReplyMatches("check",check.response),
+  assert(replyValidators.check.validate(check.response) && benchmarkReplyMatchesRequest("check",check.response),
     "Invalid ordinary benchmark reply");
   const original = check.response.report;
   assert.equal(original.outcome, "violation");
@@ -233,9 +233,14 @@ async function trial(page, base, fixture, sourceDigest, index, emit, replyValida
   emit({ ...evidence, ...repeat, mode: "warm", browserDescendantsRssKiB: browserRss() });
 }
 
-async function main(base, revision, output) {
-  assert(base?.endsWith("/") && /^[a-f0-9]{40}$/.test(revision ?? "") && output,
-    "Usage: node crates/web/bridge/continuation-benchmark.mjs BASE_URL/ REVISION OUTPUT.json");
+async function main(base, revision, output, trustedDist) {
+  assert(base?.endsWith("/") && /^[a-f0-9]{40}$/.test(revision ?? "") && output && trustedDist,
+    "Usage: node crates/web/bridge/continuation-benchmark.mjs BASE_URL/ REVISION OUTPUT.json TRUSTED_DIST");
+  const local = benchmarkBuildIdentity(JSON.parse(await readFile(path.join(trustedDist,"build.json"),"utf8")),revision);
+  const replyValidators = {};
+  for (const operation of ["check", "continuation", "replay"]) {
+    replyValidators[operation] = await benchmarkReplyValidator(trustedDist,local.artifacts_sha256,operation);
+  }
   const { chromium, webkit } = await import("@playwright/test");
   const trials = 30;
   const results = [];
@@ -244,12 +249,10 @@ async function main(base, revision, output) {
     const browser = await engine.launch();
     try {
       const identity = await browser.newPage();
-      let replyValidators;
       try {
-        const observed = await buildIdentity(identity, base, revision);
-        if (build) assert.deepEqual(observed.build, build);
-        else build = observed.build;
-        replyValidators = observed.replyValidators;
+        const observed = await buildIdentity(identity, base, revision, replyValidators);
+        if (build) assert.deepEqual(observed, build);
+        else build = observed;
       } finally {
         await identity.close();
       }
