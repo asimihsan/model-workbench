@@ -6,6 +6,7 @@ use crate::{check::v2::DiagnosticKind, strict_json::Strict};
 
 pub mod check;
 pub mod describe;
+pub mod replay;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "bool", into = "bool")]

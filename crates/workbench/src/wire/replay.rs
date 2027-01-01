@@ -1,5 +1,5 @@
 //! Both views require the original model and a complete successful replay.
-use super::{Session, limit, selection};
+use super::{Session, selection};
 use crate::{
     Diagnostic, DiagnosticKind, MermaidOptions, ReplayOptions, WitnessDiagramInput, WitnessEnding,
 };
@@ -79,13 +79,13 @@ pub(super) fn execute(
     session: &mut Session,
     source: &str,
     trace: &str,
-    work_limit: Option<String>,
+    work_limit: Option<WorkUnits>,
     view: View,
 ) -> Result<Json, Diagnostic> {
     let storage = session.storage;
     let document = session.document(source)?;
     let options = ReplayOptions {
-        work_limit: limit(work_limit)?,
+        work_limit: work_limit.map(|limit| limit.0),
         storage,
     };
     let trace_sha256 = crate::lower_hex(&Sha256::digest(trace.as_bytes()));

@@ -145,26 +145,9 @@ requests! {
         trigger: u32,
         work_limit: Option<String>,
     },
-    ShortenLoop => "shorten_loop" {
-        source: String,
-        trace: String,
-        work_limit: crate::WorkUnits,
-    },
-    ReplayDiagram => "replay_diagram" {
-        #[serde(default)]
-        detail: crate::DiagramDetail,
-        source: String,
-        trace: String,
-        work_limit: Option<String>,
-    },
-    Replay => "replay" {
-        #[serde(default)]
-        explain_fairness: bool,
-        guard_work_limit: Option<crate::WorkUnits>,
-        source: String,
-        trace: String,
-        work_limit: Option<String>,
-    },
+    ShortenLoop => "shorten_loop" (model_workbench_protocol::wire::replay::ShortenLoopArguments<'static>),
+    ReplayDiagram => "replay_diagram" (model_workbench_protocol::wire::replay::ReplayDiagramArguments<'static>),
+    Replay => "replay" (model_workbench_protocol::wire::replay::ReplayArguments<'static>),
 }
 
 pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
@@ -182,9 +165,6 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
             .is_some_and(|filters| !filters.is_object())
     {
         return Err(bad("request records must be JSON objects"));
-    }
-    if json["operation"] == "replay_diagram" && json.get("detail").is_some_and(|v| !v.is_string()) {
-        return Err(bad("diagram detail must be the string explained or full"));
     }
     if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
         return Err(bad(
