@@ -10,10 +10,9 @@ let ownsDirectory = false;
 let wireStaged = false;
 
 function stage(task, output) {
-  execFileSync("bash", [join(root, "mise-tasks", task), output], {
-    env: {...process.env, MISE_PROJECT_ROOT: root},
-    stdio: "inherit",
-  });
+  const env = {...process.env, MISE_PROJECT_ROOT: root};
+  delete env.NODE_TEST_CONTEXT;
+  execFileSync("bash", [join(root, "mise-tasks", task), output], {env, stdio: "inherit"});
 }
 
 export function stagedModule(name, {wire = false} = {}) {

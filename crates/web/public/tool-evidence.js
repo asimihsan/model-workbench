@@ -348,7 +348,9 @@ export async function receiptResult(packet, request, local = false) {
   }
   const source = request.source;
   const operation = request.operation;
-  const rawInput = operation === "check_recording" || operation === "shorten_loop" ? {...request} : undefined;
+  const rawInput = ["check_recording", "shorten_loop", "replay_diagram"].includes(operation)
+    ? {...request}
+    : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
   const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
@@ -362,6 +364,15 @@ export async function receiptResult(packet, request, local = false) {
   if (operation === "shorten_loop") {
     const {shorteningReceipt} = await import("./replay-transport.js");
     return shorteningReceipt(raw, rawInput, digest, local);
+  }
+  if (operation === "replay_diagram") {
+    const {readDiagramReceipt} = await import("./replay-transport.js");
+    const report = await readDiagramReceipt(raw);
+    const source_sha256 = await digest(rawInput.source);
+    if (!diagramReceiptMatches(report,source_sha256,await digest(rawInput.trace),
+        rawInput.work_limit,rawInput.detail) || !completeDiagram(report)) throw Error();
+    const result = {status:"replayed_diagram",report,source_sha256};
+    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
@@ -408,15 +419,6 @@ export async function receiptResult(packet, request, local = false) {
         !["observed","unsupported"].includes(report.branches?.status) ||
         !complete && (report.actions.exhaustive || report.branches.exhaustive)) throw Error();
     const result = {status:report.verdict === "cutoff" ? "cutoff" : "checked",report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
-  }
-  if (request.operation === "replay_diagram") {
-    const source_sha256 = await digest(request.source);
-    if (ok !== true || !sameJson(Object.keys(reply).sort(),["ok","report"]) ||
-        encoder.encode(raw).length + 64 > 65536 ||
-        !diagramReceiptMatches(report,source_sha256,await digest(request.trace),
-          request.work_limit,request.detail) || !completeDiagram(report)) throw Error();
-    const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   if (request.operation === "check_reduced_safety") {

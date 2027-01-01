@@ -1,12 +1,12 @@
 import type {ReplayRequest} from "./replay-request.mjs";
 import type {ReplayReply} from "./replay-reply.mjs";
-import type {ReplayDiagramReply} from "./replay-diagram-reply.mjs";
 import type {WireOperationMap} from "./wire-operation-map.mjs";
 import {parseWireJson} from "./parse-wire-json.mjs";
 import {replayPolicy} from "./replay-policy.mjs";
 import isRequest from "./validate-replay-request.mjs";
 
 type ShortenLoopReply = WireOperationMap["shorten_loop"]["reply"];
+type ReplayDiagramReply = WireOperationMap["replay_diagram"]["reply"];
 
 interface Engine {
   execute(request: string): string;
@@ -91,4 +91,15 @@ export async function shorteningReceipt(
   return local || new TextEncoder().encode(JSON.stringify(result)).length <= 65536
     ? result
     : {status: "output_limit"};
+}
+
+
+type ReplayDiagramReport = Extract<ReplayDiagramReply, {ok: true}>["report"];
+
+/** Decode a digest-checked diagram reply before the presentation checks. */
+export async function readDiagramReceipt(raw: string): Promise<ReplayDiagramReport> {
+  const reply = parseWireJson(raw);
+  const {default: validate} = await import("./validate-replay-diagram-reply.mjs");
+  if (!validate(reply) || !reply.ok) throw Error("Invalid replay diagram receipt");
+  return reply.report;
 }

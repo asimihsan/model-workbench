@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {stagedModule} from "./staged-web-runtime.mjs";
-const {diagramMatches,receiptResult,usesReceipt} = await stagedModule("tool-evidence.js");
+const {diagramMatches,receiptResult,usesReceipt} = await stagedModule("tool-evidence.js", {wire: true});
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
   const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
@@ -59,6 +59,10 @@ test("the last diagram hop binds both inputs and the displayed bytes", async () 
   const valid = packet();
   const result = await receiptResult(valid,request);
   assert.deepEqual(result,{status:"replayed_diagram",report,source_sha256});
+  const mutableRequest = {...request};
+  const reading = receiptResult(valid, mutableRequest);
+  Object.assign(mutableRequest, {source:"other",trace:"other",work_limit:"2",detail:"full"});
+  assert.deepEqual(await reading,result);
   await assert.rejects(receiptResult(result,request));
   for (const change of [{source:source+" "},{trace:trace+" "},{work_limit:"2"},{detail:"full"}])
     await assert.rejects(receiptResult(valid,{...request,...change}));

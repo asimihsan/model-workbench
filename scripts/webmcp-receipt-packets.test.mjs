@@ -54,7 +54,12 @@ test("the byte limit includes UTF-8 expansion and the raw receipt digest", async
     work:"1", work_limit:"1", outcome:{status:"unchanged",original_steps:1},
   }});
   const atLimit = " ".repeat(65472 - reply.length) + reply;
-  assert.equal((await receiptResult({raw:atLimit, presentation_sha256:digest(atLimit)}, request)).status, "unchanged");
+  const exact = {raw:atLimit, presentation_sha256:digest(atLimit)};
+  const mutable = {...request};
+  const reading = receiptResult(exact, mutable);
+  Object.assign(mutable, {operation: "check_recording", source: "other", trace: "other", work_limit: "0"});
+  assert.equal((await reading).status, "unchanged");
+  await assert.rejects(receiptResult(exact, {...request, trace: "other"}));
   const overLimit = atLimit + " ";
   await assert.rejects(receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request));
   assert.equal((await receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request, true)).status, "unchanged");
