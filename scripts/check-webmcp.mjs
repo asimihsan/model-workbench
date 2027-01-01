@@ -15,7 +15,7 @@ import {pathToFileURL} from "node:url";
 import {readFile} from "node:fs/promises";
 import {checkInspectionPin,checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
 import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
-import {checkBundle} from "./check-webmcp-bundle.mjs";
+import {checkBundle} from "./check-webmcp-bundle.mts";
 import {serveSite} from "./site-server.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
