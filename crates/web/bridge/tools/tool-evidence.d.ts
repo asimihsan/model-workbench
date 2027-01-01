@@ -8,4 +8,4 @@ interface EvidenceRequest {
 }
 
 export function usesReceipt(request: EvidenceRequest): boolean;
-export function receiptResult(packet: unknown, request: ToolRequest): Promise<Summary>;
+export function receiptResult(packet: unknown, request: ToolRequest, local?: boolean): Promise<Summary>;
