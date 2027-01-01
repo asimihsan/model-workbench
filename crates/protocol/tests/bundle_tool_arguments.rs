@@ -32,6 +32,20 @@ fn invalid_entry_lengths_and_artifact_bytes_are_rejected() {
     }
 }
 
+#[test]
+fn bundle_tool_rejects_duplicate_keys_and_non_named_fields() {
+    for raw in [
+        r#"["app","{}"]"#,
+        r#"{"entry":"app","entry":"second","bundle":"{}"}"#,
+        r#"{"entry":"app","bundle":"{}","source":"model"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<ResolveBundleToolArguments>(raw).is_err(),
+            "{raw}"
+        );
+    }
+}
+
 #[cfg(feature = "report-schema")]
 #[test]
 fn bundle_registration_root_advertises_id_and_exact_artifact_bounds() {
