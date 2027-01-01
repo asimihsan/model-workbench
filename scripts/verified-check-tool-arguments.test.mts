@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_VERIFIED_CHECK_TOOL;
-assert.ok(path, "run contracts:stage-tool-arguments to stage the verified check tool");
-const {verifiedCheckInputSchema, verifiedCheckRequest} = await import(pathToFileURL(path).href);
-const query = {source:"m", scenario:"S", property:"P", solver:"auto", work_limit:"0"};
+import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-tool.mjs";
+import type {VerifiedCheckToolArguments} from "./verified-check-tool-arguments.mjs";
+const query = {source:"m", scenario:"S", property:"P", solver:"auto", work_limit:"0"} satisfies VerifiedCheckToolArguments;
 
 test("verified check registration and request share the bounded tool arguments", () => {
   assert.equal(verifiedCheckInputSchema.additionalProperties, false);
@@ -25,8 +23,8 @@ test("verified check registration and request share the bounded tool arguments",
 });
 
 test("verified check rejects missing, inherited, null, malformed and opaque arguments", () => {
-  for (const key of Object.keys(query)) {
-    const { [key]: value, ...incomplete } = query;
+  for (const [key, value] of Object.entries(query)) {
+    const incomplete = Object.fromEntries(Object.entries(query).filter(([name]) => name !== key));
     assert.equal(verifiedCheckRequest(incomplete), undefined);
     assert.equal(verifiedCheckRequest(Object.assign(Object.create({[key]: value}), incomplete)), undefined);
   }
@@ -40,15 +38,18 @@ test("verified check rejects missing, inherited, null, malformed and opaque argu
 });
 
 test("bounded fields enforce exact UTF-8 lengths after taking one snapshot", () => {
-  for (const field of ["source","scenario","property","instance"]) {
+  for (const field of ["source","scenario","property","instance"] as const) {
     const cap = verifiedCheckInputSchema.properties[field].maxLength;
     const text = "🙂".repeat(cap / 4);
-    assert.equal(verifiedCheckRequest({...query,[field]:text})[field], text);
+    const admitted = verifiedCheckRequest({...query,[field]:text});
+    assert.ok(admitted);
+    assert.equal(admitted[field], text);
     assert.equal(verifiedCheckRequest({...query,[field]:text+"x"}), undefined);
     assert.equal(verifiedCheckRequest({...query,[field]:"\ud800"}), undefined);
   }
   let reads = 0;
   const input = verifiedCheckRequest({...query, get instance() { return ++reads === 1 ? "{}" : null; }});
+  assert.ok(input);
   assert.equal(input.instance, "{}");
   assert.equal(reads, 1);
 });
@@ -63,6 +64,6 @@ test("ambient prototype properties cannot supply an omitted configuration", () =
     assert.equal(Object.hasOwn(request, "instance"), false);
   } finally {
     if (prior) Object.defineProperty(Object.prototype, "instance", prior);
-    else delete Object.prototype.instance;
+    else assert.equal(Reflect.deleteProperty(Object.prototype, "instance"), true);
   }
 });
