@@ -130,6 +130,7 @@ for (const [tool, type] of [
   ["check-recording", "CheckRecordingToolArguments"],
   ["recording-response", "RecordingResponseToolArguments"],
   ["recording-continuation", "RecordingContinuationToolArguments"],
+  ["resolve-bundle", "ResolveBundleToolArguments"],
   ["continuation-choices", "ContinuationChoicesToolArguments"],
   ["continuation-check", "ContinuationCheckToolArguments"],
   ["compare-fairness", "CompareFairnessToolArguments"],

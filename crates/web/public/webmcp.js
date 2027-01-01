@@ -15,12 +15,10 @@ import {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverag
   observationRequest} from "./observation-tools.js";
 import {checkRecordingInputSchema, checkRecordingRequest, recordingResponseInputSchema, recordingResponseRequest,
   recordingContinuationInputSchema, recordingContinuationRequest} from "./recording-tools.js";
+import {bundleInputSchema, bundleRequest} from "./bundle-tool.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
-const bytes = new TextEncoder();
-const validText = (value, max) => typeof value === "string" && value.length <= max &&
-  value.trim() !== "" && !/[\uD800-\uDFFF]/u.test(value) && bytes.encode(value).length <= max;
 const fields = {
   describe: describeInputSchema.properties,
   check: ordinaryCheckInputSchema.properties,
@@ -44,10 +42,7 @@ const fields = {
   shorten_loop: shortenLoopInputSchema.properties,
   relax_fairness:relaxFairnessInputSchema.properties,
   compare_fairness:compareFairnessInputSchema.properties,
-  resolve_bundle:{
-    entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
-    bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
-  }
+  resolve_bundle:bundleInputSchema.properties
 };
 const descriptions = {
   relax_fairness:"Test each labeled scheduling assumption independently against the same baseline. Weaken strong rules and drop each rule. Inspection has a separate 5000000 work allowance. Checks and strict replay share work_limit. Compared may include violations. Inspect report.relaxation for replay status and trace digests. For evidence_row use report.selected_evidence.artifact. Replay a pair with its source and trace. Retry without evidence_row on output_limit. No combinations are tested.",
@@ -76,6 +71,7 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  resolve_bundle:bundleInputSchema,
   check_recording:checkRecordingInputSchema, recording_response:recordingResponseInputSchema,
   recording_continuation:recordingContinuationInputSchema,
   inspect_property:inspectPropertyInputSchema, invariant_coverage:invariantCoverageInputSchema,
@@ -120,16 +116,7 @@ function request(operation, args) {
   if (operation === "check_recording") return checkRecordingRequest(args);
   if (operation === "recording_response") return recordingResponseRequest(args);
   if (operation === "recording_continuation") return recordingContinuationRequest(args);
-  if (operation === "resolve_bundle") {
-    const fieldsForBundle = fields.resolve_bundle;
-    if (!args || typeof args !== "object" || Array.isArray(args) ||
-        Object.keys(args).some(key => !Object.hasOwn(fieldsForBundle,key)) ||
-        !Object.hasOwn(args,"entry") || !Object.hasOwn(args,"bundle")) return;
-    const {entry,bundle} = args;
-    if (!validText(entry,fieldsForBundle.entry.maxLength) || /[^A-Za-z0-9_-]/.test(entry) ||
-        !validText(bundle,fieldsForBundle.bundle.maxLength)) return;
-    return {operation,entry,bundle};
-  }
+  if (operation === "resolve_bundle") return bundleRequest(args);
 }
 
 let cancel;
