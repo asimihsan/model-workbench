@@ -5,3 +5,4 @@ cd "${MISE_PROJECT_ROOT:?}/crates/web/bridge"
 for project in browser worker node; do
   node node_modules/typescript/bin/tsc -p "tsconfig.$project.json"
 done
+mise run web:stage-engine-worker

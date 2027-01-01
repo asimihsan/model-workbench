@@ -30,7 +30,7 @@ mkdir "$stage/pkg"
 wasm-bindgen --target web --out-name engine --out-dir "$stage/pkg" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
 wasm-bindgen --target web --out-name ui --out-dir "$stage/pkg" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model-workbench-web.wasm"
 bun build crates/web/bridge/editor.js --outdir "$stage/pkg" --entry-naming 'editor.[ext]' --format esm --target browser --sourcemap=linked --minify
-cp crates/web/public/engine-worker.js "$stage/pkg/engine-worker.js"
+mise run web:stage-engine-worker -- "$stage/pkg"
 cp crates/web/public/app.css "$stage/app.css"
 cp crates/web/index.html "$stage/index.html"
 cp LICENSE "$stage/LICENSE"

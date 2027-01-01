@@ -317,9 +317,9 @@ test("a changed work charge cannot reproduce a saved Inbox report", async ({page
     const call="const response = session.execute(request.request);";
     expect(script).toContain(call);
     // Keep transport internally consistent to isolate the independent saved report check.
-    const altered = script.replace("presentation_sha256: session.presentation_sha256()", `
-      presentation_sha256: Array.from(new Uint8Array(await crypto.subtle.digest(
-        "SHA-256",new TextEncoder().encode(response))),b=>b.toString(16).padStart(2,"0")).join("")
+    const altered = script.replace("const digest = session.presentation_sha256();", `
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest(
+        "SHA-256",new TextEncoder().encode(response))),b=>b.toString(16).padStart(2,"0")).join("");
     `);
     expect(altered).not.toEqual(script);
     await route.fulfill({response:worker,body:altered.replace(call,`

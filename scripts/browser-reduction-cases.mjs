@@ -37,7 +37,9 @@ export function registerReductionCases({test, expect, ready, run}) {
     await page.route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();
       const marker="const response = session.execute(request.request);";
-      const body=(await response.text()).replace(marker,`
+      const original=await response.text();
+      expect(original).toContain(marker);
+      const body=original.replace(marker,`
         const input=JSON.parse(request.request);
         if(input.source?.startsWith("model Peers")){
           if(input.operation==="describe" && ++reads>1) input.source=input.source.replace("A, B, C","A, X, Y");
@@ -144,13 +146,15 @@ export function registerReductionCases({test, expect, ready, run}) {
   test("reduced safety replays its own bytes without an ordinary witness and stops one unit short", async ({page})=>{
     await page.route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();
-      const marker="JSON.parse(response); // Transport";
-      const body=(await response.text()).replace(marker,`
+      const marker="JSON.parse(response);";
+      const original=await response.text();
+      expect(original).toContain(marker);
+      const body=original.replace(marker,`
         const input=JSON.parse(request.request);
         if(input.operation==="check_reduced_safety") reduced=JSON.parse(response).report.trace;
         if(input.operation==="replay" && (!reduced || input.trace!==reduced))
           throw new Error("Replay did not receive the reduced witness");
-        JSON.parse(response); // Transport`);
+        JSON.parse(response);`);
       expect(body).toContain("Replay did not receive");
       await route.fulfill({response,body:"let reduced;\n"+body});
     });
@@ -223,8 +227,10 @@ export function registerReductionCases({test, expect, ready, run}) {
   test("reduced safety refuses altered evidence and a genuine reply to another budget",async ({page})=>{
     await page.route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();
-      const marker="JSON.parse(response); // Transport";
-      const body=(await response.text()).replace(marker,`
+      const marker="JSON.parse(response);";
+      const original=await response.text();
+      expect(original).toContain(marker);
+      const body=original.replace(marker,`
         const input=JSON.parse(request.request);
         if(input.operation==="check_reduced_safety"){
           let replacement=response;
@@ -239,7 +245,7 @@ export function registerReductionCases({test, expect, ready, run}) {
           send({type:"result",id,revision,response:replacement,presentation_sha256:session.presentation_sha256()});
           return;
         }
-        JSON.parse(response); // Transport`);
+        JSON.parse(response);`);
       await route.fulfill({response,body:"let attempt=0;\n"+body});
     });
     await ready(page,"/?example=rollback");
@@ -298,7 +304,7 @@ export function registerReductionCases({test, expect, ready, run}) {
     await page.context().route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();
       const text=await response.text();
-      const marker="JSON.parse(response); // Transport";
+      const marker="JSON.parse(response);";
       expect(text).toContain(marker);
       await route.fulfill({response,body:"let plans=0;\n"+text.replace(marker,`
         const input=JSON.parse(request.request);
@@ -324,7 +330,7 @@ export function registerReductionCases({test, expect, ready, run}) {
           send({type:"result",id,revision,response:JSON.stringify(altered),presentation_sha256:session.presentation_sha256()});
           return;
         }
-        JSON.parse(response); // Transport`)});
+        JSON.parse(response);`)});
     });
     await ready(page,"/?example=fair-lock");
     await page.locator("#scenario").selectOption("Weak");

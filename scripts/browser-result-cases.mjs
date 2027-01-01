@@ -262,8 +262,8 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await page.context().route("**/pkg/engine-worker.js", async (route) => {
       const response = await route.fetch();
       const original = await response.text();
-      const sender = "const send = (message) => self.postMessage(JSON.stringify(message));";
-      expect(original).toContain(sender);
+      const sender = /(?:const|var) send = \(message\) => self\.postMessage\(JSON\.stringify\(message\)\);/;
+      expect(original).toMatch(sender);
       await route.fulfill({
         response,
         body: original.replace(sender, `

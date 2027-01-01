@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#MISE description="Generate Worker transport types and validate or stage the engine Worker module"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if (( $# > 1 )) || [[ $# -eq 1 && -z $1 ]]; then
+  echo 'Usage: mise run web:stage-engine-worker -- [PACKAGE_DIRECTORY]' >&2
+  exit 2
+fi
+bridge="$PWD/crates/web/bridge"
+mkdir -p -- "$PWD/target"
+working=$(mktemp -d "$PWD/target/engine-worker.XXXXXX")
+trap 'rm -rf -- "$working"' EXIT
+for root in worker-request worker-response; do
+  cargo run --quiet --locked -p model-workbench-protocol --features report-schema \
+    --example schema_export -- write "$root" "$working/$root.json"
+done
+node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
+cp -- "$bridge/engine/"{engine-worker.mts,worker-types.mts} "$working/"
+if [[ $# -eq 1 ]]; then
+  cp -- "$1/engine.d.ts" "$working/engine.d.ts"
+else
+  cp -- "$bridge/engine/engine.d.ts" "$working/engine.d.ts"
+fi
+printf '{"type":"module"}\n' > "$working/package.json"
+cat > "$working/tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.base.json",
+  "compilerOptions": {"lib": ["ES2023", "ESNext.Disposable", "WebWorker"]},
+  "include": ["*.mts", "*.d.ts"]
+}
+JSON
+node "$bridge/node_modules/typescript/bin/tsc" -p "$working/tsconfig.json"
+if [[ $# -eq 1 ]]; then
+  output=$(cd -- "$1" && pwd -P)
+  (
+    cd -- "$working"
+    bun build engine-worker.mts --outfile "$output/engine-worker.js" \
+      --format esm --target browser --external "*/engine.js"
+  )
+fi
