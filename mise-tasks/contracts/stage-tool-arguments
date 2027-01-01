@@ -39,6 +39,7 @@ cat > "$working/playwright-tsconfig.json" <<'JSON'
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/playwright-tsconfig.json"
 tools=(describe verified-check ordinary-check contrast bundle)
+families=(replay batch fairness continuation reduction observation recording)
 cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts,continuation-tools.mts,reduction-tools.mts,observation-tools.mts,recording-tools.mts} "$working/"
 for tool in "${tools[@]}"; do
   cp -- "$bridge/tools/$tool-tool.mts" "$working/"
@@ -51,15 +52,15 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
   for tool in "${tools[@]}"; do
     bun build "$tool-tool.mts" --outfile "$tool-tool.mjs" --format esm --target browser
   done
-  for family in replay batch fairness continuation reduction observation recording; do
+  for family in "${families[@]}"; do
     bun build "$family-tools.mts" --outfile "$family-tools.mjs" --format esm --target browser
   done
 )
 typed_tests=()
-for tool in describe ordinary-check verified-check batch replay contrast fairness continuation; do
+for tool in "${tools[@]}" "${families[@]}"; do
   test_source="scripts/$tool-tool-arguments.test"
   if [[ -e "$test_source.mjs" ]]; then
-    echo "Multiple tool argument tests for $tool" >&2
+    echo "Unexpected JavaScript tool argument test for $tool" >&2
     exit 1
   fi
   cp -- "$test_source.mts" "$working/"
@@ -69,11 +70,7 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
   --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
   --typeRoots "$bridge/node_modules/@types" "${typed_tests[@]}"
-WORKBENCH_REDUCTION_TOOLS="$working/reduction-tools.mjs" \
-WORKBENCH_OBSERVATION_TOOLS="$working/observation-tools.mjs" \
-WORKBENCH_BUNDLE_TOOL="$working/bundle-tool.mjs" \
-WORKBENCH_RECORDING_TOOLS="$working/recording-tools.mjs" \
-  node --test "${typed_tests[@]}" scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs scripts/recording-tool-arguments.test.mjs scripts/bundle-tool-arguments.test.mjs
+node --test "${typed_tests[@]}"
 cp -- "$bridge/tools/webmcp.mts" "$bridge/runtime/tool-summary.ts" "$bridge/runtime/model-context.ts" \
   "$bridge/tools/tool-evidence.d.ts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_BUNDLE_TOOL;
-assert.ok(path, "run contracts:stage-tool-arguments to stage bundle input");
-const {bundleInputSchema, bundleRequest} = await import(pathToFileURL(path).href);
+import {bundleInputSchema, bundleRequest} from "./bundle-tool.mjs";
+import type {ResolveBundleToolArguments} from "./resolve-bundle-tool-arguments.mjs";
 
 test("generated bundle admission preserves exact manifest text", () => {
   const {properties, required, additionalProperties} = bundleInputSchema;
@@ -13,7 +11,7 @@ test("generated bundle admission preserves exact manifest text", () => {
   assert.equal(properties.entry.maxLength, 64);
   assert.equal(properties.bundle.maxLength, 2097152);
   for (const bundle of [' { "sources": [], "sources": [] }\n', "é".repeat(1048576)]) {
-    const input = {entry: "A-_0".repeat(16), bundle};
+    const input: ResolveBundleToolArguments = {entry: "A-_0".repeat(16), bundle};
     assert.deepEqual(bundleRequest(input), {operation: "resolve_bundle", ...input});
   }
 });

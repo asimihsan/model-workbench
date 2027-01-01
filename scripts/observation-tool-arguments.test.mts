@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_OBSERVATION_TOOLS;
-assert.ok(path, "run contracts:stage-tool-arguments to stage observation tools");
-const {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema,
-  observationRequest} = await import(pathToFileURL(path).href);
-const operations = ["inspect_property","invariant_coverage","pending_coverage"];
-const input = {source:" m\n",scenario:"A",property:"P",work_limit:"5000000"};
+import {
+  inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema, observationRequest,
+} from "./observation-tools.mjs";
+import type {InspectPropertyToolArguments} from "./inspect-property-tool-arguments.mjs";
+const operations = ["inspect_property","invariant_coverage","pending_coverage"] as const;
+const input = {source:" m\n",scenario:"A",property:"P",work_limit:"5000000"} satisfies InspectPropertyToolArguments;
 
 test("the three observation registrations share fields and preserve their operation identity", () => {
   for (const schema of [inspectPropertyInputSchema,invariantCoverageInputSchema,pendingCoverageInputSchema]) {

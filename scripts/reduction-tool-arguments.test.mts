@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_REDUCTION_TOOLS;
-assert.ok(path, "run contracts:stage-tool-arguments to stage reduction tools");
-const {inspectReductionInputSchema, inspectReductionRequest,
-  checkReducedSafetyInputSchema, checkReducedSafetyRequest} = await import(pathToFileURL(path).href);
-const input = {source:" m\n",scenario:"A",property:"P",work_limit:"5000000"};
+import {
+  inspectReductionInputSchema, inspectReductionRequest, checkReducedSafetyInputSchema, checkReducedSafetyRequest,
+} from "./reduction-tools.mjs";
+import type {InspectReductionToolArguments} from "./inspect-reduction-tool-arguments.mjs";
+const input = {source:" m\n",scenario:"A",property:"P",work_limit:"5000000"} satisfies InspectReductionToolArguments;
 const {source,...selection} = input;
 
 test("reduction registration describes the two tools with the same bounded class operands", () => {
@@ -32,7 +31,9 @@ test("reduction forwards ordered operands and keeps omission and explicit zero d
     [{sort:"S",members:Array.from({length:17},(_,i)=>"v"+i)}],
     Array.from({length:16},(_,i)=>({sort:"S"+i,members:["x","y"]})),
   ]) {
-    assert.deepEqual(inspectReductionRequest({...input,classes:boundary}).request.classes,boundary);
+    const admitted = inspectReductionRequest({...input,classes:boundary});
+    assert.ok(admitted);
+    assert.deepEqual(admitted.request.classes,boundary);
   }
 });
 
@@ -57,12 +58,13 @@ test("reduction snapshots each class field before applying relational limits", (
   let reads = 0;
   const group = {sort:"A",get members() {return ++reads === 1 ? ["x","y"] : ["x","x"];}};
   const normalized = inspectReductionRequest({...input,classes:[group]});
+  assert.ok(normalized);
   assert.deepEqual(normalized.request.classes,[{sort:"A",members:["x","y"]}]);
   assert.equal(reads,1);
 });
 
 test("class member lists reject ambiguous lengths and snapshot valid lengths once", () => {
-  const withLength = value => new Proxy(["x","y","z"],{
+  const withLength = (value: () => unknown) => new Proxy(["x","y","z"],{
     get(target,key,receiver) { return key === "length" ? value() : Reflect.get(target,key,receiver); },
   });
   for (const length of ["2",2.5]) {
@@ -71,6 +73,7 @@ test("class member lists reject ambiguous lengths and snapshot valid lengths onc
   let reads = 0;
   const members = withLength(()=>++reads === 1 ? 2 : 65);
   const normalized = inspectReductionRequest({...input,classes:[{sort:"A",members}]});
+  assert.ok(normalized);
   assert.deepEqual(normalized.request.classes,[{sort:"A",members:["x","y"]}]);
   assert.equal(reads,1);
 });

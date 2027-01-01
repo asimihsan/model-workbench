@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_RECORDING_TOOLS;
-assert.ok(path, "run contracts:stage-tool-arguments to stage recording tools");
-const {checkRecordingInputSchema, checkRecordingRequest,
-  recordingResponseInputSchema, recordingResponseRequest,
-  recordingContinuationInputSchema, recordingContinuationRequest} = await import(pathToFileURL(path).href);
+import {
+  checkRecordingInputSchema, checkRecordingRequest, recordingResponseInputSchema, recordingResponseRequest,
+  recordingContinuationInputSchema, recordingContinuationRequest,
+} from "./recording-tools.mjs";
+import type {CheckRecordingToolArguments} from "./check-recording-tool-arguments.mjs";
+import type {RecordingResponseToolArguments} from "./recording-response-tool-arguments.mjs";
 
 const source = " m\n";
 const checked = {source,scenario:"A",work_limit:"5000000",mapping_kind:"operation",
-  mapping:' { "map": "é" }\n',recording:' { "steps": [] }\n'};
-const observed = {source,property:"P",work_limit:"0",recording_report:' { "check": "🙂" }\n',grounding:"[]"};
+  mapping:' { "map": "é" }\n',recording:' { "steps": [] }\n'} satisfies CheckRecordingToolArguments;
+const observed = {source,property:"P",work_limit:"0",recording_report:' { "check": "🙂" }\n',grounding:"[]"} satisfies RecordingResponseToolArguments;
 
 test("recording registrations obtain bounded artifacts and triggers from Rust", () => {
   const schema = checkRecordingInputSchema.properties;
