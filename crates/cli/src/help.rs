@@ -108,13 +108,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "quality",
-        available: true,
-        about: "Assess model and query coverage",
-        forms: &["model-workbench quality MODEL MANIFEST [--work-limit N]"],
-        notes: &[],
-    },
-    Topic {
         name: "inspect-property",
         available: true,
         about: "Explain a model property",
@@ -251,11 +244,12 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 5] {
+pub(crate) fn library_commands() -> [clap::Command; 6] {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
         crate::compare_runs::Arguments::command(),
+        crate::quality::Arguments::command(),
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]

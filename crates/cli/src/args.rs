@@ -34,7 +34,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("replay-refinement") => {
             crate::refinement::parse_replay(args).map(Command::ReplayRefinement)
         }
-        Some("quality") => crate::quality::parse(args).map(Command::Quality),
         Some("inspect-property") => crate::inspection::parse(args).map(Command::InspectProperty),
         Some("check-recording") => crate::recording::parse(args).map(Command::CheckRecording),
         Some("fairness") => {

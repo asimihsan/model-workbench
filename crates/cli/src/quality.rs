@@ -1,9 +1,9 @@
 use std::{
-    ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
 };
 
+use clap::Parser;
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Judgement, QualityProbe,
     QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
@@ -25,37 +25,30 @@ mod convert;
 pub(crate) use convert::trigger_coverage;
 mod expectation;
 
-pub(crate) struct Request {
+#[derive(Parser)]
+#[command(
+    name = "quality",
+    bin_name = "model-workbench quality",
+    about = "Assess model and query coverage",
+    after_long_help = concat!(
+        "Print probe evidence as JSON. The work limit is shared by all probes.\n\n",
+        "Examples:\n  model-workbench quality examples/print-shop/print_shop.model \\\n",
+        "    examples/print-shop/quality.json"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Model file to inspect.
+    #[arg(value_name = "MODEL")]
     model: PathBuf,
+    /// Manifest declaring the coverage probes.
+    #[arg(value_name = "MANIFEST")]
     manifest: PathBuf,
+    /// Total work available across the probes.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_WORK_LIMIT)]
     work_limit: u64,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let manifest = args::required(&mut args, "MANIFEST")?.into();
-    let mut work_limit = DEFAULT_WORK_LIMIT;
-    if let Some(flag) = args.next() {
-        if flag != "--work-limit" {
-            return Err(args::input(
-                "quality accepts only --work-limit after the manifest",
-            ));
-        }
-        work_limit = args::text(&mut args, "--work-limit")?
-            .parse()
-            .map_err(|_| args::input("--work-limit requires an unsigned integer"))?;
-        if args.next().is_some() {
-            return Err(args::input("unexpected additional quality arguments"));
-        }
-    }
-    Ok(Request {
-        model,
-        manifest,
-        work_limit,
-    })
-}
-
-pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+pub(crate) fn run(out: impl Write, request: Arguments) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
     let bytes = files::read(
         &request.manifest,

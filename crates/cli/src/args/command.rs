@@ -31,7 +31,7 @@ commands! {
     Fairness(crate::fairness::Request),
     Compare(crate::scenario_compare::Request),
     Contrast(Box<crate::contrast::Request>),
-    Quality(crate::quality::Request),
+    Quality(crate::quality::Arguments),
     InspectProperty(crate::inspection::Request),
     Refine(crate::refinement::Request),
     ReplayRefinement(crate::refinement::ReplayRequest),

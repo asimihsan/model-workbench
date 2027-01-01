@@ -3,6 +3,8 @@ use std::{fs, path::Path, process::Command};
 const CLI: &str = env!("CARGO_BIN_EXE_model-workbench");
 const LOCK: &str = "examples/fair-lock/fair_lock.model";
 const ROLLBACK: &str = "examples/rollback/rollback.model";
+const PRINT_SHOP: &str = "examples/print-shop/print_shop.model";
+const QUALITY_MANIFEST: &str = "examples/print-shop/quality.json";
 const BUNDLE_MANIFEST: &str = "examples/rollback/releases.bundle.json";
 const TRACE: &str = "waiting trace.json";
 
@@ -94,12 +96,20 @@ const COMPARE_RUNS: &[Example] = &[Example {
     creates: None,
 }];
 
+const QUALITY: &[Example] = &[Example {
+    args: &["quality", PRINT_SHOP, QUALITY_MANIFEST],
+    status: 0,
+    marker: "\"schema\":\"model-workbench/quality/v1\"",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
     ("compare", COMPARE),
     ("bundle", BUNDLE),
     ("compare-runs", COMPARE_RUNS),
+    ("quality", QUALITY),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
@@ -107,7 +117,6 @@ const PENDING: &[&str] = &[
     "enumerate",
     "fairness",
     "inspect-property",
-    "quality",
     "refine",
     "replay-proof",
     "replay-refinement",
@@ -185,7 +194,13 @@ fn run(dir: &Path, args: &[String], case: &Example) -> Result<(), String> {
 fn covered_examples_run_as_printed() {
     let dir = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for fixture in [LOCK, ROLLBACK, BUNDLE_MANIFEST] {
+    for fixture in [
+        LOCK,
+        ROLLBACK,
+        BUNDLE_MANIFEST,
+        PRINT_SHOP,
+        QUALITY_MANIFEST,
+    ] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(root.join(fixture), destination).unwrap();

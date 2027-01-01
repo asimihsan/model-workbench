@@ -62,6 +62,9 @@ fn main() -> ExitCode {
         }
         Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("replay") => args::replay::Arguments::try_parse_from(arguments).map(Command::try_from),
+        Some("quality") => {
+            quality::Arguments::try_parse_from(arguments).map(|args| Ok(Command::Quality(args)))
+        }
         Some("compare-runs") => compare_runs::Arguments::try_parse_from(arguments)
             .map(|args| Ok(Command::CompareRuns(args))),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
