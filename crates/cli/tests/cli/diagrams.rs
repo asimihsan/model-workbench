@@ -184,3 +184,40 @@ fn drawing_flags_are_validated_and_misses_are_reported() {
     );
     assert!(!holds.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn replay_preserves_native_bytes_in_model_trace_and_diagram_paths() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    use super::support::{command, repo_root};
+
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join(OsStr::from_bytes(b"\xff.model"));
+    let trace = temp.path().join(OsStr::from_bytes(b"\xff.trace"));
+    let diagram = temp.path().join(OsStr::from_bytes(b"\xff.mmd"));
+    fs::copy(repo_root().join(LOCK), &model).unwrap();
+    let checked = command()
+        .arg("check")
+        .arg(&model)
+        .args(["--scenario", "Weak", "--property", "BothWaiting", "--trace"])
+        .arg(&trace)
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    let replayed = command()
+        .arg("replay")
+        .arg(&model)
+        .arg(&trace)
+        .arg("--mermaid")
+        .arg(&diagram)
+        .output()
+        .unwrap();
+    assert!(replayed.status.success(), "{replayed:?}");
+    assert!(String::from_utf8_lossy(&replayed.stdout).contains("verdict=valid-replay"));
+    assert!(
+        fs::read_to_string(diagram)
+            .unwrap()
+            .contains("sequenceDiagram")
+    );
+}

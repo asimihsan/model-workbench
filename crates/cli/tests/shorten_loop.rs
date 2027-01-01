@@ -86,7 +86,7 @@ fn shortening_publishes_new_verified_trace_and_protects_the_original() {
     assert!(
         String::from_utf8(conflict.stderr)
             .unwrap()
-            .contains("cannot be combined")
+            .contains("cannot be used with")
     );
     assert!(!fresh.exists());
     let missing = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
@@ -102,7 +102,7 @@ fn shortening_publishes_new_verified_trace_and_protects_the_original() {
     assert!(
         String::from_utf8(missing.stderr)
             .unwrap()
-            .contains("missing value for --shorten-loop")
+            .contains("a value is required for '--shorten-loop <NEW_TRACE>'")
     );
     assert!(!directory.path().join("--explain-fairness").exists());
     assert_eq!(fs::read(&input).unwrap(), repeated);

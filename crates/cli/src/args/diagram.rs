@@ -1,12 +1,11 @@
-use std::{ffi::OsString, path::PathBuf};
+use std::path::PathBuf;
 
 use clap::ValueEnum;
 use model_workbench::{ActionLane, Diagnostic, DiagramDetail};
 
-use super::{input, required, text};
+use super::input;
 use crate::diagram::Request;
 
-#[derive(Default)]
 pub(super) struct DiagramFlags {
     path: Option<PathBuf>,
     style_source: Option<PathBuf>,
@@ -16,39 +15,6 @@ pub(super) struct DiagramFlags {
 }
 
 impl DiagramFlags {
-    pub(super) fn parse(
-        &mut self,
-        flag: &OsString,
-        args: &mut impl Iterator<Item = OsString>,
-    ) -> Result<bool, Diagnostic> {
-        match flag.to_str() {
-            Some("--mermaid") if self.path.is_none() => {
-                self.path = Some(required(args, "--mermaid")?.into());
-            }
-            Some("--diagram-style") if self.style_source.is_none() => {
-                self.style_source = Some(required(args, "--diagram-style")?.into());
-            }
-            Some(flag) if self.caption.is_none() && flag.starts_with("--caption=") => {
-                self.caption = Some(flag["--caption=".len()..].to_owned());
-            }
-            Some("--caption") if self.caption.is_none() => {
-                self.caption = Some(text(args, "--caption")?);
-            }
-            Some("--diagram-detail") if self.detail.is_none() => {
-                self.detail = Some(match text(args, "--diagram-detail")?.as_str() {
-                    "explained" => DiagramDetail::Explained,
-                    "full" => DiagramDetail::Full,
-                    _ => return Err(input("--diagram-detail requires explained or full")),
-                });
-            }
-            Some("--lane") => {
-                self.push_lane(lane(&text(args, "--lane")?)?)?;
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
     fn push_lane(&mut self, lane: ActionLane) -> Result<(), Diagnostic> {
         if self.lanes.iter().any(|known| known.action == lane.action) {
             return Err(input(format!("--lane repeats action {}", lane.action)));

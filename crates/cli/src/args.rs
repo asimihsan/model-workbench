@@ -2,7 +2,7 @@ pub(crate) mod check;
 mod command;
 mod diagram;
 mod fairness;
-mod replay;
+pub(crate) mod replay;
 mod versioned;
 
 use std::ffi::OsString;
@@ -15,54 +15,44 @@ pub(crate) use diagram::lane;
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
     let command = args.next();
-    if command.as_deref().and_then(|command| command.to_str()) == Some("--version") {
-        if args.next().is_some() {
-            return Err(input("--version accepts no arguments"));
+    match command.as_deref().and_then(|command| command.to_str()) {
+        Some("--version") => {
+            if args.next().is_some() {
+                return Err(input("--version accepts no arguments"));
+            }
+            Ok(Command::Version)
         }
-        return Ok(Command::Version);
-    }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("compare-runs") {
-        let before = required(&mut args, "BEFORE")?.into();
-        let after = required(&mut args, "AFTER")?.into();
-        if args.next().is_some() {
-            return Err(input("compare-runs accepts exactly two report files"));
+        Some("compare-runs") => {
+            let before = required(&mut args, "BEFORE")?.into();
+            let after = required(&mut args, "AFTER")?.into();
+            if args.next().is_some() {
+                return Err(input("compare-runs accepts exactly two report files"));
+            }
+            Ok(Command::CompareRuns { before, after })
         }
-        return Ok(Command::CompareRuns { before, after });
-    }
-    let command = match command.as_deref().and_then(|command| command.to_str()) {
-        Some("skill") => return crate::skill::parse(args).map(Command::Skill),
-        Some("review") => return crate::review::parse(args).map(Command::Review),
-        Some("contrast") => {
-            return crate::contrast::parse(args)
-                .map(Box::new)
-                .map(Command::Contrast);
-        }
-        Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),
-        Some("replay-proof") => return crate::proof_replay::parse(args).map(Command::ReplayProof),
-        Some("sensitivity") => return crate::sensitivity::parse(args).map(Command::Sensitivity),
-        Some("bundle") => return crate::bundle::parse(args).map(Command::Bundle),
-        Some("refine") => return crate::refinement::parse(args).map(Command::Refine),
+        Some("skill") => crate::skill::parse(args).map(Command::Skill),
+        Some("review") => crate::review::parse(args).map(Command::Review),
+        Some("contrast") => crate::contrast::parse(args)
+            .map(Box::new)
+            .map(Command::Contrast),
+        Some("enumerate") => crate::enumeration::parse(args).map(Command::Enumerate),
+        Some("replay-proof") => crate::proof_replay::parse(args).map(Command::ReplayProof),
+        Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
+        Some("bundle") => crate::bundle::parse(args).map(Command::Bundle),
+        Some("refine") => crate::refinement::parse(args).map(Command::Refine),
         Some("replay-refinement") => {
-            return crate::refinement::parse_replay(args).map(Command::ReplayRefinement);
+            crate::refinement::parse_replay(args).map(Command::ReplayRefinement)
         }
-        Some("quality") => return crate::quality::parse(args).map(Command::Quality),
-        Some("inspect-property") => {
-            return crate::inspection::parse(args).map(Command::InspectProperty);
+        Some("quality") => crate::quality::parse(args).map(Command::Quality),
+        Some("inspect-property") => crate::inspection::parse(args).map(Command::InspectProperty),
+        Some("check-recording") => crate::recording::parse(args).map(Command::CheckRecording),
+        Some("fairness") => {
+            let model = required(&mut args, "MODEL")?.into();
+            fairness::parse(model, args).map(Command::Fairness)
         }
-        Some("check-recording") => {
-            return crate::recording::parse(args).map(Command::CheckRecording);
-        }
-        Some(command @ ("replay" | "fairness")) => command,
-        _ => {
-            return Err(input(
-                "expected a command. Run model-workbench --help for usage.",
-            ));
-        }
-    };
-    let model = required(&mut args, "MODEL")?.into();
-    match command {
-        "replay" => replay::parse(model, args).map(Command::Replay),
-        _ => fairness::parse(model, args).map(Command::Fairness),
+        _ => Err(input(
+            "expected a command. Run model-workbench --help for usage.",
+        )),
     }
 }
 
@@ -82,10 +72,4 @@ pub(crate) fn text(
     required(args, name)?
         .into_string()
         .map_err(|_| input(format!("{name} requires UTF-8 text")))
-}
-
-fn work_limit(args: &mut impl Iterator<Item = OsString>) -> Result<u64, Diagnostic> {
-    text(args, "--work-limit")?
-        .parse()
-        .map_err(|_| input("--work-limit requires an unsigned integer"))
 }

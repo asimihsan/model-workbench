@@ -164,21 +164,6 @@ const TOPICS: &[Topic] = &[
         ],
         notes: &[],
     },
-    Topic {
-        name: "replay",
-        available: true,
-        about: "Verify a saved execution",
-        forms: &[
-            "model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]",
-            "model-workbench replay MODEL TRACE --shorten-loop NEW_TRACE [--work-limit N]",
-        ],
-        notes: &[
-            "Replay requires the exact model source and verifies the saved execution.",
-            "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
-            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title. Use --caption=TEXT for a flag-like title.",
-            "--diagram-detail explained|full selects state detail.",
-        ],
-    },
 ];
 
 fn topic(name: &str) -> Option<Topic> {
@@ -194,8 +179,8 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "replay" | "contrast" | "enumerate" | "fairness" | "inspect-property"
-                | "sensitivity" | "check-recording" | "replay-proof"
+                "contrast" | "enumerate" | "fairness" | "inspect-property" | "sensitivity"
+                | "check-recording" | "replay-proof"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
                     topic(name)?
@@ -280,10 +265,11 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 2] {
+pub(crate) fn library_commands() -> [clap::Command; 3] {
     [
         crate::args::check::Arguments::command(),
         crate::scenario_compare::Arguments::command(),
+        crate::args::replay::Arguments::command(),
     ]
 }
 
@@ -315,17 +301,6 @@ pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> 
         writeln!(
             out,
             "  Use verify --json to record the reproduced inventory identity and citation coverage."
-        )?;
-    }
-    if topic.name == "replay" {
-        writeln!(
-            out,
-            r#"
-Run the first example in check --help to create the trace.
-
-Examples:
-  model-workbench replay examples/fair-lock/fair_lock.model \
-    "waiting trace.json""#
         )?;
     }
     Ok(())

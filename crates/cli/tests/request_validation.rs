@@ -76,6 +76,31 @@ fn a_valid_diagram_request_loads_style_before_source_or_search() {
     assert_eq!(temp.path().read_dir().unwrap().count(), 1);
 }
 
+#[test]
+fn replay_rejects_two_explanation_modes_before_reading_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = run(
+        temp.path(),
+        &[
+            "replay",
+            "missing.model",
+            "missing.trace",
+            "--explain-fairness",
+            "--explain-guards",
+            "10",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("cannot be used with"), "{error}");
+    assert!(
+        error.contains("--explain-fairness") && error.contains("--explain-guards"),
+        "{error}"
+    );
+    assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(24))]
 
@@ -90,7 +115,7 @@ proptest::proptest! {
             (
                 vec!["replay", "missing.model", "missing.trace"],
                 &["--shorten-loop", "shortened.trace"][..],
-                "--shorten-loop cannot be combined with fairness, guard or diagram options",
+                "--shorten-loop cannot be combined with diagram options",
             )
         } else {
             (

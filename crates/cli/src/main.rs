@@ -58,6 +58,7 @@ fn main() -> ExitCode {
     let checking = name == Some("check");
     let parsed = match name {
         Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
+        Some("replay") => args::replay::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
             .map(|input| input.try_into().map(Command::Compare)),
         _ => Ok(help::select(&arguments).map_or_else(|| args::parse(arguments.into_iter()), Ok)),

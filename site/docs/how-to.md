@@ -148,7 +148,8 @@ one. Counts cover the whole loop. The display lists up to 32 rules and
 `disabled-by` row names the edge that moves a rule from enabled to
 disabled, including the loop's closing edge.
 
-Use `--explain-guards WORK` to also inspect those destination states.
+Use `--explain-guards WORK` to inspect those destination states and see
+the fairness explanation in the same replay.
 For a direct update, the report describes a false guard or an update
 that leaves the state unchanged. When it can locate the evaluated
 false condition, it prints that condition from the model. `WORK`

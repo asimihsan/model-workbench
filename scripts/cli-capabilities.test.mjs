@@ -17,6 +17,10 @@ const coveredOptions = {
     ...(full ? ["--proof-out", "--proof-work-limit", ...reductionCheckOptions] : []),
     ...(shared ? ["--share-safety"] : []),
   ]),
+  replay: () => [
+    "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
+    "--lane", "--mermaid", "--shorten-loop", "--work-limit",
+  ],
 };
 const pendingOptionOwners = {
   bundle: "J37",
@@ -28,7 +32,6 @@ const pendingOptionOwners = {
   "inspect-property": "J37",
   quality: "J37",
   refine: "J37",
-  replay: "J39",
   "replay-proof": "J37",
   "replay-refinement": "J37",
   "review draft": "J38",
@@ -121,7 +124,7 @@ test("all native profiles agree with the independent CLI and WebMCP inventories"
   assert.equal(routes.length, 25);
   assert.equal(new Set(leafPaths).size, leafPaths.length, "overlapping covered and pending leaves");
   for (const [path, owner] of Object.entries(pendingOptionOwners)) {
-    assert.match(owner, /^J(?:37|38|39|40|41)$/, `pending option owner for ${path}`);
+    assert.match(owner, /^J(?:37|38|40|41)$/, `pending option owner for ${path}`);
   }
   verifyMatrix(data);
 });
