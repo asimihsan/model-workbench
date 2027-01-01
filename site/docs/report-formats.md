@@ -1,8 +1,8 @@
 # Machine-readable report formats
 
-Read the top-level `schema` field before interpreting a CLI report. Pin
-the check format with `--json-v1` or `--json-v2` when a program needs a
-specific representation. Bare `check --json` selects the latest format.
+Read the top-level `schema` field before interpreting a CLI report.
+`check --json` selects the latest format for the requested check.
+Use `--json-v1` when your reader requires the earlier representation.
 Other commands use their own version rules.
 
 ## Check reports
@@ -14,8 +14,8 @@ The following schema names all start with `model-workbench/`.
 | `check --json-v1` | `check/v1` | `result.verdict`, `diagnostic` and separate artifact publication |
 | `check --all --json-v1` | `check-all/v1` | Per-query `rows`, request options and `totals` |
 | `check --solver owned --json-v1` | `owned-structural-check/v1` | Top-level `outcome`, solver work and optional proof publication |
-| `check --json-v2` | `check/v2` | `status`, `result.verdict`, selected solver and engine-specific `evidence` |
-| `check --all --json-v2` | `check-all/v2` | Per-query `rows` carrying a v2 result or diagnostic, and batch `totals` |
+| `check --json` | `check/v2` | `status`, `result.verdict`, selected solver and engine-specific `evidence` |
+| `check --all --json` | `check-all/v2` | Per-query `rows` carrying a v2 result or diagnostic, and batch `totals` |
 
 Ordinary v1 spells arrangement outcomes `instance-found` and
 `instance-not-found`. V2 and the legacy owned report use underscores.

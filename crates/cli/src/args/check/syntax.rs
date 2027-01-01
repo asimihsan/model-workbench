@@ -12,6 +12,7 @@ use super::super::{diagram::DiagramArguments, input, versioned};
     name = "check",
     bin_name = "model-workbench check",
     about = "Check model properties and save witnesses",
+    before_help = "Select one query with --scenario NAME and --property NAME, or use --all for a batch.",
     after_long_help = concat!(
         "From the repository root, choose a fresh trace destination.\n",
         "The second command shows a failed check (1). The third shows a cutoff (3).\n\n",
@@ -40,8 +41,12 @@ pub(crate) struct Arguments {
     #[cfg(feature = "shared-safety-study")]
     #[arg(long)]
     pub(super) share_safety: bool,
-    /// Parallel jobs for supported batch modes.
-    #[arg(long, value_name = "N", value_parser = versioned::batch_jobs)]
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = versioned::batch_jobs,
+        help = format!("Parallel jobs for supported batch modes. Accepts 1 to {}; defaults to 1.", crate::check::versioned::batch::MAX_JOBS)
+    )]
     pub(super) jobs: Option<NonZeroUsize>,
     /// Interpret the property as an ad hoc query.
     #[arg(long)]
@@ -118,14 +123,11 @@ pub(super) struct Report {
     #[arg(long)]
     pub(super) progress: bool,
     /// Use the latest JSON report for the selected check or batch.
-    #[arg(long, conflicts_with_all = ["json_v1", "json_v2"])]
+    #[arg(long, conflicts_with = "json_v1")]
     pub(super) json: bool,
     /// Request the v1 JSON report. Pinned batch reports require an unfiltered batch.
-    #[arg(long, conflicts_with = "json_v2")]
-    pub(super) json_v1: bool,
-    /// Request the v2 JSON report. Pinned batch reports require an unfiltered batch.
     #[arg(long)]
-    pub(super) json_v2: bool,
+    pub(super) json_v1: bool,
     /// Print verdict words in batch text output.
     #[arg(long)]
     pub(super) verdict_words: bool,

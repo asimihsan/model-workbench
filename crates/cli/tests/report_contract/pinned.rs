@@ -64,7 +64,7 @@ fn v2_pinned_checks_keep_input_and_scope_separate_from_unpinned_results() {
         &model,
         "S",
         "Valid",
-        &["--json-v2", "--instance", path, "--work-limit", "0"],
+        &["--json", "--instance", path, "--work-limit", "0"],
         3,
     );
     assert_eq!(cutoff["result"]["verdict"], "cutoff");

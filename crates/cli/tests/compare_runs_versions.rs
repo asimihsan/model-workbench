@@ -59,12 +59,7 @@ fn the_latest_json_compares_with_legacy_single_checks_and_batches() {
         &["--json-v1", "--solver", "exhaustive"],
         0,
     );
-    let explicit = check(
-        model,
-        &selection,
-        &["--json-v2", "--solver", "exhaustive"],
-        0,
-    );
+    let explicit = check(model, &selection, &["--json", "--solver", "exhaustive"], 0);
     let comparison = compare(&legacy, &explicit, 0);
     assert!(comparison.contains("changed=options"));
     assert!(comparison.contains("comparison=matching_completed before=holds after=holds"));
@@ -203,7 +198,7 @@ fn the_current_check_compares_with_a_report_from_a_published_binary() {
     let current = check(
         &model,
         &["--scenario", "Broken", "--property", "Consistent"],
-        &["--json-v2", "--work-limit", "5000000"],
+        &["--json", "--work-limit", "5000000"],
         1,
     );
     assert_eq!(archived["source_sha256"], current["source_sha256"]);

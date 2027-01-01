@@ -60,7 +60,7 @@ fn actual_check_producers_emit_check_binding_cases() {
             "Weak",
             "--property",
             "BothWaiting",
-            "--json-v2",
+            "--json",
             "--trace",
             trace.to_str().unwrap(),
         ],
@@ -79,7 +79,7 @@ fn actual_check_producers_emit_check_binding_cases() {
     assert!(Report::decode(invalid.as_bytes()).is_err());
     emit("check-v2", "saved-trace-without-witness", &invalid, false);
 
-    let batch = run(&["--all", "--json-v2"], 1);
+    let batch = run(&["--all", "--json"], 1);
     let envelope = Envelope::decode(batch.as_bytes()).unwrap();
     assert_eq!(envelope.rows.len(), 5);
     emit("check-all-v2", "unfiltered-cli-batch", &batch, true);

@@ -7,11 +7,19 @@ import {inventory, verifyMappings} from "./webmcp-inventory.mjs";
 
 // Independent release expectations. The executable does not read these.
 const coveredOptions = {
-  compare: ["--property", "--scenario", "--trace-dir", "--work-limit"],
+  compare: () => ["--property", "--scenario", "--trace-dir", "--work-limit"],
+  check: (full, shared) => sorted([
+    "--ad-hoc", "--all", "--canonical-keys", "--caption", "--declared-or-ad-hoc",
+    "--derived-model", "--diagram-detail", "--diagram-style", "--execution", "--generation",
+    "--instance", "--instance-out", "--jobs", "--json", "--json-v1", "--lane", "--mermaid",
+    "--progress", "--property", "--quality", "--replace-trace", "--scenario", "--solver",
+    "--trace", "--trace-dir", "--verdict-words", "--work-limit",
+    ...(full ? ["--proof-out", "--proof-work-limit", ...reductionCheckOptions] : []),
+    ...(shared ? ["--share-safety"] : []),
+  ]),
 };
 const pendingOptionOwners = {
   bundle: "J37",
-  check: "J42",
   "check-recording": "J38",
   "compare-runs": "J37",
   contrast: "J40",
@@ -44,7 +52,6 @@ const profiles = {
   shared: [true, true],
   default: [true, false],
 };
-const ownedCheckOptions = ["--proof-out", "--proof-work-limit"];
 const reductionCheckOptions = [
   "--analysis-work-limit", "--binding-strategy", "--empty-cache-limits", "--reduce-safety", "--symmetry-class",
 ];
@@ -85,12 +92,9 @@ function verifyProfile(name, report, revision) {
   }
   assert.deepEqual(sorted(leaves.keys()), leafPaths, `${name}: public CLI leaves`);
   for (const [path, options] of Object.entries(coveredOptions)) {
-    assert.deepEqual(leaves.get(path), options, `${name}: covered options for ${path}`);
+    assert.deepEqual(leaves.get(path), options(full, shared), `${name}: covered options for ${path}`);
   }
   for (const [path, flags, enabled] of [
-    ["check", ownedCheckOptions, full],
-    ["check", reductionCheckOptions, full],
-    ["check", ["--share-safety"], shared],
     ["inspect-property", inspectionReductionOptions, full],
     ["review draft", ["--json"], false],
     ["review inventory", ["--json"], false],
@@ -117,7 +121,7 @@ test("all native profiles agree with the independent CLI and WebMCP inventories"
   assert.equal(routes.length, 25);
   assert.equal(new Set(leafPaths).size, leafPaths.length, "overlapping covered and pending leaves");
   for (const [path, owner] of Object.entries(pendingOptionOwners)) {
-    assert.match(owner, /^J(?:37|38|39|40|41|42)$/, `pending option owner for ${path}`);
+    assert.match(owner, /^J(?:37|38|39|40|41)$/, `pending option owner for ${path}`);
   }
   verifyMatrix(data);
 });
@@ -137,7 +141,9 @@ test("missing routes, duplicate leaves and disabled flags fail", () => {
   const invalid = structuredClone(report);
   const check = invalid.leaves.find(leaf => leaf.path === "check");
   check.options = sorted([...check.options, "--share-safety"]);
-  assert.throws(() => verifyProfile(name, invalid, revision), /advertises disabled --share-safety/);
+  assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
+  check.options = check.options.filter(option => option !== "--share-safety" && option !== "--trace");
+  assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
   const unmapped = inventory.filter(row => row[0] !== "Bundle");
   assert.throws(() => verifyMappings({cli: routes}, unmapped), /cli mappings/);
 });

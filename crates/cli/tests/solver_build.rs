@@ -98,7 +98,7 @@ fn explicit_exhaustive_uses_the_ordinary_check_contract() {
 }
 
 #[test]
-fn latest_json_matches_explicit_v2_for_single_and_batch_checks() {
+fn json_and_legacy_formats_preserve_single_and_batch_status() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("flags.model");
     fs::write(&file, SOURCE).unwrap();
@@ -123,11 +123,8 @@ fn latest_json_matches_explicit_v2_for_single_and_batch_checks() {
                     .collect::<Vec<_>>()
             };
             let latest = check(selection, &args("--json"));
-            let explicit = check(selection, &args("--json-v2"));
             let legacy = check(selection, &args("--json-v1"));
             assert_eq!(latest.status.code(), Some(code));
-            assert_eq!(explicit.status, latest.status);
-            assert_eq!(explicit.stdout, latest.stdout);
             assert_eq!(legacy.status, latest.status);
             let versioned: serde_json::Value = serde_json::from_slice(&latest.stdout).unwrap();
             let pinned: serde_json::Value = serde_json::from_slice(&legacy.stdout).unwrap();
@@ -139,11 +136,15 @@ fn latest_json_matches_explicit_v2_for_single_and_batch_checks() {
             assert_eq!(versioned["schema"], format!("model-workbench/{prefix}/v2"));
             assert_eq!(pinned["schema"], format!("model-workbench/{prefix}/v1"));
         }
-        for incompatible in ["--json", "--json-v1", "--json-v2"] {
+        for incompatible in ["--json", "--json-v1"] {
             let failed = check(selection, &["--json-v1", incompatible]);
             assert_eq!(failed.status.code(), Some(2));
         }
     }
+    let obsolete = check(&["--scenario", "S", "--property", "Valid"], &["--json-v2"]);
+    assert_eq!(obsolete.status.code(), Some(2), "{obsolete:?}");
+    assert!(obsolete.stdout.is_empty(), "{obsolete:?}");
+    assert!(String::from_utf8_lossy(&obsolete.stderr).contains("unexpected argument '--json-v2'"));
     let artifact = directory.path().join("unsupported-v2-diagram.mmd");
     let failed = check(
         &["--scenario", "S", "--property", "Valid"],

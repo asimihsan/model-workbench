@@ -42,11 +42,11 @@ unresolved.
 
 ## Ask Workbench to select an engine
 
-Use `--json-v2` to see which engine ran and what evidence it produced.
+Use `--json` to see which engine ran and what evidence it produced.
 
 ```sh
 target/release/model-workbench check publishing.model \
-  --scenario S --property Valid --json-v2
+  --scenario S --property Valid --json
 ```
 
 For this model, Workbench selects the owned solver. Read
@@ -62,7 +62,7 @@ that Workbench checked against the source model. Automatic selection
 chooses the engine before search and uses that engine through completion
 or cutoff.
 
-For all declared queries, use `check --all --json-v2`.
+For all declared queries, use `check --all --json`.
 The report lists results in declaration order and applies the work limit
 to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
@@ -76,7 +76,7 @@ See the [report migration guide](check-report-migration.md) for reader examples.
 
 ## Check that both rules matter
 
-Remove `PublishRule` and repeat the single check with `--json-v2`. Expect `violation` and
+Remove `PublishRule` and repeat the single check with `--json`. Expect `violation` and
 inspect `result.instance.bindings` for a team with publish access and no stage
 access. Restore `PublishRule`,
 remove `ReviewRule`, and check again. These two changes test whether the
@@ -89,7 +89,7 @@ you export.
 
 ```sh
 target/release/model-workbench check publishing.model \
-  --scenario S --property Valid --solver auto --json-v2 \
+  --scenario S --property Valid --solver auto --json \
   --proof-out publishing-v2.proof.json
 target/release/model-workbench replay-proof publishing.model \
   publishing-v2.proof.json --scenario S --property Valid --phase target --json

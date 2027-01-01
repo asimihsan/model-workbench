@@ -147,7 +147,6 @@ fn invalid_batch_filters_do_not_run_checks_or_create_trace_paths() {
         &["--scenario", "A", "--scenario", "A"],
         &["--scenario", "A", "--scenario", "C", "--property", "Stable"],
         &["--scenario", "A", "--json-v1"],
-        &["--scenario", "A", "--json-v2"],
     ] {
         let options = [
             &["--all", "--trace-dir", trace.to_str().unwrap()][..],

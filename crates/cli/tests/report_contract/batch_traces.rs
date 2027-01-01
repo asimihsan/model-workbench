@@ -67,7 +67,7 @@ fn batch_traces_keep_the_legacy_filenames_and_replay_format() {
 
     let before = fs::read(current.join("Weak-NoStarvation.trace.json")).unwrap();
     fs::write(current.join("Weak-NoStarvation.trace.json"), "old trace").unwrap();
-    let rerun = batch("--json-v2", &current, &[], 1);
+    let rerun = batch("--json", &current, &[], 1);
     assert_eq!(rerun, report);
     assert_eq!(
         fs::read(current.join("Weak-NoStarvation.trace.json")).unwrap(),
@@ -201,7 +201,7 @@ fn run_batch_v2(path: &std::path::Path, flags: &[&str], exit: i32) -> Value {
     let output = cli()
         .arg("check")
         .arg(path)
-        .args(["--all", "--json-v2"])
+        .args(["--all", "--json"])
         .args(flags)
         .output()
         .unwrap();
@@ -314,7 +314,7 @@ model MixedStructural {
         let single = cli()
             .arg("check")
             .arg(&path)
-            .args(["--scenario", scenario, "--property", property, "--json-v2"])
+            .args(["--scenario", scenario, "--property", property, "--json"])
             .args(options)
             .output()
             .unwrap();

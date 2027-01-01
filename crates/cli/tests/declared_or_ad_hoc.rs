@@ -92,7 +92,7 @@ fn a_declared_result_keeps_its_expectation_and_original_source() {
             "Declared",
             "--property",
             "NeverActive",
-            "--json-v2",
+            "--json",
         ],
     );
     assert_eq!(ordinary.status.code(), Some(0), "{ordinary:?}");

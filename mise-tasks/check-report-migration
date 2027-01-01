@@ -36,7 +36,7 @@ fair_lock=examples/fair-lock/fair_lock.model
 "$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
   --solver exhaustive --json-v1 > "$output/legacy.json"
 "$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
-  --solver exhaustive --json-v2 > "$output/typed.json"
+  --solver exhaustive --json > "$output/typed.json"
 python -B "$reader" "$output/legacy.json" > "$output/legacy-summary.json"
 python -B "$reader" "$output/typed.json" > "$output/typed-summary.json"
 cmp "$output/legacy-summary.json" "$output/typed-summary.json"
@@ -48,15 +48,17 @@ cmp "$output/legacy-summary.json" "$output/typed-summary.json"
   --json-v1 > "$output/pinned-legacy.json"
 "$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
   --solver exhaustive --instance "$output/fair-lock-instance.json" \
-  --json-v2 > "$output/pinned-typed.json"
+  --json > "$output/pinned-typed.json"
 python -B "$reader" "$output/pinned-legacy.json" > "$output/pinned-legacy-summary.json"
 python -B "$reader" "$output/pinned-typed.json" > "$output/pinned-typed-summary.json"
 cmp "$output/pinned-legacy-summary.json" "$output/pinned-typed-summary.json"
 
-for version in json-v1 json-v2; do
+for version in v1 v2; do
+  format=--json
+  if [[ $version == v1 ]]; then format=--json-v1; fi
   status=0
-  "$cli" check "$fair_lock" --all --solver exhaustive "--$version" \
-    > "$output/batch-$version.json" || status=$?
+  "$cli" check "$fair_lock" --all --solver exhaustive "$format" \
+    > "$output/batch-json-$version.json" || status=$?
   test "$status" -eq 1
 done
 

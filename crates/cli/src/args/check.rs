@@ -81,9 +81,8 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         report:
             Report {
                 progress,
-                json: automatic_json,
-                json_v1: json,
-                json_v2: pinned_v2,
+                json: latest_json,
+                json_v1: legacy_json,
                 verdict_words,
                 quality,
             },
@@ -108,22 +107,21 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
     let drawing = super::diagram::DiagramFlags::try_from(drawing)?;
     #[cfg(not(feature = "shared-safety-study"))]
     let share_safety = false;
-    let json_v2 = automatic_json || pinned_v2;
     if declared_or_ad_hoc && (ad_hoc || all) {
         return Err(input(
             "--declared-or-ad-hoc requires one check and cannot be combined with --ad-hoc",
         ));
     }
-    if declared_or_ad_hoc && json && solver == Some(SolverMode::Owned) {
+    if declared_or_ad_hoc && legacy_json && solver == Some(SolverMode::Owned) {
         return Err(input(
-            "--declared-or-ad-hoc with --solver owned requires --json or --json-v2",
+            "--declared-or-ad-hoc with --solver owned requires --json",
         ));
     }
     if replace_trace && trace.is_none() {
         return Err(input("--replace-trace requires --trace"));
     }
     let (scenario, property) = if all {
-        if !filters.is_empty() && (json || pinned_v2) {
+        if !filters.is_empty() && legacy_json {
             return Err(input("batch filters require --json or text output"));
         }
         (None, None)
@@ -136,8 +134,8 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         (filters.scenarios.pop(), filters.properties.pop())
     };
     if quality
-        && (json
-            || json_v2
+        && (legacy_json
+            || latest_json
             || verdict_words
             || matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)))
     {
@@ -154,22 +152,22 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
             return Err(input(format!("--quality cannot be combined with {flag}")));
         }
     }
-    if share_safety && (!all || json || quality || solver == Some(SolverMode::Owned)) {
+    if share_safety && (!all || legacy_json || quality || solver == Some(SolverMode::Owned)) {
         return Err(input(
             "--share-safety requires --all with text or v2 JSON and automatic or exhaustive solver selection",
         ));
     }
-    if share_safety && !json_v2 && solver == Some(SolverMode::Exhaustive) {
+    if share_safety && !latest_json && solver == Some(SolverMode::Exhaustive) {
         return Err(input(
             "--share-safety with --solver exhaustive requires --json",
         ));
     }
     if jobs.is_some()
         && (!all
-            || json
+            || legacy_json
             || verdict_words
             || (!quality
-                && !json_v2
+                && !latest_json
                 && matches!(solver, Some(SolverMode::Exhaustive | SolverMode::Owned))))
     {
         return Err(input(
@@ -177,7 +175,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         ));
     }
     let incompatible = [
-        (json, "--json-v1"),
+        (legacy_json, "--json-v1"),
         (
             ad_hoc || (derived_model.is_some() && !declared_or_ad_hoc),
             "ad hoc queries",
@@ -219,7 +217,6 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         }
         if reduce_safety {
             let reduced_conflicts = [
-                (pinned_v2, "--json-v2"),
                 (declared_or_ad_hoc, "--declared-or-ad-hoc"),
                 (share_safety && !all, "--share-safety"),
                 (
@@ -250,7 +247,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
                 return Ok(Command::ReducedBatch(
                     crate::check::reduced::batch::Request {
                         model,
-                        output: Output::select(json_v2),
+                        output: Output::select(latest_json),
                         filters,
                         classes,
                         work_limit,
@@ -265,7 +262,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
             }
             return Ok(Command::ReducedCheck(crate::check::reduced::Request {
                 model,
-                output: Output::select(json_v2),
+                output: Output::select(latest_json),
                 scenario: scenario.ok_or_else(|| input("--reduce-safety requires --scenario"))?,
                 property: property.ok_or_else(|| input("--reduce-safety requires --property"))?,
                 work_limit,
@@ -282,17 +279,17 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         || (declared_or_ad_hoc && solver == Some(SolverMode::Owned)))
         && !quality
         && !incompatible.iter().any(|(present, _)| *present);
-    let automatic_text = !json
+    let automatic_text = !legacy_json
         && (default_verified
             || solver == Some(SolverMode::Auto)
             || share_safety
             || (jobs.is_some() && !quality));
-    if json_v2 || automatic_text {
+    if latest_json || automatic_text {
         return versioned::select(
             versioned::Selection {
                 model,
                 all,
-                output: Output::select(json_v2),
+                output: Output::select(latest_json),
                 share_safety,
                 jobs: jobs.unwrap_or(NonZeroUsize::MIN),
                 scenario,
@@ -352,7 +349,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
             scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
             property: property.ok_or_else(|| input("missing --property"))?,
             work_limit,
-            output: Output::select(json),
+            output: Output::select(legacy_json),
             proof_out,
             proof_work_limit,
         }));
@@ -368,7 +365,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
     if verdict_words && !all {
         return Err(input("--verdict-words requires --all"));
     }
-    if verdict_words && json {
+    if verdict_words && legacy_json {
         return Err(input("--verdict-words cannot be combined with --json-v1"));
     }
     if all {
@@ -392,7 +389,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
             options,
             trace_dir,
             filters,
-            output: if json {
+            output: if legacy_json {
                 BatchOutput::Json
             } else if verdict_words {
                 BatchOutput::VerdictWords
@@ -427,7 +424,7 @@ fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
         options,
         progress,
         quality,
-        output: Output::select(json),
+        output: Output::select(legacy_json),
         ad_hoc,
         declared_or_ad_hoc,
         derived_model,

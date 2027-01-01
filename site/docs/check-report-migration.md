@@ -28,8 +28,8 @@ and the number of requested combinations the model did not declare.
 inventory sizes and gives examples of missing combinations.
 A filter that matches no selected declaration is an input error.
 
-Use text or unpinned `--json` for filters. The pinned `--json-v1` and
-`--json-v2` batch formats remain available for whole-model checks.
+Use text or `--json` for filters. Use `--json-v1` for an unfiltered
+batch in the legacy format.
 When comparing a subset with a full batch, `compare-runs` reports
 omitted rows as unchecked on the filtered side.
 
@@ -48,8 +48,8 @@ with `--solver owned --json-v1` has its own legacy
 field instead of `result.verdict`.
 
 For check commands, `--json` requests the latest report schema,
-currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
-format. Native declared checks and batches use automatic selection by
+currently v2 for ordinary checks. Use `--json-v1` for the legacy format.
+Native declared checks and batches use automatic selection by
 default in text and v2. The legacy v1 format uses exhaustive checking
 unless you explicitly request its owned report. An explicitly owned
 batch requires a v2 report.
@@ -73,12 +73,12 @@ Build the native CLI before running these commands.
 ```sh
 cargo build --locked --release -p model-workbench-cli
 "${CARGO_TARGET_DIR:-target}/release/model-workbench" check examples/rack-failover/rack_failover.model \
-  --scenario guarded --property Available --json-v2 > report.json
+  --scenario guarded --property Available --json > report.json
 cargo run -p model-workbench-protocol --example read_check_report -- single report.json
 ```
 
 The reader prints `guarded / Available: Holds`. Pass `batch` for a file
-created with `check --all --json-v2`. The reader prints each result or
+created with `check --all --json`. The reader prints each result or
 diagnostic and then the number of completed checks. A pinned check adds
 `[pinned configuration]` to its result. The reader exits successfully
 when the report decodes, including when the report records a violation
@@ -112,7 +112,7 @@ evidence=$(mktemp -d)
 "$cli" check "$model" --scenario Strong --property NoStarvation \
   --solver exhaustive --json-v1 > "$evidence/v1.json"
 "$cli" check "$model" --scenario Strong --property NoStarvation \
-  --solver exhaustive --json-v2 > "$evidence/v2.json"
+  --solver exhaustive --json > "$evidence/v2.json"
 python3 "$reader" "$evidence/v1.json"
 python3 "$reader" "$evidence/v2.json"
 "$cli" compare-runs "$evidence/v1.json" "$evidence/v2.json"
@@ -155,7 +155,7 @@ python3 "$reader" "$evidence/auto.json"
 
 For supported large structural queries, auto can choose the owned solver.
 Read `result.solver.reason` to see the planning decision. You can use
-`--solver owned --json-v2` to require the owned solver in a build that
+`--solver owned --json` to require the owned solver in a build that
 includes it. If you need the previous enumeration order, request
 `--solver exhaustive`. It also preserves the previous exhaustive witness
 order and graph statistics. A SAT-backed check can return a different
@@ -180,7 +180,7 @@ An exhaustive v1 check with no admissible configuration returns a
 `exhaustive_no_instance` and no statistics. The CLI returns exit
 status 2 in both cases.
 
-Add `--trace PATH` to a single check using `--json` or `--json-v2`.
+Add `--trace PATH` to a single check using `--json`.
 The `trace` receipt records `saved` with the trace SHA-256, `unavailable`
 when the check produced no replayable trace, or `failed` with a diagnostic.
 A write failure preserves the check verdict in JSON and returns exit
@@ -206,15 +206,14 @@ publication status before depending on that file. Use
 ## Read batches and compare results
 
 For batch results, replace `--scenario` and `--property` with `--all`
-and select `--json-v2`. Save proofs through individual checks. The batch
+and select `--json`. Save proofs through individual checks. The batch
 returns `model-workbench/check-all/v2`. Walk the
 `rows` array in source order. Read each row's `status` and its `result`
 or `diagnostic`, as in a single report. The work limit applies per query,
 and each row can select its own engine. Examine each row's evidence and
 use `totals` for the batch summary.
 
-Pass `--trace-dir DIRECTORY` with `check --all --json` or
-`--json-v2` to save replay files. The request records `save_traces`
+Pass `--trace-dir DIRECTORY` with `check --all --json` to save replay files. The request records `save_traces`
 and each row reports its `trace` status. See the
 [batch trace filename](report-formats.md#batch-trace-filenames).
 Rerunning a batch replaces an

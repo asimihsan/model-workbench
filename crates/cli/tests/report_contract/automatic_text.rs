@@ -132,7 +132,7 @@ fn default_v2_selects_before_search_and_preserves_implicit_request_identity() {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
             .arg("check")
             .arg(&model)
-            .args(["--scenario", "S", "--property", "Valid", "--json-v2"])
+            .args(["--scenario", "S", "--property", "Valid", "--json"])
             .args(flags)
             .output()
             .unwrap();

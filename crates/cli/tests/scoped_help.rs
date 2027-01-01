@@ -102,6 +102,20 @@ fn nested_and_model_help_resolve_before_file_access() {
 }
 
 #[test]
+fn check_help_explains_query_selection_and_worker_bounds() {
+    for flag in ["--help", "-h"] {
+        let output = Command::new(CLI).args(["check", flag]).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            help.contains("--scenario NAME and --property NAME, or use --all"),
+            "{help}"
+        );
+        assert!(help.contains("Accepts 1 to 8; defaults to 1"), "{help}");
+    }
+}
+
+#[test]
 fn sharing_visibility_matches_the_build() {
     let output = Command::new(CLI)
         .args(["check", "--help"])

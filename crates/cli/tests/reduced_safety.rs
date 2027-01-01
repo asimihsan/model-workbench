@@ -226,7 +226,6 @@ fn reduced_check_rejects_incompatible_options_and_protects_model_replacement() {
     fs::write(&source, &model).unwrap();
     for flags in [
         &["--json-v1"][..],
-        &["--json-v2"],
         &["--solver", "exhaustive"],
         &["--symmetry-class", "Role=Viewer,"],
         &["--trace", source.to_str().unwrap(), "--replace-trace"],

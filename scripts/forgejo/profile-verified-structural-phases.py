@@ -96,7 +96,7 @@ def main() -> None:
                 "owned",
                 "--work-limit",
                 str(LIMIT),
-                "--json-v2",
+                "--json",
             ],
             capture_output=True,
             timeout=30,

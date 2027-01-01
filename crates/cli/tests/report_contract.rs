@@ -161,7 +161,7 @@ fn run_v2(path: &std::path::Path, extra: &[&str], exit: i32) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
         .arg("check")
         .arg(path)
-        .args(["--scenario", "S", "--property", "Valid", "--json-v2"])
+        .args(["--scenario", "S", "--property", "Valid", "--json"])
         .args(extra)
         .output()
         .unwrap();
@@ -243,18 +243,18 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
     assert!(invalid.get("result").is_none());
 
     for (args, diagnostic) in [
-        (["--json-v2", "--json"].as_slice(), "cannot be used with"),
+        (["--json-v1", "--json"].as_slice(), "cannot be used with"),
         (
-            &["--json-v2", "--all", "--scenario", "S"],
+            &["--json-v1", "--all", "--scenario", "S"],
             "batch filters require --json or text output",
         ),
         (
-            &["--json-v2", "--all", "--instance", "missing.json"],
+            &["--json", "--all", "--instance", "missing.json"],
             "--instance requires a single check",
         ),
         (
             &[
-                "--json-v2",
+                "--json",
                 "--all",
                 "--solver",
                 "auto",
@@ -264,7 +264,7 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
             "--all cannot be combined with --proof-out",
         ),
         (
-            &["--json-v2", "--proof-work-limit", "20"],
+            &["--json", "--proof-work-limit", "20"],
             "--proof-work-limit (proof checking uses --work-limit)",
         ),
         (
@@ -387,7 +387,7 @@ fn routing_benchmark_fixture_has_working_positive_and_negative_controls() {
                 "OfflineRoute",
                 "--solver",
                 "auto",
-                "--json-v2",
+                "--json",
             ])
             .output()
             .unwrap();

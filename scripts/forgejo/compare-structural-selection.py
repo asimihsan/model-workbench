@@ -111,7 +111,7 @@ def measure(
             *solver_flags,
             "--work-limit",
             str(work_limit),
-            "--json-v2",
+            "--json",
         ],
         ROOT,
         output,

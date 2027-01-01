@@ -61,14 +61,14 @@ fn latest_json_saves_a_strictly_replayable_trace_and_preserves_the_verdict() {
     assert_eq!(code, Some(1));
     assert_eq!(fs::read(&legacy_trace).unwrap(), bytes);
 
-    let (code, collision) = check("permissive", "--json-v2", destination, &[]);
+    let (code, collision) = check("permissive", "--json", destination, &[]);
     assert_eq!(code, Some(2));
     assert_eq!(collision["result"], first["result"]);
     assert_eq!(collision["trace"]["status"], "failed");
     assert!(collision["trace"]["diagnostic"].is_object());
     assert_eq!(fs::read(&trace).unwrap(), bytes);
 
-    for format in ["--json-v1", "--json-v2"] {
+    for format in ["--json-v1", "--json"] {
         fs::write(&trace, b"older bytes").unwrap();
         let (code, replaced) = check("permissive", format, destination, &["--replace-trace"]);
         assert_eq!(code, Some(1));
@@ -159,7 +159,7 @@ fn v2_exports_a_fair_counterexample_with_its_lasso() {
             "Weak",
             "--property",
             "NoStarvation",
-            "--json-v2",
+            "--json",
             "--solver",
             "auto",
             "--trace",
