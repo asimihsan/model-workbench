@@ -39,6 +39,7 @@ cargo test --locked -p model-workbench --features behavioral-reduction-study,sha
 cargo test --locked --offline -p model-workbench \
   --features behavioral-reduction-study,shared-safety-study --test transactional_outbox --test fencing
 cargo test --locked -p model-workbench-lab --features behavioral-reduction-study,shared-safety-study --bin model-workbench-lab batch_fixed::tests
+cargo test --locked -p model-workbench-lab --features behavioral-reduction-study,shared-safety-study --bin model-workbench-lab cli::tests
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,branch-observation-study --test execution read_audit
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test reduction_observation --test indexed_empty_cache
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,branch-observation-study --test reduction_observation --test indexed_empty_cache

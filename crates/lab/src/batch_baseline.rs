@@ -6,17 +6,9 @@ use model_workbench::{
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, time::Instant};
 
-pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let model = args.next().ok_or("missing model source path")?;
-    let scenario = args.next().ok_or("missing scenario")?;
-    let limit = args
-        .next()
-        .ok_or("missing per-query work limit")?
-        .parse()
-        .map_err(|_| "invalid per-query work limit")?;
-    let names: Vec<_> = args.collect();
-    let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
-    measure(&source, &scenario, &names, limit)
+pub fn run(args: crate::cli::Batch) -> Result<Value, String> {
+    let source = fs::read_to_string(args.model).map_err(|error| error.to_string())?;
+    measure(&source, &args.scenario, &args.properties, args.work_limit)
 }
 
 pub(super) fn selected(
@@ -120,8 +112,6 @@ fn measure(
 pub(super) fn diagnostic(error: Diagnostic) -> Value {
     json!({"kind": error.kind, "message": error.message, "span": error.span})
 }
-
-pub const USAGE: &str = "batch-baseline MODEL SCENARIO WORK_LIMIT PROPERTY [PROPERTY [PROPERTY]]";
 
 #[cfg(test)]
 mod tests {

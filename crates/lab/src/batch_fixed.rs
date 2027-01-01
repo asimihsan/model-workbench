@@ -1,29 +1,34 @@
 //! Equal preparation and compact reporting in both fixed-model study arms.
+use clap::ValueEnum;
 use model_workbench::{Outcome, prepare, study_fixed_safety};
 use serde_json::{Value, json};
 use std::{fs, time::Instant};
 
-use crate::batch_baseline::{diagnostic, selected};
+use crate::{
+    batch_baseline::{diagnostic, selected},
+    cli::{Batch, FixedBatch, FixedMode},
+};
 
-pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let mode = args.next().ok_or("missing fixed-model study mode")?;
-    let share = match mode.as_str() {
-        "isolated" => false,
-        "shared" => true,
+pub fn run(args: FixedBatch) -> Result<Value, String> {
+    let FixedBatch {
+        mode,
+        batch:
+            Batch {
+                model,
+                scenario,
+                work_limit: limit,
+                properties,
+            },
+    } = args;
+    let share = match mode {
+        FixedMode::Shared => true,
+        FixedMode::Isolated => false,
         #[cfg(feature = "behavioral-reduction-study")]
-        "projected-isolated" => false,
+        FixedMode::ProjectedShared => true,
         #[cfg(feature = "behavioral-reduction-study")]
-        "projected-shared" => true,
-        _ => return Err("unknown fixed-model study mode".into()),
+        FixedMode::ProjectedIsolated => false,
     };
-    let model = args.next().ok_or("missing model source path")?;
-    let scenario = args.next().ok_or("missing scenario")?;
-    let limit: u64 = args
-        .next()
-        .ok_or("missing per-query work limit")?
-        .parse()
-        .map_err(|_| "invalid per-query work limit")?;
-    let properties: Vec<_> = args.collect();
+    let name = mode.to_possible_value().expect("valid fixed study mode");
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
 
     let start = Instant::now();
@@ -36,7 +41,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .collect();
     let setup_ns = start.elapsed().as_nanos().to_string();
     #[cfg(feature = "behavioral-reduction-study")]
-    if mode.starts_with("projected-") {
+    if matches!(
+        mode,
+        FixedMode::ProjectedIsolated | FixedMode::ProjectedShared
+    ) {
         let start = Instant::now();
         let (checked, phases) = crate::phases::collect(|| {
             model_workbench::study_fixed_projected_safety_batch(
@@ -72,7 +80,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             "source_sha256": document.source_sha256(),
             "work_limit": limit.to_string(),
             "phase_events": cfg!(feature = "phase-events"),
-            "mode": mode,
+            "mode": name.get_name(),
             "preparation": preparation,
             "setup_ns": setup_ns,
             "check_ns": check_ns,
@@ -122,7 +130,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "source_sha256": document.source_sha256(),
         "work_limit": limit.to_string(),
         "phase_events": cfg!(feature = "phase-events"),
-        "mode": mode,
+        "mode": name.get_name(),
         "preparation": preparation,
         "setup_ns": setup_ns,
         "check_ns": check_ns,
@@ -182,20 +190,19 @@ mod tests {
             "/../../examples/ordered-request-queue/ordered_request_queue.model"
         );
         let check = |mode| {
-            run([
+            run(FixedBatch {
                 mode,
-                model,
-                "Open",
-                "1000000",
-                "NoDuplicates",
-                "WithinCapacity",
-            ]
-            .into_iter()
-            .map(str::to_owned))
+                batch: Batch {
+                    model: model.into(),
+                    scenario: "Open".into(),
+                    work_limit: 1_000_000,
+                    properties: vec!["NoDuplicates".into(), "WithinCapacity".into()],
+                },
+            })
             .unwrap()
         };
-        let isolated = check("projected-isolated");
-        let shared = check("projected-shared");
+        let isolated = check(FixedMode::ProjectedIsolated);
+        let shared = check(FixedMode::ProjectedShared);
         assert_eq!(
             shared["schema"],
             "model-workbench-lab/projected-safety-batch/v1"

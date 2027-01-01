@@ -11,6 +11,8 @@ cargo run --release --locked -p model-workbench-lab -- run packages3 --repeat 10
 
 `run` launches one fresh child for each RSS sample, then a separate child for repeated checks of a prepared document. Peak RSS includes process startup and preparation. Repeated checks exclude preparation unless `--prepare-each` is supplied. These are fresh-process and prepared-document measurements, not OS cold-cache claims. Expected violations and declared cutoffs are validated outcomes; an unexpected verdict or graph count fails the driver.
 
+The native RSS integration test requires the operating system's `/usr/bin/time`. Run it with `cargo test -p model-workbench-lab --test cli run_keeps_a_fresh_child_and_prepared_measurement_separate -- --ignored --exact` on a profiling host.
+
 The lock registry includes scopes 2, 4, 6 and 8 in explicit relational and guarded-update forms. Complete graph counts are checked against closed-form counts. The package registry includes labeled and representative structural enumeration at three and four atoms. `startup-dags` enumerates all 543 graphs; `startup-live` first generates and pins a nonempty graph. Every receipt records the exact model source digest and options. Fencing safe/broken policies and quorum disjointness, robust design, and full design enumeration are registered too. `--execution auto|enumerate` selects optimized or baseline execution independently of structural generation.
 
 ## CPU samples

@@ -1717,6 +1717,7 @@ dependencies = [
 name = "model-workbench-lab"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "dhat",
  "jemalloc_pprof",
  "model-workbench",

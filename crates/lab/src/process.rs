@@ -1,9 +1,9 @@
 //! Fresh children isolate RSS lifetime high-water marks from other workloads.
-use crate::Args;
+use crate::cli::{Benchmark, Workload};
 use serde_json::{Value, json};
 use std::{fs, io::Write, process::Command, time::Instant};
 
-fn child(args: &Args, repeat: usize) -> Result<Value, String> {
+fn child(args: &Workload, repeat: u16) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new("/usr/bin/time");
     if cfg!(target_os = "macos") {
@@ -13,35 +13,7 @@ fn child(args: &Args, repeat: usize) -> Result<Value, String> {
     } else {
         return Err("peak RSS adapter supports macOS and Linux".into());
     }
-    command
-        .arg(executable)
-        .arg("sample")
-        .arg(args.workload.as_deref().ok_or("missing workload")?)
-        .arg("--repeat")
-        .arg(repeat.to_string());
-    command.arg("--execution").arg(match args.execution {
-        model_workbench::ExecutionMode::Auto => "auto",
-        model_workbench::ExecutionMode::Enumerate => "enumerate",
-    });
-    command.arg("--generation").arg(match args.generation {
-        model_workbench::GenerationMode::Auto => "auto",
-        model_workbench::GenerationMode::Generic => "generic",
-        model_workbench::GenerationMode::Structured => "structured",
-        model_workbench::GenerationMode::Projected => "projected",
-    });
-    command.arg("--storage").arg(match args.storage {
-        model_workbench::StorageMode::Auto => "auto",
-        model_workbench::StorageMode::Generic => "generic",
-    });
-    if let Some(limit) = args.work_limit {
-        command.arg("--work-limit").arg(limit.to_string());
-    }
-    if args.prepare_each {
-        command.arg("--prepare-each");
-    }
-    if args.replay {
-        command.arg("--replay");
-    }
+    command.arg(executable).args(args.sample_arguments(repeat));
     let start = Instant::now();
     let output = command.output().map_err(|e| e.to_string())?;
     let process_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -60,12 +32,12 @@ fn child(args: &Args, repeat: usize) -> Result<Value, String> {
     report["process_wall_ms"] = json!(process_ms);
     Ok(report)
 }
-pub fn benchmark(args: &Args) -> Result<Value, String> {
+pub fn benchmark(args: &Benchmark) -> Result<Value, String> {
     let mut fresh = Vec::new();
     for _ in 0..args.rss_samples {
-        fresh.push(child(args, 1)?);
+        fresh.push(child(&args.workload, 1)?);
     }
-    let warm = child(args, args.repeat)?;
+    let warm = child(&args.workload, args.workload.repeat)?;
     let report = json!({"schema_version":1,"measurement":"native_release_benchmark","controller_pid":std::process::id().to_string(),
         "identity":crate::identity::capture()?,"fresh_process_samples":fresh,
         "prepared_document_sample":warm,"os_cold_cache_claim":false});

@@ -1,4 +1,4 @@
-use crate::{Args, workloads::Workload};
+use crate::{cli::Sample, workloads::Workload};
 use model_workbench::{CheckReport, Document, Instance, Outcome};
 use serde_json::{Value, json};
 use std::{
@@ -6,14 +6,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn run(args: &Args) -> Result<Value, String> {
-    let mut workload = Workload::load(
-        args.workload.as_deref().ok_or("missing workload")?,
-        args.work_limit,
-    )?;
-    workload.options.execution = args.execution;
-    workload.options.generation = args.generation;
-    workload.options.storage = args.storage;
+pub fn run(args: &Sample) -> Result<Value, String> {
+    let options = &args.workload;
+    let mut workload = Workload::load(&options.workload, options.work_limit)?;
+    workload.options.execution = options.execution.into();
+    workload.options.generation = options.generation.into();
+    workload.options.storage = options.storage.into();
     let start = Instant::now();
     let (result, phases) = crate::phases::collect(|| sample(&workload, args));
     let mut value = result?;
@@ -65,7 +63,8 @@ fn check(
     workload.validate(&report)?;
     Ok(report)
 }
-fn sample(workload: &Workload, args: &Args) -> Result<Value, String> {
+fn sample(workload: &Workload, args: &Sample) -> Result<Value, String> {
+    let options = &args.workload;
     let prepared = Instant::now();
     let mut doc = model_workbench::prepare(&workload.source).map_err(|e| e.to_string())?;
     let prepare_ms = prepared.elapsed().as_secs_f64() * 1000.0;
@@ -87,18 +86,18 @@ fn sample(workload: &Workload, args: &Args) -> Result<Value, String> {
     loop {
         drop(last.take());
         let before = Instant::now();
-        if args.prepare_each {
+        if options.prepare_each {
             doc = model_workbench::prepare(&workload.source).map_err(|e| e.to_string())?;
         }
         let report = check(workload, &doc, pin.as_ref())?;
-        if elapsed.len() < args.repeat.max(10) {
+        if elapsed.len() < usize::from(options.repeat.max(10)) {
             elapsed.push(before.elapsed().as_secs_f64() * 1000.0);
         }
         // Store only one report; completed states/witnesses never accumulate across loops.
         last.replace(report);
         black_box(&last);
         iterations += 1;
-        if iterations >= args.repeat as u64
+        if iterations >= u64::from(options.repeat)
             && start.elapsed() >= Duration::from_secs_f64(args.duration)
         {
             break;
@@ -114,14 +113,14 @@ fn sample(workload: &Workload, args: &Args) -> Result<Value, String> {
     } else {
         (sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2]) / 2.0
     };
-    let replay = if args.replay && report.witness.is_some() {
+    let replay = if options.replay && report.witness.is_some() {
         let trace = model_workbench::encode_trace(&report).map_err(|e| e.to_string())?;
         let replay = model_workbench::replay_with_options(
             &doc,
             &trace,
             &model_workbench::ReplayOptions {
                 work_limit: workload.options.work_limit,
-                storage: args.storage,
+                storage: workload.options.storage,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -134,11 +133,11 @@ fn sample(workload: &Workload, args: &Args) -> Result<Value, String> {
         "workload":workload.id,"model_sha256":crate::identity::digest(workload.source.as_bytes()),
         "scenario":workload.scenario,"property":workload.property,"source_bytes":workload.source.len(),
         "work_limit":workload.options.work_limit.unwrap_or(model_workbench::DEFAULT_WORK_LIMIT).to_string(),
-        "storage":format!("{:?}",args.storage),"requested_options":{"generation":workload.options.generation,"symmetry":workload.options.symmetry,"execution":workload.options.execution},
+        "storage":format!("{:?}",workload.options.storage),"requested_options":{"generation":workload.options.generation,"symmetry":workload.options.symmetry,"execution":workload.options.execution},
         "execution":report.execution,
         "coverage":format!("{:?}",report.coverage),"generation":format!("{:?}",report.engine),
         "allocator":crate::heap::allocator(),"measurement":if cfg!(feature="phase-events") {"instrumented_elapsed"} else {"uninstrumented_elapsed"},
-        "preparation":"fresh_document","prepare_ms":prepare_ms,"prepare_each_iteration":args.prepare_each,
+        "preparation":"fresh_document","prepare_ms":prepare_ms,"prepare_each_iteration":options.prepare_each,
         "setup_query":workload.pin_property,"iterations":iterations.to_string(),
         "retained_timing_samples":elapsed,"median_ms":median,"min_ms":sorted.first(),"max_ms":sorted.last(),
         "loop_ms":loop_ms,"verdict":format!("{:?}",report.outcome),
