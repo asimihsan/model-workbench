@@ -22,6 +22,7 @@ done
 "${exporter[@]}" write wire-replay-request "$working/replay-request.json"
 "${exporter[@]}" write wire-contrast-request "$working/contrast-request.json"
 "${exporter[@]}" write wire-fairness-request "$working/fairness-request.json"
+"${exporter[@]}" write wire-continuation-request "$working/continuation-request.json"
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
 tools=(describe verified-check ordinary-check contrast)
 cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts} "$working/"
@@ -50,6 +51,7 @@ WORKBENCH_FAIRNESS_TOOLS="$working/fairness-tools.mjs" \
   node --test scripts/describe-tool-arguments.test.mjs scripts/verified-check-tool-arguments.test.mjs \
     scripts/ordinary-check-tool-arguments.test.mjs scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs
 if [[ $# -eq 1 ]]; then
+  cp -- "$working/validate-continuation-request-tool.mjs" "$1/validate-continuation-request.mjs"
   for tool in "${tools[@]}"; do
     cp -- "$working/$tool-tool.mjs" "$1/$tool-tool.js"
   done

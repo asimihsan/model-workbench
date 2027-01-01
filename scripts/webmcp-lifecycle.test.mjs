@@ -120,6 +120,15 @@ test("registration and page lifetime own every agent worker", async () => {
   for (const selected of ["null","{}",'{"action":"a","action":"b","arguments":[],"destination":[]}',"[".repeat(65537)]) {
     assert.equal((await tools[9].execute({...branch,selected})).status,"invalid_input");
   }
+  const workersBeforeMalformedStep = workers.length;
+  for (const selected of [
+    '{"action":"go","arguments":[1],"destination":[]}',
+    '{"action":"go","arguments":[],"destination":[],"extra":true}',
+    '{"action":"go","arguments":[],"destination":[{"name":"v","value":{"kind":"nat","value":4294967296}}]}',
+  ]) {
+    assert.equal((await tools[9].execute({...branch,selected})).status,"invalid_input");
+  }
+  assert.equal(workers.length,workersBeforeMalformedStep);
   const pair = {...request,mode:"behavior",baseline:"A",alternative:"B",property:"Safe",work_limit:"5000000"};
   assert.deepEqual(contrast.inputSchema.required,Object.keys(pair));
   for (const invalid of [{observables:[]},{observables:"phase"},{observables:["phase","phase"]},

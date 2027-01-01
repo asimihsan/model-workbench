@@ -109,6 +109,11 @@ async function engineReply(session,request) {
     const result = await checkReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (request.operation === "continuation") {
+    const {continuationReply} = await import("./continuation-transport.js");
+    const result = await continuationReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   if (request.operation === "contrast") {
     const {contrastReply} = await import("./contrast-transport.js");
     const result = await contrastReply(session,request,digest);

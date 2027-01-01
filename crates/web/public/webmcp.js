@@ -7,6 +7,7 @@ import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compa
 import {contrastInputSchema, contrastRequest} from "./contrast-tool.js";
 import {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema, inspectFairnessRequest,
   relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.js";
+import isContinuationRequest from "./validate-continuation-request.mjs";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -210,6 +211,7 @@ function request(operation, args) {
       input.operation = "continuation";
       input.command = {kind:"check",selected:step};
       delete input.selected;
+      if (!isContinuationRequest(input)) return;
     } catch { return; }
   }
   return input;

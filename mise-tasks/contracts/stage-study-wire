@@ -19,7 +19,7 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write wire-check-request "$working/check-request.json"
 "${exporter[@]}" write wire-ordinary-check-reply "$working/ordinary-check-reply.json"
 "${exporter[@]}" write wire-verified-check-reply "$working/verified-check-reply.json"
-for root in fairness-request fairness-comparison-reply fairness-inspection-reply fairness-relaxation-reply \
+for root in continuation-request continuation-reply fairness-request fairness-comparison-reply fairness-inspection-reply fairness-relaxation-reply \
   replay-request replay-reply replay-diagram-reply shorten-loop-reply contrast-request contrast-reply; do
   "${exporter[@]}" write "wire-$root" "$working/$root.json"
 done
@@ -30,9 +30,10 @@ cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
   "$bridge/replay/"{replay-transport.mts,replay-types.mts} \
   "$bridge/contrast/"{contrast-transport.mts,contrast-types.mts} \
   "$bridge/fairness/"{fairness-transport.mts,fairness-types.mts} \
+  "$bridge/continuation/"{continuation-transport.mts,continuation-types.mts} \
   "$bridge/contracts/parse-wire-json.mts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts,contrast-transport.mts,contrast-types.mts,fairness-transport.mts,fairness-types.mts}
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts,contrast-transport.mts,contrast-types.mts,fairness-transport.mts,fairness-types.mts,continuation-transport.mts,continuation-types.mts}
 (
   cd -- "$working"
   for family in study describe; do
@@ -42,6 +43,8 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
     --external ./validate-ordinary-check-reply.mjs --external ./validate-verified-check-reply.mjs
   bun build contrast-transport.mts --outfile contrast-transport.mjs --format esm --target browser \
     --external ./validate-contrast-reply.mjs
+  bun build continuation-transport.mts --outfile continuation-transport.mjs --format esm --target browser \
+    --external ./validate-continuation-reply.mjs
   bun build fairness-transport.mts --outfile fairness-transport.mjs --format esm --target browser \
     --external ./validate-fairness-comparison-reply.mjs --external ./validate-fairness-inspection-reply.mjs \
     --external ./validate-fairness-relaxation-reply.mjs
@@ -55,11 +58,12 @@ WORKBENCH_CHECK_WIRE="$working/check-transport.mjs" node --test scripts/check-tr
 WORKBENCH_REPLAY_WIRE="$working/replay-transport.mjs" node --test scripts/replay-transport.test.mjs
 WORKBENCH_CONTRAST_WIRE="$working/contrast-transport.mjs" node --test scripts/contrast-transport.test.mjs
 WORKBENCH_FAIRNESS_WIRE="$working/fairness-transport.mjs" node --test scripts/fairness-transport.test.mjs
+WORKBENCH_CONTINUATION_WIRE="$working/continuation-transport.mjs" node --test scripts/continuation-transport.test.mjs
 if [[ $# -eq 1 ]]; then
-  for family in study describe check replay contrast fairness; do
+  for family in study describe check replay contrast fairness continuation; do
     cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
   done
   cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs \
-    "$working/"validate-{replay,replay-diagram,shorten-loop,contrast}-reply.mjs \
+    "$working/"validate-{replay,replay-diagram,shorten-loop,contrast,continuation}-reply.mjs \
     "$working/"validate-fairness-{comparison,inspection,relaxation}-reply.mjs "$1/"
 fi

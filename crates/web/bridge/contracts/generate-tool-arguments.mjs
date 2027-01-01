@@ -18,6 +18,10 @@ async function schema(name) {
     assert.ok(value["x-workbench-presentation-policy"]?.check_verified === true);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "continuation-request") {
+    assert.equal(typeof value["x-workbench-presentation-policy"]?.continuation, "boolean");
+    delete value["x-workbench-presentation-policy"];
+  }
   if (name === "contrast-request") {
     assert.equal(typeof value["x-workbench-presentation-policy"]?.contrast, "boolean");
     delete value["x-workbench-presentation-policy"];
@@ -76,6 +80,9 @@ await types("check-request", "CheckRequest", await schema("check-request"));
 await types("replay-request", "ReplayRequest", await schema("replay-request"));
 await types("contrast-request", "ContrastRequest", await schema("contrast-request"));
 await types("fairness-request", "FairnessRequest", await schema("fairness-request"));
+await standaloneTool("continuation-request", "continuation-request", "ContinuationRequest",
+  await schema("continuation-request"), []);
+
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
@@ -171,7 +178,7 @@ function stringChoices({oneOf, description, ...rest}) {
 
 async function standaloneTool(tool, root, type, schema, boundedText) {
   const structural = structuredClone(schema);
-  for (const field of Object.values(structural.properties)) {
+  for (const field of Object.values(structural.properties ?? {})) {
     // Nested coordinate uniqueness is checked on the copied numeric tuples
     // by the adapter. Ajv would otherwise import a deep equality runtime.
     if (field.type === "array" && field.items?.type === "array") delete field.uniqueItems;
