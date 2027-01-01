@@ -77,6 +77,10 @@ for row in "${families[@]}"; do
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit --allowJs --checkJs "${sources[@]}"
+for root in worker-request worker-response; do
+  "${exporter[@]}" write "$root" "$working/$root.json"
+done
+node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
 # Lesson smoke tests run in Node and serialize their callbacks to the browser.
 cat > "$working/lessons-tsconfig.json" <<'JSON'
 {
@@ -86,6 +90,7 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
     "../../scripts/site-lesson-receipts.mts",
     "../../scripts/site-garden-exercise.mts",
     "../../scripts/site-rollback-workspace.mts",
+    "../../scripts/site-rollback-lesson.mts",
     "../../scripts/site-inbox-exercise.mts",
     "../../scripts/site-identity-exercise.mts",
     "../../scripts/browser-artifact-cases.mts",
@@ -108,10 +113,6 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
 # Benchmark callbacks use both the Node and DOM types.
-for root in worker-request worker-response; do
-  "${exporter[@]}" write "$root" "$working/$root.json"
-done
-node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
 cat > "$working/benchmarks-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",

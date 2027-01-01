@@ -14,7 +14,7 @@ import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
 import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace, rejectUnexpectedRollbackFields } from "./site-rollback-workspace.mts";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { partialContrast, replayEditedLesson, revealAnswer, rollbackLesson } from "./site-rollback-lesson.mts";
 import fs from "node:fs/promises";
 import { serveSite } from "./site-server.mjs";
 import { createRequire } from "node:module";
@@ -42,184 +42,6 @@ async function imagesLoaded(page,count){
     assert(await image.getAttribute("alt"),"diagram requires descriptive alternative text");
   }
 }
-async function rollbackLesson(page) {
-  const run = page.locator("#lesson-run");
-  const output = page.locator("#lesson-result");
-  const result = async (label, expected) => {
-    await expect(run).toHaveText(label);
-    await run.click();
-    await expect(output).toContainText(expected);
-    await noOverflow(page);
-    return JSON.parse(await page.locator("#lesson-evidence").textContent()).report;
-  };
-  const copy = page.getByRole("button",{name:"Copy to Markdown",exact:true});
-  const preview = page.locator(".page-copy details");
-  const manual = page.getByRole("textbox",{name:"Markdown for manual copying"});
-  await page.evaluate(() => {
-    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
-      writeText:async text => { window.copied = text; }
-    }});
-  });
-  const markdown = await fs.readFile(path.join(dist,"docs/models/rollback/index.md"),"utf8");
-  await expect(copy).toBeEnabled();
-  await copy.press("Enter");
-  await expect(page.locator(".page-copy [role=status]")).toHaveText("Markdown copied.");
-  assert.equal(await page.evaluate(() => window.copied),markdown);
-  const model = "examples/rollback/rollback.model";
-  const original = await fs.readFile(path.join(root, model), "utf8");
-  assert.equal(await fs.readFile(path.join(dist, model), "utf8"), original);
-  await expect(page.locator("#lesson-source")).toHaveValue(original);
-  const small = page.locator("#lesson-small");
-  await small.check();
-  await run.click();
-  await expect(output).toContainText("unresolved");
-  const cutoff = JSON.parse(await page.locator("#lesson-evidence").textContent());
-  assert.equal(cutoff.ok ? cutoff.report.outcome : cutoff.error.kind, "cutoff");
-  await expect(run).toHaveText("Run the check");
-  await expect(page.locator("#lesson-download")).toBeHidden();
-  await expect(preview).toContainText("unresolved");
-  await small.uncheck();
-  await expect(preview).toBeHidden();
-  await expect(page.locator("#lesson-evidence")).toBeEmpty();
-  const first = await result("Run the check", "4. deliver(Upgrade)");
-  await expect(output).toContainText("Operator requested V1. Device runs V2.");
-  await expect(page.locator("#lesson-download")).toBeVisible();
-  assert.equal(first.outcome, "violation");
-  assert.equal(JSON.parse(first.trace).payload.source_sha256, createHash("sha256").update(original).digest("hex"));
-  assert.equal(first.stats.states, "8");
-  const replay = await result("Replay the trace", "Replay verified");
-  assert.deepEqual(replay.witness, first.witness);
-  const comparison = await result("Try FIFO", "blocked at call 3");
-  await expect(output).toContainText("3. deliver(RollbackCommand)");
-  assert.equal(comparison.baseline.origin, "supplied");
-  assert.equal(comparison.baseline.replay.trace, first.trace);
-  const working = await result("Check FIFO", "holds · 6 states");
-  assert.deepEqual(working.branches.sites[0].entered, [true,true]);
-  await expect(output).toContainText("Quiescent was both false and true");
-  await result("Find an empty queue", "found");
-  const blocked = await result("Disable delivery and check", "holds · 3 states");
-  assert.deepEqual(blocked.branches.sites[0].entered, [true,false]);
-  await expect(output).toContainText("The convergence guarantee was never exercised");
-  await expect(page.locator("#lesson-download")).toBeHidden();
-  await result("Check completion again", "unreachable");
-  await result("Restore delivery and check", "found");
-  await expect(run).toBeHidden();
-  await preview.locator("summary").click();
-  await preview.getByRole("button",{name:"Copy with guided results",exact:true}).click();
-  await expect(preview.locator("[aria-live]")).toHaveText("Copied with guided results.");
-  const observed = await page.evaluate(() => window.copied);
-  assert(observed.startsWith(markdown));
-  const extra = observed.slice(markdown.length);
-  await preview.getByRole("button",{name:"Copy results only",exact:true}).click();
-  await expect(preview.locator("[aria-live]")).toHaveText("Results copied.");
-  assert.equal(await page.evaluate(() => window.copied),extra);
-  assert.equal(extra.match(/^### /gm).length,8);
-  assert(extra.includes("blocked at call 3") && extra.includes("Quiescent was never true"));
-  await page.locator("#lesson-source").fill("model Broken {");
-  await expect(preview).toBeHidden();
-  await page.evaluate(() => { navigator.clipboard.writeText = async () => {throw Error("Denied");}; });
-  await copy.click();
-  await expect(manual).toHaveValue(markdown);
-  await expect(manual).toBeFocused();
-  await expect(output).toContainText("Source changed");
-  await expect(page.locator("#lesson-evidence")).toBeEmpty();
-  await page.locator("#lesson-reset").click();
-  await expect(run).toHaveText("Run the check");
-  return comparison.work;
-}
-
-async function revealAnswer(page, phrase) {
-  const answer = page.locator("article details").filter({hasText: phrase});
-  const paragraph = answer.locator("p").filter({hasText: phrase});
-  await expect(paragraph).toHaveCount(1);
-  await expect(paragraph).toBeHidden();
-  await answer.locator("summary").click();
-  await expect(paragraph).toBeVisible();
-  await answer.locator("summary").click();
-}
-
-async function replayEditedLesson(page, origin, mount) {
-  await page.goto(origin + mount + "docs/getting-started/");
-  await revealAnswer(page, "The FIFO check holds");
-  await page.locator("article").getByRole("link", {name: "Can an upgrade undo a rollback?", exact: true}).click();
-  await expect(page).toHaveURL(origin + mount + "docs/models/rollback/");
-  await page.locator("#lesson-code summary").click();
-  const source = page.locator("#lesson-source");
-  const original = await source.inputValue();
-  const edited = "// Δ — rack 2\n" + original;
-  await source.fill(edited);
-  await page.locator("#lesson-run").click();
-  await expect(page.locator("#lesson-result")).toContainText("violation");
-  async function download(id, name, mimeType) {
-    const ready = page.waitForEvent("download");
-    await page.locator(id).click();
-    const file = await ready;
-    assert.equal(file.suggestedFilename(), name);
-    return {name, mimeType, buffer: await fs.readFile(await file.path())};
-  }
-  const model = await download("#lesson-model", "rollback.model", "text/plain");
-  const trace = await download("#lesson-download", "rollback.trace.json", "application/json");
-  assert.equal(model.buffer.toString(), edited);
-  const response = JSON.parse(await page.locator("#lesson-evidence").textContent());
-  assert.equal(trace.buffer.toString(), response.report.trace);
-  await page.locator("#rollback-lesson a").click();
-  await page.getByRole("link", {name: "browser workbench", exact: true}).click();
-  await expect(page).toHaveURL(origin + mount + "workbench/");
-  await expect(page.locator("#run")).toBeEnabled();
-  for (const buffer of [Buffer.from(original), model.buffer]) {
-    await page.locator("#source-file").setInputFiles({...model, buffer});
-    await expect(page.locator(".cm-content")).toContainText(buffer.toString().split("\n")[0]);
-    await expect(page.locator("#run")).toBeEnabled();
-    await page.locator("#trace-file").setInputFiles(trace);
-    await expect(page.locator("#trace-status")).toContainText("local trace is loaded");
-    await page.locator("#replay").click();
-    if (buffer === model.buffer) {
-      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
-      const state = page.locator("#step-index");
-      await state.fill("4");
-      await state.blur();
-      await expect(page.locator("#selected-step")).toContainText("4. deliver");
-      await expect(page.locator("#selected-step")).toContainText("Upgrade");
-    } else {
-      await expect(page.locator("#engine-error")).toContainText("trace source digest does not match this model");
-    }
-  }
-}
-
-async function partialContrast(page, work) {
-  // Let the engine finish the path assessment but run short in the FIFO search.
-  await page.evaluate(limit => {
-    const send = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function(data) {
-      const envelope = JSON.parse(data);
-      const request = JSON.parse(envelope.request);
-      if (request.operation === "contrast") {
-        Worker.prototype.postMessage = send;
-        envelope.request = JSON.stringify({...request, work_limit: limit});
-      }
-      return send.call(this, JSON.stringify(envelope));
-    };
-  }, String(BigInt(work) - 1n));
-  const run = page.locator("#lesson-run");
-  for (const label of ["Run the check", "Replay the trace", "Try FIFO"]) {
-    await expect(run).toHaveText(label);
-    await run.click();
-  }
-  await expect(page.locator("#lesson-result")).toContainText("comparison remains unresolved");
-  const {report} = JSON.parse(await page.locator("#lesson-evidence").textContent());
-  assert.equal(report.status, "cutoff");
-  assert.equal(report.alternative.search_status, "cutoff");
-  const summary = page.locator(".page-copy details pre");
-  await expect(summary).toContainText("comparison remains unresolved");
-  await expect(summary).not.toContainText("holds ·");
-  await expect(summary).toContainText("Replay verified");
-  assert.equal(report.assessment.path.blocked_step.call, 3);
-  await expect(run).toHaveText("Try FIFO");
-  await run.click();
-  await expect(run).toHaveText("Check FIFO");
-  await expect(summary).not.toContainText("comparison remains unresolved");
-}
-
 async function delayedLessonResult(context, url) {
   const page = await context.newPage();
   try {
@@ -428,14 +250,14 @@ async function journey(browser,browserName,mount,viewport){
     await expect(page.getByRole("heading",{level:1})).toContainText("Which version will run?");
     await page.getByRole("link",{name:"Run the Rollback walkthrough",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
-    await revealAnswer(page, "Both messages can arrive");
-    const work = await rollbackLesson(page);
+    await revealAnswer(page, expect, "Both messages can arrive");
+    const work = await rollbackLesson(page, expect, root, dist, noOverflow);
     await exploreRollbackWorkspace(page, expect);
     if (mount === "/" && viewport.width > 500) {
       await rejectStaleWorkspaceTrace(context, page.url(), expect);
       await openWorkspaceModel(context, page.url(), expect);
       await discoverWorkspaceChecks(context, page.url(), expect);
-      await partialContrast(page, work);
+      await partialContrast(page, expect, work);
       await delayedLessonResult(context, page.url());
       await malformedLessonResults(context, page.url());
       await rejectUnexpectedRollbackFields(context, page.url(), expect);
@@ -447,7 +269,7 @@ async function journey(browser,browserName,mount,viewport){
     await investigateDelivery(page, expect, origin, mount);
     await page.goto(origin+mount+"docs/models/rollback/");
     await runRollbackDeclarations(page, expect);
-    await replayEditedLesson(page, origin, mount);
+    await replayEditedLesson(page, expect, origin, mount);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Open Rollback in Workbench",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"workbench/?example=rollback");
