@@ -12,7 +12,7 @@ import { investigateGarden } from "./site-garden-exercise.mjs";
 import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
-import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
+import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace, rejectUnexpectedRollbackFields } from "./site-rollback-workspace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -438,6 +438,7 @@ async function journey(browser,browserName,mount,viewport){
       await partialContrast(page, work);
       await delayedLessonResult(context, page.url());
       await malformedLessonResults(context, page.url());
+      await rejectUnexpectedRollbackFields(context, page.url(), expect);
       await damagedExercise(context, page.url());
       await lessonRecovery(browser, page.url());
     }

@@ -32,7 +32,7 @@ node "$bridge/contracts/generate-wire-transport.mjs" "$working"
 # Family, environment suffix, and reply validators loaded lazily at runtime.
 families=(
   "study STUDY"
-  "describe DESCRIBE"
+  "describe DESCRIBE describe"
   "check CHECK ordinary-check verified-check"
   "replay REPLAY replay replay-diagram shorten-loop"
   "contrast CONTRAST contrast"

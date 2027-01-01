@@ -1,6 +1,7 @@
 // One public fixture, one local Worker, strictly ordered checks and independent replay.
 import { workspaceSourceDigest } from "./rollback-workspace.js";
 import { verifyLessonReplay } from "./rollback-coverage.js";
+import { lessonReplyValidator, staleLessonFrame, workerFrameValidator } from "./lesson-wire.js";
 
 export async function checkExercise({source,digest,questions}, signal) {
   if (await workspaceSourceDigest(source) !== digest || signal.aborted) throw Error();
@@ -9,11 +10,11 @@ export async function checkExercise({source,digest,questions}, signal) {
     stopLoading = () => reject(signal.reason);
     signal.addEventListener("abort", stopLoading, {once:true});
   });
-  const [{default: isEnvelope}, {default: isCheck}, {default: isReplay}] = await Promise.race([
+  const [isEnvelope, isCheck, isReplay] = await Promise.race([
     Promise.all([
-      import("../../workbench/pkg/validate-worker-response.mjs"),
-      import("../../workbench/validate-ordinary-check-reply.mjs"),
-      import("../../workbench/validate-replay-reply.mjs"),
+      workerFrameValidator(),
+      lessonReplyValidator("check"),
+      lessonReplyValidator("replay"),
     ]),
     interrupted,
   ]).finally(() => signal.removeEventListener("abort", stopLoading));
@@ -32,8 +33,7 @@ export async function checkExercise({source,digest,questions}, signal) {
       worker.onmessage = ({data}) => {
         try {
           const message = JSON.parse(data);
-          if (typeof message?.id === "string" &&
-              (message.id !== id || (typeof message.revision === "string" && message.revision !== digest))) return;
+          if (staleLessonFrame(message,id,digest)) return;
           if (!isEnvelope(message)) return stop();
           if (message.type === "error") return stop();
           if (message.type !== "result" || message.id !== id || message.revision !== digest) return;

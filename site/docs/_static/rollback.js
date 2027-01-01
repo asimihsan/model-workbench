@@ -1,6 +1,7 @@
 import { guidedResults } from "./lesson-results.js";
 import { coverageSummary, verifyLessonReplay } from "./rollback-coverage.js";
 import { attachDeclarationPicker } from "./rollback-declarations.js";
+import { lessonReplyValidator, staleLessonFrame, workerFrameValidator } from "./lesson-wire.js";
 import { modelFile, readWorkspaceModel, requireWorkspaceSource, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
 
 // Keep each exercise local to this document and its dedicated engine worker.
@@ -349,13 +350,19 @@ if (exercise) {
         const stillActive = () => worker === instance && currentRequest === current;
         try {
           const message = JSON.parse(event.data);
-          if (message.type === "error" && !message.id) return fail(message.message);
-          if (!pending || message.id !== pending || message.revision !== pending) return;
+          if (!current || staleLessonFrame(message,pending,pending)) return;
+          const isEnvelope = await workerFrameValidator();
+          if (!stillActive()) return;
+          if (!isEnvelope(message)) throw Error("Invalid lesson Worker envelope.");
           if (message.type === "error") return fail(message.message);
           if (message.type !== "result" || current.handling) return;
           current.handling = true;
+          const validate = await lessonReplyValidator(current.request.operation);
+          if (!stillActive()) return;
+          const reply = JSON.parse(message.response);
+          if (!validate(reply)) throw Error("Invalid lesson engine reply.");
           const before = step;
-          const status = await current.show(JSON.parse(message.response), current.request, stillActive);
+          const status = await current.show(reply, current.request, stillActive);
           if (!stillActive()) return;
           if (current.show === show && !importedSource &&
               current.request.source === ([5, 6].includes(before) ? original.replace(guard, blocked) : original)) {

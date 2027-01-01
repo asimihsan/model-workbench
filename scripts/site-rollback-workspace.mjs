@@ -66,29 +66,84 @@ export async function exploreRollbackWorkspace(page, expect) {
   await expect(operation).toHaveValue("check");
 }
 
+export async function rejectUnexpectedRollbackFields(context, url, expect) {
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message", event => {
+            if (!event.isTrusted || !window.rollbackReplyMutation) return;
+            const frame = JSON.parse(event.data);
+            if (frame.type !== "result") return;
+            const reply = JSON.parse(frame.response);
+            if (!reply.ok || typeof reply.report.trace !== "string") return;
+            if (window.rollbackReplyMutation === "frame") {
+              frame.unexpected = true;
+            } else {
+              reply.report.unexpected = true;
+              frame.response = JSON.stringify(reply);
+            }
+            window.rollbackReplyMutation = undefined;
+            window.changedRollbackReply = true;
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(frame)}));
+          });
+        }
+      };
+    });
+    await page.goto(url);
+    const run = page.locator("#lesson-run");
+    for (const mutation of ["frame", "report"]) {
+      await page.evaluate(value => {
+        window.rollbackReplyMutation = value;
+        window.changedRollbackReply = false;
+      }, mutation);
+      await expect(run).toHaveText("Run the check");
+      await run.click();
+      await expect(page.locator("#lesson-result")).toContainText("Could not interpret");
+      assert(await page.evaluate(() => window.changedRollbackReply));
+      await expect(page.locator("#lesson-download")).toBeHidden();
+    }
+    await run.click();
+    await expect(run).toHaveText("Replay the trace");
+    await expect(page.locator("#lesson-download")).toBeVisible();
+  } finally {
+    await page.close();
+  }
+}
+
 export async function rejectStaleWorkspaceTrace(context, url, expect) {
   const page = await context.newPage();
   try {
     await page.addInitScript(() => {
       const NativeWorker = window.Worker;
       window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message", event => {
+            if (!event.isTrusted) return;
+            const message = JSON.parse(event.data);
+            if (message.type !== "result") return;
+            event.stopImmediatePropagation();
+            const response = JSON.parse(message.response);
+            window.staleWorkspaceHasTrace = response.ok === true && typeof response.report.trace === "string";
+            window.sendStaleWorkspaceTrace = () => this.dispatchEvent(
+              new MessageEvent("message", {data: event.data})
+            );
+          });
+        }
+
         postMessage(data) {
           const envelope = JSON.parse(data);
           const request = JSON.parse(envelope.request);
-          // Deliberately deliver the wrong trace with the current message identity.
-          const report = {
-            kind: "check", outcome: "violation",
-            trace: JSON.stringify({payload: {
-              source_sha256: "a".repeat(64), scenario: request.scenario, property: request.property,
-            }}),
-            selection: {scenario: request.scenario, property: request.property},
-            witness: {steps: []},
-          };
-          const response = JSON.stringify({ok: true, report});
-          const message = {type: "result", id: envelope.id, revision: envelope.revision, response};
-          window.sendStaleWorkspaceTrace = () => this.dispatchEvent(
-            new MessageEvent("message", {data: JSON.stringify(message)})
-          );
+          // Keep the current Worker identity. Compute a genuine trace for different source bytes.
+          request.source += "\n// another source revision\n";
+          window.sendStaleWorkspaceTrace = undefined;
+          window.staleWorkspaceHasTrace = false;
+          return super.postMessage(JSON.stringify({...envelope,request:JSON.stringify(request)}));
         }
       };
     });
@@ -102,11 +157,15 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
     await expect(result).toHaveText("Checking…");
     await page.locator("#lesson-small").check();
     await expect(page.locator("#workspace-cancel")).toBeVisible();
+    await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
+    assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
     await page.evaluate(() => window.sendStaleWorkspaceTrace());
     await expect(result).toContainText("Could not interpret");
     await expect(page.locator("#workspace-download")).toBeHidden();
     await page.locator("#workspace-run").click();
     await expect(result).toHaveText("Checking…");
+    await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
+    assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
     await page.locator("#workspace-cancel").click();
     await page.evaluate(() => window.sendStaleWorkspaceTrace());
     await expect(result).toContainText("Cancelled");
@@ -119,6 +178,8 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
       };
     });
     await page.locator("#workspace-run").click();
+    await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
+    assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
     await page.evaluate(() => window.sendStaleWorkspaceTrace());
     await expect(page.locator("#workspace-evidence")).not.toBeEmpty();
     await page.locator("#workspace-cancel").click();
