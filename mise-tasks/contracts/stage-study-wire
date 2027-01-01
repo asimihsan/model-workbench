@@ -2,8 +2,13 @@
 #MISE description="Build and verify typed engine transport adapters"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-if (( $# > 1 )) || [[ $# -eq 1 && -z $1 ]]; then
-  echo 'Usage: mise run contracts:stage-study-wire -- [PACKAGE_DIRECTORY]' >&2
+emit_only=false
+if [[ ${1:-} == --emit-only ]]; then
+  emit_only=true
+  shift
+fi
+if (( $# > 1 )) || [[ $# -eq 1 && -z $1 ]] || [[ $emit_only == true && $# -ne 1 ]]; then
+  echo 'Usage: mise run contracts:stage-study-wire -- [[--emit-only] PACKAGE_DIRECTORY]' >&2
   exit 2
 fi
 bridge="$PWD/crates/web/bridge"
@@ -75,14 +80,15 @@ for row in "${families[@]}"; do
   cp -- "$test_source.mts" "$working/"
   test_sources+=("$working/$name-transport.test.mts")
 done
-node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit --allowJs --checkJs "${sources[@]}"
-for root in worker-request worker-response; do
-  "${exporter[@]}" write "$root" "$working/$root.json"
-done
-node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
-# Lesson smoke tests run in Node and serialize their callbacks to the browser.
-cat > "$working/lessons-tsconfig.json" <<'JSON'
+if [[ $emit_only == false ]]; then
+  node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+    --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit --allowJs --checkJs "${sources[@]}"
+  for root in worker-request worker-response; do
+    "${exporter[@]}" write "$root" "$working/$root.json"
+  done
+  node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
+  # Lesson smoke tests run in Node and serialize their callbacks to the browser.
+  cat > "$working/lessons-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
@@ -111,9 +117,9 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
   ]
 }
 JSON
-node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
-# Benchmark callbacks use both the Node and DOM types.
-cat > "$working/benchmarks-tsconfig.json" <<'JSON'
+  node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
+  # Benchmark callbacks use both the Node and DOM types.
+  cat > "$working/benchmarks-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
@@ -128,13 +134,14 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
   ]
 }
 JSON
-node "$bridge/node_modules/typescript/bin/tsc" -p "$working/benchmarks-tsconfig.json"
-node --test scripts/safety-orbit-study-sample.test.mts
-# Keep Node types out of the separate browser transport source check above.
-node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
-  --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
-  --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
+  node "$bridge/node_modules/typescript/bin/tsc" -p "$working/benchmarks-tsconfig.json"
+  node --test scripts/safety-orbit-study-sample.test.mts
+  # Keep Node types out of the separate browser transport source check above.
+  node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+    --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
+    --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
+    --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
+fi
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
   name=${family[0]}
@@ -146,7 +153,9 @@ for row in "${families[@]}"; do
     cd -- "$working"
     "${build[@]}"
   )
-  node --test "$working/$name-transport.test.mts"
+  if [[ $emit_only == false ]]; then
+    node --test "$working/$name-transport.test.mts"
+  fi
 done
 if [[ $# -eq 1 ]]; then
   cp -- "$working/wire-operation-roots.json" "$1/"

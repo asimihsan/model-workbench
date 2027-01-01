@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Compare packaged WASM operation roots with the compiled browser profile"
+#MISE description="Verify packaged WASM operations and the generated browser transports"
 set -euo pipefail
 if [[ $# != 3 ]]; then
   echo 'Usage: mise run contracts:check-packaged-wire -- REVISION DEFAULT_DIST FALLBACK_DIST' >&2
@@ -10,4 +10,6 @@ temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
 node --test crates/web/bridge/contracts/check-wire-package.test.mjs
 mise run contracts:wire-inventory > "$temporary/compiled.json"
-node crates/web/bridge/contracts/check-wire-package.mjs "$1" "$temporary/compiled.json" "$2" "$3"
+mkdir "$temporary/transports"
+bash mise-tasks/contracts/stage-study-wire --emit-only "$temporary/transports"
+node crates/web/bridge/contracts/check-wire-package.mjs "$1" "$temporary/compiled.json" "$2" "$3" "$temporary/transports"
