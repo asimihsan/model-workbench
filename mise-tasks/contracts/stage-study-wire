@@ -43,7 +43,8 @@ families=(
   "recording recording-check recording-response recording-continuation"
   "bundle bundle"
 )
-sources=("$working/wire-operation-types.mts")
+cp -- crates/web/public/tool-ordinary-summary.js "$working/"
+sources=("$working/wire-operation-types.mts" "$working/tool-ordinary-summary.js")
 test_sources=()
 cp -- "$bridge/contracts/"{parse-wire-json.mts,wire-operation-types.mts} "$working/"
 for row in "${families[@]}"; do
@@ -62,7 +63,7 @@ for row in "${families[@]}"; do
   test_sources+=("$working/$name-transport.test.mts")
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "${sources[@]}"
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit --allowJs --checkJs "${sources[@]}"
 # Keep Node types out of the separate browser transport source check above.
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \

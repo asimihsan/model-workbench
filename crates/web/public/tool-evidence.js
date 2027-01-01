@@ -1,6 +1,8 @@
 import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evidence-checks.js";
+import {ordinarySummary} from "./tool-ordinary-summary.js";
 
 export {contrastMatches} from "./tool-contrast.js";
+export {generationMatches, ordinarySummary} from "./tool-ordinary-summary.js";
 
 // Check identities and completeness at the transport boundary. The engine
 // alone establishes whether an execution satisfies the source semantics.
@@ -76,26 +78,6 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
   return replayIdentity(report,payload,sourceHash,traceHash,limit) &&
     Array.isArray(report.witness?.initial) && Array.isArray(report.witness.steps) &&
     report.witness.steps.length === payload.witness?.steps?.length;
-}
-
-const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
-export function ordinarySummary(report,request) {
-  const {selection,outcome,stats,engine,coverage,execution} = report;
-  const {generation} = request.options;
-  const {canonical_keys} = report;
-  if (JSON.stringify(canonical_keys) !== JSON.stringify(request.options.symmetry?.keys)) throw Error();
-  if (!generationMatches(generation,report,!!canonical_keys) ||
-      execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
-      !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
-      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
-  if (request.operation !== "check" || report.kind !== (request.include_instance ? "check_artifacts_v1" : request.include_trace ? "check_trace_v1" : "check") ||
-      typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
-      Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||
-      !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
-      BigInt(stats.work) > BigInt(request.options.work_limit)) throw Error();
-  return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
-    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution,
-    ...(canonical_keys ? {canonical_keys} : {})};
 }
 
 // A structural counterexample can select a configuration without a trace.
@@ -298,23 +280,6 @@ export async function recordingMatches(request, report, sourceHash, reportHash, 
       Number.isInteger(lasso.loop_start) && lasso.loop_start >= path.steps.length &&
       lasso.loop_start < witness.steps.length;
   } catch { return false; }
-}
-
-export function generationMatches(requested, {engine,coverage,outcome,stats}, canonical = false) {
-  if (!["generic","structured"].includes(engine)) return false;
-  // Planning can use the entire allowance before either certification.
-  const planningCutoff = outcome === "cutoff" &&
-    ["candidates_started","admissible_instances","states","named_edges","transition_work"]
-      .every(key => stats?.[key] === "0");
-  if (canonical) {
-    if (requested === "projected") return false;
-    if (coverage === "labeled") return planningCutoff && engine === "generic";
-    if (coverage !== "representatives") return false;
-  } else if (coverage !== "labeled" && !(requested === "projected" && coverage === "projected")) {
-    return false;
-  }
-  if (["auto","projected"].includes(requested) || engine === requested) return true;
-  return requested === "structured" && engine === "generic" && !canonical && planningCutoff;
 }
 
 // Verify the final Worker hop before exposing a replacement artifact.

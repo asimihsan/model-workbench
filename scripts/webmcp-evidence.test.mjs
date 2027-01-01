@@ -2,7 +2,7 @@ import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
+const {generationMatches,continuationMatches,receiptResult,ordinarySummary,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
 const {tracePayload} = await stagedModule("tool-evidence-checks.js");
 
@@ -328,6 +328,20 @@ test("recording evidence binds the work allowance and exact recording, model and
   await assert.rejects(receiptResult({raw:padded,presentation_sha256:await digest(padded)},request,true));
   const changed=JSON.stringify({ok:true,report:{...report,work:"1",work_limit:"1"}});
   await assert.rejects(receiptResult({...packet,raw:changed},{...request,work_limit:"1"}));
+});
+
+test("ordinary summaries require a normalized work allowance and preserve zero", () => {
+  const request = {operation:"check",scenario:"S",property:"P",
+    options:{work_limit:"0",generation:"auto",execution:"auto"}};
+  const report = {kind:"check",selection:{model:"M",scenario:"S",property:"P",scope:{},bindings:[]},
+    outcome:"cutoff",stats:{work:"0"},engine:"generic",coverage:"labeled",
+    execution:{mode:"auto",direct_initialization:false,direct_actions:0}};
+
+  assert.equal(ordinarySummary(report,request).work_limit,"0");
+  for (const work_limit of [null,undefined]) {
+    const options = {...request.options,work_limit};
+    assert.throws(() => ordinarySummary(report,{...request,options}),/Missing ordinary check work allowance/);
+  }
 });
 
 test("ordinary attachment receipts bind normalized options before yielding",async()=>{
