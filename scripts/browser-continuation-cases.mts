@@ -1,5 +1,19 @@
-export function registerContinuationCases({ test, expect, ready, example, openSource, source, run }) {
-  async function atAcceptance(page) {
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {ContinuationRequest} from "@workbench/continuation-request";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page): Promise<void>;
+  example(page: Page, id: string): Promise<void>;
+  openSource(page: Page, source: string): Promise<void>;
+  source(id: string): string;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+export function registerContinuationCases({ test, expect, ready, example, openSource, source, run }: Hooks) {
+  async function atAcceptance(page: Page) {
     const step = page.locator("#step-index");
     await step.fill("1");
     await step.press("Tab");
@@ -51,24 +65,29 @@ export function registerContinuationCases({ test, expect, ready, example, openSo
       const post = Worker.prototype.postMessage;
       let held = false;
       let capped = false;
-      Worker.prototype.postMessage = function (packet, ...args) {
+      Worker.prototype.postMessage = function (this: Worker, packet: unknown, ...args: unknown[]) {
         if (typeof packet === "string") {
-          const envelope = JSON.parse(packet);
-          const request = typeof envelope.request === "string" ? JSON.parse(envelope.request) : {};
-          if (request.operation === "continuation" && request.command.kind === "check") {
-            if (!held) {
-              held = true;
-              return;
-            }
-            if (!capped) {
-              capped = true;
-              request.work_limit = "0";
-              envelope.request = JSON.stringify(request);
-              packet = JSON.stringify(envelope);
+          const envelope: unknown = JSON.parse(packet);
+          if (typeof envelope === "object" && envelope !== null &&
+              "request" in envelope && typeof envelope.request === "string") {
+            const request: unknown = JSON.parse(envelope.request);
+            if (typeof request === "object" && request !== null &&
+                "operation" in request && request.operation === "continuation" &&
+                "command" in request && typeof request.command === "object" && request.command !== null &&
+                "kind" in request.command && request.command.kind === "check") {
+              if (!held) {
+                held = true;
+                return;
+              }
+              if (!capped) {
+                capped = true;
+                const cap = {work_limit: "0"} satisfies Pick<ContinuationRequest, "work_limit">;
+                packet = JSON.stringify({...envelope, request: JSON.stringify({...request, ...cap})});
+              }
             }
           }
         }
-        return post.call(this, packet, ...args);
+        return Reflect.apply(post, this, [packet, ...args]);
       };
     });
     await ready(page);

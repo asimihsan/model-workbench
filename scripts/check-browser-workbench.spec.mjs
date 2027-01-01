@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { registerContinuationCases } from "./browser-continuation-cases.mjs";
+import { registerContinuationCases } from "./browser-continuation-cases.mts";
 import { registerContrastCases } from "./browser-contrast-cases.mjs";
 import { registerResultCases } from "./browser-result-cases.mjs";
 import { registerGroupCases } from "./browser-group-cases.mjs";
