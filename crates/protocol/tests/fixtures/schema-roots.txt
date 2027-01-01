@@ -45,6 +45,9 @@ rule-subsets-v3
 skill-manifest-v1
 tool-describe-arguments
 tool-ordinary-check-arguments
+tool-replay-arguments
+tool-replay-diagram-arguments
+tool-shorten-loop-arguments
 tool-verified-check-arguments
 wire-check-request
 wire-describe-reply

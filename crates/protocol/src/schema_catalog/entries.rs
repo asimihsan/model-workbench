@@ -356,6 +356,27 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-replay-arguments",
+        for_deserialize::<crate::tools::replay::ReplayToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-replay-diagram-arguments",
+        for_deserialize::<crate::tools::replay::ReplayDiagramToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-shorten-loop-arguments",
+        for_deserialize::<crate::tools::replay::ShortenLoopToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-verified-check-arguments",
         for_deserialize::<crate::tools::verified_check::VerifiedCheckToolArguments>,
         Deserialize,
