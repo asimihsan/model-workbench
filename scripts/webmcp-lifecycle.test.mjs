@@ -2,7 +2,7 @@ import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 const {sealSummary} = await stagedModule("tool-summary.js");
-const {install} = await stagedModule("webmcp.js");
+const {executeTool, install} = await stagedModule("webmcp.js");
 
 test("registration and page lifetime own every agent worker", async () => {
   const workers = [];
@@ -115,6 +115,7 @@ test("registration and page lifetime own every agent worker", async () => {
     String.raw`[{"name":"r","value":{"kind":"atom","value":{"sort":"R","name":"\ud800"}}}]`,
   ]) {
     assert.equal((await observe.execute({...observed,grounding})).status,"invalid_input");
+    assert.equal((await future.execute({...observed,grounding,trigger:0})).status,"invalid_input");
   }
   assert.equal(workers.length,workersBeforeMalformedGrounding);
   for (const trigger of [-1,257,"1",1.5,undefined]) {
@@ -199,4 +200,11 @@ test("registration and page lifetime own every agent worker", async () => {
   workers[2].onmessage({data:await sealSummary(workers[2].input,{status:"declared"})});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));
+});
+
+test("first-party dispatch requires an exact string operation", () => {
+  const args = {source: "model Test {}"};
+  const signal = AbortSignal.abort();
+  assert.deepEqual(executeTool(["describe"], args, signal), {status: "invalid_input"});
+  assert.deepEqual(executeTool("describe", args, signal), {status: "cancelled"});
 });
