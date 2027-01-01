@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import {browserBenchmarkIdentity} from "./browser_benchmark_identity.mjs";
+import {browserBenchmarkIdentity} from "./browser_benchmark_identity.mts";
 
 export function registerWorkerBenchmarkCases({test, expect, ready, source}) {
   test("prepared Worker measurements separate repeated source from fresh source", async ({page},testInfo) => {

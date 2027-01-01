@@ -46,7 +46,8 @@ else
   "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../scripts/check-browser-worker-transport.spec.mts",
-    "../../scripts/browser-native-parity-cases.mts"
+    "../../scripts/browser-native-parity-cases.mts",
+    "../../scripts/browser_benchmark_identity.mts"
   ]
 }
 JSON
