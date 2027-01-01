@@ -44,7 +44,10 @@ else
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
-  "files": ["../../scripts/check-browser-worker-transport.spec.mts"]
+  "files": [
+    "../../scripts/check-browser-worker-transport.spec.mts",
+    "../../scripts/browser-native-parity-cases.mts"
+  ]
 }
 JSON
   node "$bridge/node_modules/typescript/bin/tsc" -p "$working/playwright-tsconfig.json"

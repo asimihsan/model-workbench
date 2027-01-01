@@ -10,6 +10,7 @@ import { registerContrastCases } from "./browser-contrast-cases.mjs";
 import { registerResultCases } from "./browser-result-cases.mjs";
 import { registerGroupCases } from "./browser-group-cases.mjs";
 import { registerWorkerBatchCases } from "./browser-worker-batch-cases.mjs";
+import { registerNativeParityCases } from "./browser-native-parity-cases.mts";
 import {browserBenchmarkIdentity} from "./browser_benchmark_identity.mjs";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect } = require("@playwright/test");
@@ -56,6 +57,7 @@ registerContinuationCases({test, expect, ready, example, openSource, source, run
 registerResultCases({test, expect, ready, example, run});
 registerGroupCases({test, expect, ready, example, advance, source, openSource, run});
 registerWorkerBatchCases({test, expect, ready});
+registerNativeParityCases({test, expect, ready});
 
 test("all catalog defaults execute the real browser engine", async ({page}) => {
   const errors=[];
@@ -517,37 +519,6 @@ test("rejected file input also invalidates an older asynchronous example load", 
   await run(page,"instance_found");
 });
 
-// Bound each test independently: all native fixtures must run, but the total
-// fixture count must not compete for one 60-second test deadline on slower hosts.
-const parityFixturePath = path.join(root,"target/browser-native-fixtures.json");
-const parityFixtures = fs.existsSync(parityFixturePath) ? JSON.parse(fs.readFileSync(parityFixturePath,"utf8")) : [];
-if (!Array.isArray(parityFixtures)) throw new Error("native fixtures must be an array");
-test.describe("production browser Worker matches all native wire fixtures", () => {
-  test.skip(!fs.existsSync(parityFixturePath),"Run mise run web:test to generate native fixtures");
-  for (let first = 0; first < Math.max(parityFixtures.length, 1); first += 10) {
-    const fixtures = parityFixtures.slice(first, first + 10);
-    test(`native wire fixtures ${first} through ${first + fixtures.length - 1}`, async ({page}) => {
-      expect(Array.isArray(parityFixtures), "native fixtures must be an array").toBe(true);
-      expect(parityFixtures.length, "native fixtures must be nonempty").toBeGreaterThan(0);
-      expect(fixtures.length, "each parity group must exercise fixtures").toBeGreaterThan(0);
-  await ready(page);
-  for (const [offset,fixture] of fixtures.entries()) {
-    const index = first + offset;
-    const actual=await page.evaluate(async(request)=>{
-      const worker=new Worker("./pkg/engine-worker.js",{type:"module"});
-      return await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{worker.terminate();reject(new Error("native parity timeout"));},30_000);
-        worker.onerror=(event)=>{clearTimeout(timer);worker.terminate();reject(new Error(event.message));};
-        worker.onmessage=(event)=>{const message=JSON.parse(event.data);if(message.type==="result"){clearTimeout(timer);worker.terminate();resolve(JSON.parse(message.response));}else if(message.type==="error"){clearTimeout(timer);worker.terminate();reject(new Error(message.message));}};
-        worker.postMessage(JSON.stringify({id:"1",revision:"1",request}));
-      });
-    },fixture.request);
-    expect(actual,`native/browser fixture ${index}`).toEqual(fixture.expected);
-  }
-    });
-  }
-});
-
 test.describe("shared example guides explain selected questions", () => {
   for (const entry of catalog) {
     test(`${entry.id} scenarios and properties`, async ({page}) => {
@@ -658,33 +629,6 @@ test("CRLF imports keep raw source identity and map real engine diagnostics into
     bridge.destroy(handle);host.remove();return {stale,current};
   });
   expect(freshness).toEqual({stale:0,current:"missing"});
-});
-
-test("one Worker session preserves native parity across source changes and repeated queries", async ({page}) => {
-  await ready(page);
-  const fixtures=JSON.parse(fs.readFileSync(path.join(root,"target/browser-native-fixtures.json"),"utf8"));
-  const replies=await page.evaluate(async (requests)=>{
-    const worker=new Worker("./pkg/engine-worker.js",{type:"module"});
-    try {
-      const result=[];
-      for (const [index,request] of requests.entries()) {
-        const id=String(index);
-        result.push(await new Promise((resolve,reject)=>{
-          const timer=setTimeout(()=>reject(new Error("session parity timeout")),30_000);
-          worker.onerror=(event)=>{clearTimeout(timer);reject(new Error(event.message));};
-          worker.onmessage=(event)=>{
-            const message=JSON.parse(event.data);
-            if(message.id!==id)return;
-            if(message.type==="result"){clearTimeout(timer);resolve(JSON.parse(message.response));}
-            else if(message.type==="error"){clearTimeout(timer);reject(new Error(message.message));}
-          };
-          worker.postMessage(JSON.stringify({id,revision:id,request}));
-        }));
-      }
-      return result;
-    } finally {worker.terminate();}
-  },fixtures.map((fixture)=>fixture.request));
-  expect(replies).toEqual(fixtures.map((fixture)=>fixture.expected));
 });
 
 test("prepared Worker measurements separate repeated source from fresh source", async ({page},testInfo) => {
