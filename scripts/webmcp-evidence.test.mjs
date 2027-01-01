@@ -1,6 +1,7 @@
 import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readFile} from "node:fs/promises";
 const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
 test("continuation evidence stays bound to the exact branch and budget", () => {
@@ -65,20 +66,25 @@ test("only a cutoff before exploration can lack a requested structured generator
 
 test("a matching receipt from another coordinate order cannot answer the current query", async () => {
   const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
-  const request = {operation:"compare_fairness",source:"fixture",property:"Progress",
-    scenarios:["Weak","Strong"],coordinates:[[0],[1]],work_limit:"10"};
-  const scenarios = request.scenarios.map((scenario,ordinal)=>({scenario,ordinal,coordinates:[ordinal]}));
-  const raw = JSON.stringify({ok:true,report:{kind:"fairness_comparison_v1",pin_sha256:null,comparison:{
-    source_sha256:await digest(request.source),schema:"model-workbench/fairness/v1",
-    request:{mode:"settings",order:"caller_coordinates",universe:"listed",scenarios,property:"Progress",
-      instance_requested:false,reuse_graph:true,work_limit:"10"},
-    rows:scenarios.map(({scenario,ordinal,coordinates})=>({scenario,ordinal,setting:{coordinates}})),
-    summary:{comparison:"complete",evidence:"complete"}
-  }}});
+  // Native parity fixture for a pinned comparison of two fairness settings.
+  const {request,expected} = JSON.parse(await readFile(
+    new URL("./fixtures/webmcp-fairness-comparison.json",import.meta.url),"utf8"));
+  const raw = JSON.stringify(expected);
   const packet = {raw,presentation_sha256:await digest(raw)};
   assert.equal((await receiptResult(packet,request)).status,"compared");
   await assert.rejects(receiptResult(packet,{...request,coordinates:[[1],[0]]}));
   await assert.rejects(receiptResult(packet,{...request,coordinates:undefined}));
+  await assert.rejects(receiptResult(packet,{...request,instance:undefined}));
+  await assert.rejects(receiptResult(packet,{...request,instance:request.instance+"\n"}));
+  const mutable = structuredClone(request);
+  const receipt = receiptResult(packet,mutable);
+  mutable.scenarios.reverse();
+  mutable.coordinates[0][0] = 2;
+  assert.equal((await receipt).status,"compared");
+  const extra = structuredClone(expected);
+  extra.report.comparison.rows[0].unexpected = true;
+  const extraRaw = JSON.stringify(extra);
+  await assert.rejects(receiptResult({raw:extraRaw,presentation_sha256:await digest(extraRaw)},request));
   // A new digest covers the changed packet. The input and row must each
   // independently identify the coordinates supplied to this invocation.
   for (const mutate of [report=>report.request.scenarios[1],report=>report.rows[1].setting]) {

@@ -1,0 +1,249 @@
+{
+  "expected": {
+    "ok": true,
+    "report": {
+      "comparison": {
+        "diagnostic": null,
+        "engine": {
+          "revision": null,
+          "version": "0.1.0"
+        },
+        "request": {
+          "instance": {
+            "bindings": [],
+            "scope": {
+              "Client": [
+                "alice",
+                "bob"
+              ],
+              "Phase": [
+                "Idle",
+                "Waiting",
+                "Critical"
+              ]
+            }
+          },
+          "instance_requested": true,
+          "mode": "settings",
+          "order": "caller_coordinates",
+          "property": "NoStarvation",
+          "reuse_graph": false,
+          "scenarios": [
+            {
+              "coordinates": [
+                0
+              ],
+              "ordinal": 0,
+              "scenario": "Weak"
+            },
+            {
+              "coordinates": [
+                1
+              ],
+              "ordinal": 1,
+              "scenario": "Strong"
+            }
+          ],
+          "trace_requested": false,
+          "universe": "listed",
+          "work_limit": "500000"
+        },
+        "rows": [
+          {
+            "diagnostic": null,
+            "evidence": {
+              "status": "verified",
+              "trace": {
+                "status": "not_requested"
+              },
+              "verified_work": "1393"
+            },
+            "ordinal": 0,
+            "result": {
+              "coverage": "labeled",
+              "execution": {
+                "direct_actions": 1,
+                "direct_initialization": true,
+                "mode": "auto"
+              },
+              "expectation": null,
+              "generation": "pinned",
+              "has_witness": true,
+              "instance": {
+                "bindings": [],
+                "scope": {
+                  "Client": [
+                    "alice",
+                    "bob"
+                  ],
+                  "Phase": [
+                    "Idle",
+                    "Waiting",
+                    "Critical"
+                  ]
+                }
+              },
+              "judgement": null,
+              "progress": null,
+              "selection": {
+                "bindings": [],
+                "model": "FairLock",
+                "property": "NoStarvation",
+                "scenario": "Weak",
+                "scope": {
+                  "Client": [
+                    "alice",
+                    "bob"
+                  ],
+                  "Phase": [
+                    "Idle",
+                    "Waiting",
+                    "Critical"
+                  ]
+                }
+              },
+              "stats": {
+                "admissible_instances": "1",
+                "candidates_started": "1",
+                "named_edges": "14",
+                "states": "8",
+                "structural_work": "186",
+                "transition_work": "2063",
+                "work": "2249"
+              },
+              "verdict": "violation"
+            },
+            "scenario": "Weak",
+            "setting": {
+              "coordinates": [
+                0
+              ],
+              "minimality": "violates",
+              "predecessor": null
+            },
+            "status": "checked",
+            "trigger_coverage": {
+              "admissible_instances": "1",
+              "exhaustive": false,
+              "initialized_instances": "1",
+              "responses": [
+                {
+                  "immediate": "0",
+                  "no_trigger": "0",
+                  "pending": "1",
+                  "pending_seeds": "3"
+                }
+              ],
+              "status": "observed"
+            },
+            "work": "2249"
+          },
+          {
+            "diagnostic": null,
+            "evidence": null,
+            "ordinal": 1,
+            "result": {
+              "coverage": "labeled",
+              "execution": {
+                "direct_actions": 1,
+                "direct_initialization": true,
+                "mode": "auto"
+              },
+              "expectation": null,
+              "generation": "pinned",
+              "has_witness": false,
+              "instance": null,
+              "judgement": null,
+              "progress": null,
+              "selection": {
+                "bindings": [],
+                "model": "FairLock",
+                "property": "NoStarvation",
+                "scenario": "Strong",
+                "scope": {
+                  "Client": [
+                    "alice",
+                    "bob"
+                  ],
+                  "Phase": [
+                    "Idle",
+                    "Waiting",
+                    "Critical"
+                  ]
+                }
+              },
+              "stats": {
+                "admissible_instances": "1",
+                "candidates_started": "1",
+                "named_edges": "14",
+                "states": "8",
+                "structural_work": "186",
+                "transition_work": "2320",
+                "work": "2506"
+              },
+              "verdict": "holds"
+            },
+            "scenario": "Strong",
+            "setting": {
+              "coordinates": [
+                1
+              ],
+              "minimality": "minimal_among_listed",
+              "predecessor": null
+            },
+            "status": "checked",
+            "trigger_coverage": {
+              "admissible_instances": "1",
+              "exhaustive": true,
+              "initialized_instances": "1",
+              "responses": [
+                {
+                  "immediate": "0",
+                  "no_trigger": "0",
+                  "pending": "2",
+                  "pending_seeds": "6"
+                }
+              ],
+              "status": "observed"
+            },
+            "work": "2506"
+          }
+        ],
+        "schema": "model-workbench/fairness/v1",
+        "source_sha256": "d1d11a5d11b2f600d96ff71ad6efe9b5c2512b81da7b78742f3837a8c3cc76e0",
+        "summary": {
+          "check_work": "4755",
+          "comparison": "complete",
+          "evidence": "complete",
+          "sufficient": {
+            "ordinal": 1,
+            "scenario": "Strong"
+          },
+          "verified_replay_work": "1393"
+        }
+      },
+      "kind": "fairness_comparison_v1",
+      "pin_sha256": "fc971cd80cefe8c32fc86ed7a3e1cd48b7436cfadb1e207fe1f31f0e0ba53fd7"
+    }
+  },
+  "request": {
+    "coordinates": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ],
+    "instance": "{\"version\":1,\"sha256\":\"e4473019300b22d35ff01573add22a927b986125c1b0ecbabc173f4facdfbc8d\",\"payload\":{\"source_sha256\":\"d1d11a5d11b2f600d96ff71ad6efe9b5c2512b81da7b78742f3837a8c3cc76e0\",\"model\":\"FairLock\",\"origin_scenario\":\"Weak\",\"instance\":{\"scope\":{\"Client\":[\"alice\",\"bob\"],\"Phase\":[\"Idle\",\"Waiting\",\"Critical\"]},\"bindings\":[]}}}",
+    "operation": "compare_fairness",
+    "property": "NoStarvation",
+    "reuse_graph": false,
+    "scenarios": [
+      "Weak",
+      "Strong"
+    ],
+    "source": "model FairLock {\n  sig Client\n  enum Phase { Idle, Waiting, Critical }\n\n  var phase: TotalMap<Client, Phase>\n\n  init { all c in Client: phase[c] == Idle }\n\n  predicate LockFree = all c in Client: phase[c] != Critical\n  predicate BothWaiting = all c in Client: phase[c] == Waiting\n\n  action request(c: Client) when phase[c] == Idle {\n    phase := put(phase, c, Waiting)\n  }\n\n  // This predicate constrains the entire next-state map. It defines the same\n  // step as a guarded assignment of put(phase, c, Critical).\n  action acquire(c: Client) where {\n    phase[c] == Waiting and LockFree\n    and phase' == put(phase, c, Critical)\n  }\n\n  action release(c: Client) when phase[c] == Critical {\n    phase := put(phase, c, Idle)\n  }\n\n  invariant MutualExclusion =\n    all a in Client: all b in Client:\n      (phase[a] == Critical and phase[b] == Critical) implies a == b\n\n  temporal NoStarvation =\n    all c in Client:\n      always((phase[c] == Waiting) implies eventually(phase[c] == Critical))\n\n  scenario Weak {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n    assume all c in Client: weak_fair(acquire(c))\n  }\n\n  scenario Strong {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n    assume Acquisition: all c in Client: strong_fair(acquire(c))\n  }\n\n  find reachable BothWaiting in Weak\n  check MutualExclusion in Weak\n  check MutualExclusion in Strong\n  check NoStarvation in Weak\n  check NoStarvation in Strong\n}\n",
+    "work_limit": "500000"
+  }
+}

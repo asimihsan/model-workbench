@@ -351,6 +351,7 @@ export async function receiptResult(packet, request, local = false) {
   const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage"].includes(operation)
     ? {...request}
     : undefined;
+  const comparisonInput = operation === "compare_fairness" ? structuredClone(request) : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
   const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
@@ -377,6 +378,10 @@ export async function receiptResult(packet, request, local = false) {
   if (operation === "invariant_coverage" || operation === "pending_coverage") {
     const {coverageReceipt} = await import("./observation-transport.js");
     return coverageReceipt(raw, rawInput, digest);
+  }
+  if (operation === "compare_fairness") {
+    const {comparisonReceipt} = await import("./fairness-transport.js");
+    return comparisonReceipt(raw, comparisonInput, digest);
   }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
@@ -432,27 +437,6 @@ export async function receiptResult(packet, request, local = false) {
     if (Object.hasOwn(reply,"error")) throw Error();
     if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();
     return relaxationResult(report, request, digest, sameJson);
-  }
-  if (request.operation === "compare_fairness") {
-    const {schema,source_sha256,request:input,rows,summary} = report.comparison;
-    const ranked = request.coordinates !== undefined;
-    const samePoint = (point,i) => JSON.stringify(point) === JSON.stringify(request.coordinates?.[i]);
-    const pin = request.instance === undefined ? null : await digest(request.instance);
-    if (ok !== true || report.kind !== "fairness_comparison_v1" ||
-        schema !== "model-workbench/fairness/v1" || source_sha256 !== await digest(request.source) ||
-        report.pin_sha256 !== pin || input.instance_requested !== (pin !== null) ||
-        input.mode !== (ranked ? "settings" : "scenarios") ||
-        input.order !== (ranked ? "caller_coordinates" : null) ||
-        input.universe !== (ranked ? "listed" : null) || input.property !== request.property ||
-        input.reuse_graph !== (request.reuse_graph ?? true) || input.work_limit !== request.work_limit ||
-        rows.length !== request.scenarios.length || input.scenarios.length !== rows.length ||
-        !request.scenarios.every((name,i)=>input.scenarios[i].scenario === name &&
-          samePoint(input.scenarios[i].coordinates,i) && samePoint(rows[i].setting?.coordinates,i) &&
-          input.scenarios[i].ordinal === i && rows[i].scenario === name && rows[i].ordinal === i) ||
-        ![summary.comparison,summary.evidence].every(value=>["complete","partial"].includes(value))) throw Error();
-    const status = summary.comparison === "complete" && summary.evidence === "complete" ? "compared" : "incomplete";
-    const result = {status,report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   throw Error("Unregistered receipt operation");
 }
