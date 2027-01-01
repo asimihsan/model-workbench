@@ -10,6 +10,12 @@ const excerpts = {
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const paragraph = text => digest(text.trim().replace(/\s+/gu, " "));
 
+// These are immutable localhost assets. Retry one reset of the HTTP
+// connection while leaving response status and byte checks to the caller.
+export function getReadingAsset(request, url) {
+  return request.get(url,{maxRetries:1});
+}
+
 export async function checkReading(page, expect, lesson) {
   const expected = excerpts[lesson];
   const article = page.locator("article");
@@ -20,7 +26,7 @@ export async function checkReading(page, expect, lesson) {
   }).toBe(true);
   const notice = "© 2026 Martin Kleppmann and Chris Riccomini";
   await expect(article).toContainText(notice);
-  const response = await page.request.get(new URL("index.md", page.url()).href);
+  const response = await getReadingAsset(page.request, new URL("index.md", page.url()).href);
   assert.equal(response.status(), 200);
   const md = await response.text();
   assert.ok(md.includes(notice));
@@ -36,7 +42,7 @@ export async function checkReading(page, expect, lesson) {
   const source = await image.getAttribute("src");
   await expect(article.locator("a").filter({has: page.locator('img[src$="/ddia_0906.png"]')})).toHaveAttribute("href", source);
   assert.ok(md.includes("](" + source + ")"));
-  const file = await page.request.get(new URL(source, page.url()).href);
+  const file = await getReadingAsset(page.request, new URL(source, page.url()).href);
   assert.equal(file.headers()["content-type"], "image/png");
   assert.equal(digest(await file.body()), "a30dfc287e123d46416baab0b014ce0daeff191abb52990f07d0e684014cef0e");
 }
