@@ -86,7 +86,8 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
     "../../scripts/site-lesson-receipts.mts",
     "../../scripts/browser-artifact-cases.mts",
     "../../scripts/browser-reduction-cases.mts",
-    "../../scripts/browser-policy-cases.mts"
+    "../../scripts/browser-policy-cases.mts",
+    "../../scripts/browser-relaxation.mts"
   ]
 }
 JSON

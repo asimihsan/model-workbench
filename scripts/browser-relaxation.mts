@@ -1,7 +1,27 @@
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 
-export function registerRelaxationCases({test, expect, ready, example, run}) {
+import assert from "node:assert/strict";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {ReplayRequest} from "@workbench/replay-request";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page): Promise<void>;
+  example(page: Page, name: string): Promise<void>;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    ledgerSource?: string;
+    exchanged?: boolean;
+  }
+}
+
+export function registerRelaxationCases({test, expect, ready, example, run}: Hooks) {
   test("single fairness changes distinguish Print Shop guarantees and an incomplete replay",async({page})=>{
     await page.setViewportSize({width:390,height:844});
     await ready(page);
@@ -23,11 +43,11 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     const pair=page.locator("#scheduling-pair");
     await expect(pair).toBeFocused();
     await expect(pair).toContainText("orderPoster → finishWarmup → missBell → loop starts → stay in this state → repeat the loop");
-    const download=async name=>{
+    const download=async (name: string)=>{
       const saved=page.waitForEvent("download");
       await pair.getByRole("button",{name}).click();
       const file=await saved;
-      return [file.suggestedFilename(),readFileSync(await file.path(),"utf8")];
+      return [file.suggestedFilename(),readFileSync(await file.path(),"utf8")] as const;
     };
     const [modelName,source]=await download("Save matching source");
     const [traceName,trace]=await download("Save matching trace");
@@ -36,17 +56,30 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     expect(traceName).toBe(prefix+".trace.json");
     expect(source).not.toContain("assume LedgerInspection:");
     expect(source).toContain("assume BellHandling:");
-    expect(JSON.parse(trace).payload.source_sha256).toBe(createHash("sha256").update(source).digest("hex"));
-    const replay=await page.evaluate(async({source,trace})=>{
-      const {executeTool}=await import("./webmcp.js");
-      return (await executeTool("replay",{source,trace,work_limit:"5000000"})).status;
-    },{source,trace});
+    // Read the saved trace independently and replay the original bytes.
+    const receipt: unknown = JSON.parse(trace);
+    assert(receipt !== null && typeof receipt === "object" && "payload" in receipt);
+    const {payload} = receipt;
+    assert(payload !== null && typeof payload === "object" && "source_sha256" in payload);
+    expect(payload.source_sha256).toBe(createHash("sha256").update(source).digest("hex"));
+    const request = {source,trace,work_limit:"5000000"} satisfies Pick<ReplayRequest,"source" | "trace" | "work_limit">;
+    const replay = await page.evaluate(async request => {
+      const path = "./webmcp.js";
+      const tools: unknown = await import(path);
+      if (!tools || typeof tools !== "object" || !("executeTool" in tools) || typeof tools.executeTool !== "function") {
+        throw Error("Missing packaged replay tool");
+      }
+      const result: unknown = await tools.executeTool("replay",request);
+      if (!result || typeof result !== "object" || !("status" in result)) throw Error("Missing replay status");
+      return result.status;
+    },request);
     expect(replay).toBe("valid_replay");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
     await page.locator(".advanced summary").click();
     // Pay for all checks and the first replay, leaving too little work for the last.
     const charges=await results.getByText(/Inspection used/).textContent();
-    const match=/Checks used (\d+) and verified replays used (\d+)/.exec(charges);
+    const match=/Checks used (\d+) and verified replays used (\d+)/.exec(charges ?? "");
+    assert(match, "Missing inspection work charges");
     await page.locator("#work-limit").fill(String(Number(match[1])+Number(match[2])-1));
     await expect(results).toHaveCount(0);
     await expect(pair).toHaveCount(0);
@@ -67,7 +100,7 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
   test("single fairness changes reject a trace exchanged between edited models",async({page})=>{
     // Simulate a producer pairing the Warmup trace with the ledger rule
     // in both the initial receipt and the repeated walk.
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       const descriptor=Object.getOwnPropertyDescriptor(Worker.prototype,"onmessage");
       Object.defineProperty(Worker.prototype,"onmessage",{
         ...descriptor,set(listener){
@@ -94,7 +127,7 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
           });
         }
       });
-    });
+    })();`);
     await ready(page);
     await example(page,"print-shop");
     await page.locator("#property").selectOption("AllOrdersPrinted");
@@ -127,7 +160,7 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
   });
 
   test("single fairness changes flag vacuity and reject a previous allowance",async({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       const descriptor=Object.getOwnPropertyDescriptor(Worker.prototype,"onmessage");
       Object.defineProperty(Worker.prototype,"onmessage",{
         ...descriptor,set(listener){
@@ -145,7 +178,7 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
           });
         }
       });
-    });
+    })();`);
     await ready(page);
     await page.setViewportSize({width:390,height:844});
     const label="Long".repeat(38);
@@ -162,8 +195,10 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     const results=page.locator("#relaxation-results");
     const action=page.locator("#relax-fairness");
     await action.evaluate(button=>{
+      const property = document.querySelector("#property");
+      if (!(button instanceof HTMLElement) || !(property instanceof HTMLElement)) throw Error("Missing fairness controls");
       button.click();
-      document.querySelector("#property").focus();
+      property.focus();
     });
     await expect(results).toContainText("Weaken "+label+" to weak fairness · holds in this scope · no trigger observed");
     expect(await results.evaluate(list=>list.scrollWidth<=list.clientWidth)).toBe(true);

@@ -1,5 +1,5 @@
 import { registerReductionCases } from "./browser-reduction-cases.mts";
-import { registerRelaxationCases } from "./browser-relaxation.mjs";
+import { registerRelaxationCases } from "./browser-relaxation.mts";
 import { registerFairnessCases } from "./browser-replay-fairness.mjs";
 import { registerPolicyCases } from "./browser-policy-cases.mts";
 import { registerChoiceCases } from "./browser-choice-cases.mjs";
