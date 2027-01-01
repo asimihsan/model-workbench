@@ -69,20 +69,21 @@ enum Obligation {
     },
 }
 
-pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<Report, String> {
-    let [model, scenario, property, search, verify]: [String; 5] = args
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "usage: model-workbench-lab induction MODEL SCENARIO PROPERTY SEARCH_LIMIT VERIFY_LIMIT")?;
-    let search = search
-        .parse::<u64>()
-        .map_err(|_| "invalid induction search limit")?;
-    let verify = verify
-        .parse::<u64>()
-        .map_err(|_| "invalid induction verification limit")?;
-    let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
+pub(crate) fn run(args: crate::cli::study::Induction) -> Result<Report, String> {
+    let crate::cli::study::Induction {
+        query,
+        search_limit,
+        verify_limit,
+    } = args;
+    let source = fs::read_to_string(query.model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
-    measure(&document, scenario, property, search, verify)
+    measure(
+        &document,
+        query.scenario,
+        query.property,
+        search_limit,
+        verify_limit,
+    )
 }
 
 fn measure(

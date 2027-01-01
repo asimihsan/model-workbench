@@ -273,28 +273,29 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
 }
 
 pub(crate) fn counterexample_trace(
-    mut args: impl Iterator<Item = String>,
+    args: crate::cli::study::GroupedQuery,
 ) -> Result<Vec<u8>, String> {
-    const USAGE: &str = "usage: model-workbench-lab projection-trace MODEL SCENARIO PROPERTY LIMIT [SORT:MEMBER,MEMBER ...]";
-    let model = args.next().ok_or(USAGE)?;
-    let scenario = args.next().ok_or(USAGE)?;
-    let property = args.next().ok_or(USAGE)?;
-    let limit = args
-        .next()
-        .ok_or(USAGE)?
-        .parse::<u64>()
-        .map_err(|_| "invalid work limit")?;
-    let raw_groups: Vec<_> = args.collect();
+    let crate::cli::study::GroupedQuery {
+        query,
+        limit,
+        groups: raw_groups,
+    } = args;
     let groups = parse_classes(&raw_groups)?;
     let borrowed: Vec<_> = groups
         .iter()
         .map(|(sort, members)| (*sort, members.as_slice()))
         .collect();
-    let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
+    let source = fs::read_to_string(query.model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
-    study_fixed_projected_counterexample(&document, &scenario, &property, &borrowed, limit)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
+    study_fixed_projected_counterexample(
+        &document,
+        &query.scenario,
+        &query.property,
+        &borrowed,
+        limit,
+    )
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
 }
 
 fn cache_execution_report(execution: TransitionCacheExecution) -> Value {

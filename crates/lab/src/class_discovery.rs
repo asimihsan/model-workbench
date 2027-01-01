@@ -117,31 +117,37 @@ fn discovered(result: ClassDiscovery<'_>) -> Result<Observation<'_>, String> {
     })
 }
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
-    let args: Vec<_> = args.collect();
-    let [mode, path, scenario, property, limit, groups @ ..] = args.as_slice() else {
-        return Err(
-            "class-discovery discover|explicit|select|labeled|project MODEL SCENARIO PROPERTY LIMIT [SORT:A,B ...]".into(),
-        );
-    };
+pub fn run(args: crate::cli::study::ClassDiscovery) -> Result<String, String> {
+    use crate::cli::study::ClassMode::*;
+    use clap::ValueEnum;
+    let mode = args.mode;
+    let (path, scenario, property) = (
+        &args.grouped.query.model,
+        args.grouped.query.scenario.as_str(),
+        args.grouped.query.property.as_str(),
+    );
+    let limit = args.grouped.limit;
+    let groups = &args.grouped.groups;
+    if (mode == Explicit) == groups.is_empty() {
+        return Err("supply classes only in explicit mode, with at least one group".into());
+    }
     if crate::heap::allocator() != "system" {
         return Err("class discovery requires the system allocator".into());
     }
-    let limit = limit.parse::<u64>().map_err(|_| "invalid limit")?;
     let source = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let doc = prepare(&source).map_err(|e| e.to_string())?;
     let start = Instant::now();
-    let (proposed, scan, work, result) = match (mode.as_str(), groups.is_empty()) {
-        ("discover", true) => discovered(
+    let (proposed, scan, work, result) = match mode {
+        Discover => discovered(
             study_discovered_classes(&doc, scenario, property, limit).map_err(|e| e.to_string())?,
         )?,
-        ("project", true) => {
+        Project => {
             let check = check_reduced_safety(&doc, scenario, property, &[], limit, true)
                 .map_err(|e| e.to_string())?;
             (vec![], 0, check.projection.stats.work, checked(check)?)
         }
-        ("select" | "labeled", true) => {
-            let goal = if mode == "labeled" {
+        Select | Labeled => {
+            let goal = if mode == Labeled {
                 SafetyGoal::Labeled
             } else {
                 SafetyGoal::Verdict
@@ -206,7 +212,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
                 }
             }
         }
-        ("explicit", false) => {
+        Explicit => {
             let classes = crate::projection::parse_classes(groups)?;
             let requested = classes
                 .iter()
@@ -228,13 +234,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
             (classes, 0, check.projection.stats.work, checked(check)?)
         }
-        _ => return Err("supply classes only in explicit mode, with at least one group".into()),
     };
     if scan > work || work > limit {
         return Err("invalid discovery work accounting".into());
     }
     serde_json::to_string(&Sample {
-        schema: if matches!(mode.as_str(), "discover" | "explicit") {
+        schema: if matches!(mode, Discover | Explicit) {
             "model-workbench-lab/class-discovery/v1"
         } else {
             "model-workbench-lab/safety-selection/v1"
@@ -243,7 +248,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
         source_sha256: doc.source_sha256(),
         scenario,
         property,
-        mode,
+        mode: mode
+            .to_possible_value()
+            .expect("valid discovery mode")
+            .get_name(),
         limit: limit.to_string(),
         proposed,
         discovery_work: scan.to_string(),
@@ -256,7 +264,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+
+    fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
+        let crate::cli::Command::ClassDiscovery(args) =
+            crate::cli::study_command("class-discovery", args)?
+        else {
+            unreachable!("class-discovery arguments");
+        };
+        super::run(args)
+    }
     use serde_json::{Value, json};
 
     #[test]

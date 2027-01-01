@@ -7,13 +7,14 @@ use model_workbench::{
 };
 use serde_json::{Value, json};
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let args: Vec<_> = args.collect();
-    let [model, scenario, property, limit, groups @ ..] = args.as_slice() else {
-        return Err("usage: model-workbench-lab transition-reuse MODEL SCENARIO PROPERTY LIMIT [SORT:MEMBER,MEMBER ...]".into());
-    };
-    let limit = limit.parse::<u64>().map_err(|_| "invalid work limit")?;
-    let classes = crate::projection::parse_classes(groups)?;
+pub fn run(args: crate::cli::study::GroupedQuery) -> Result<Value, String> {
+    let (model, scenario, property) = (
+        &args.query.model,
+        args.query.scenario.as_str(),
+        args.query.property.as_str(),
+    );
+    let limit = args.limit;
+    let classes = crate::projection::parse_classes(&args.groups)?;
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
     let (verdict, stats, counts, cutoff, replay_work, analysis_work) = if classes.is_empty() {
@@ -120,6 +121,15 @@ fn action_rows(actions: Vec<Option<ActionGroupCounts>>) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
+        let crate::cli::Command::TransitionReuse(args) =
+            crate::cli::study_command("transition-reuse", args)?
+        else {
+            unreachable!("transition-reuse arguments");
+        };
+        super::run(args)
+    }
 
     #[test]
     fn projected_census_withholds_counts_at_a_source_lifting_cutoff() {

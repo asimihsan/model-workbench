@@ -44,7 +44,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::BatchFixed(args) => batch_fixed::run(args)?,
         #[cfg(feature = "behavioral-reduction-study")]
         Command::ClassDiscovery(args) => {
-            println!("{}", class_discovery::run(args.operands.into_iter())?);
+            println!("{}", class_discovery::run(args)?);
             return Ok(());
         }
         #[cfg(feature = "behavioral-reduction-study")]
@@ -53,7 +53,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::ProjectionTrace(args) => {
             use std::io::Write;
 
-            let bytes = projection::counterexample_trace(args.operands.into_iter())?;
+            let bytes = projection::counterexample_trace(args)?;
             let mut output = std::io::stdout().lock();
             return output
                 .write_all(&bytes)
@@ -61,12 +61,12 @@ fn run(command: Command) -> Result<(), String> {
                 .map_err(|error| error.to_string());
         }
         #[cfg(feature = "behavioral-reduction-study")]
-        Command::PayloadAudit(args) => payload_audit::run(args.operands.into_iter())?,
+        Command::PayloadAudit(args) => payload_audit::run(args)?,
         #[cfg(feature = "behavioral-reduction-study")]
-        Command::TransitionReuse(args) => transition_reuse::run(args.operands.into_iter())?,
+        Command::TransitionReuse(args) => transition_reuse::run(args)?,
         #[cfg(feature = "checked-induction-study")]
         Command::Induction(args) => {
-            let report = induction::run(args.operands.into_iter())?;
+            let report = induction::run(args)?;
             println!(
                 "{}",
                 serde_json::to_string(&report).map_err(|error| error.to_string())?

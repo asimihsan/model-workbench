@@ -1,5 +1,14 @@
 use super::*;
 
+fn counterexample_trace(args: impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
+    let crate::cli::Command::ProjectionTrace(args) =
+        crate::cli::study_command("projection-trace", args)?
+    else {
+        unreachable!("projection-trace arguments");
+    };
+    super::counterexample_trace(args)
+}
+
 #[test]
 fn ordered_command_reports_representatives_and_checked_failure() {
     let model = concat!(

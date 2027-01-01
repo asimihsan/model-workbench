@@ -53,7 +53,7 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
 cargo test --locked -p model-workbench --features behavioral-reduction-study,owned-structural-solver --test checked_induction
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-lab --features checked-induction-study --bin model-workbench-lab -- -D warnings
-cargo test --locked -p model-workbench-lab --features checked-induction-study --bin model-workbench-lab induction::tests
+cargo test --locked -p model-workbench-lab --features checked-induction-study --bin model-workbench-lab -- induction::tests cli::study::tests
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-lab --features behavioral-reduction-study,phase-events --bin model-workbench-lab -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --lib mixed_radix_lift_renames_each_boolean_payload_variant

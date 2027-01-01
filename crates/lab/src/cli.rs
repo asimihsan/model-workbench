@@ -2,6 +2,9 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::{ffi::OsString, path::PathBuf};
 
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) mod study;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "model-workbench-lab",
@@ -34,22 +37,22 @@ pub(crate) enum Command {
     BatchFixed(FixedBatch),
     /// Measure structural symmetry class discovery.
     #[cfg(feature = "behavioral-reduction-study")]
-    ClassDiscovery(StudyOperands),
+    ClassDiscovery(study::ClassDiscovery),
     /// Compare isolated, projected, or lifted safety searches.
     #[cfg(feature = "behavioral-reduction-study")]
     Projection(StudyOperands),
     /// Write a counterexample trace from projected safety search.
     #[cfg(feature = "behavioral-reduction-study")]
-    ProjectionTrace(StudyOperands),
-    /// Measure the payload sizes of a selected structural instance.
+    ProjectionTrace(study::GroupedQuery),
+    /// Audit an enum transposition or measure a reduced safety search.
     #[cfg(feature = "behavioral-reduction-study")]
-    PayloadAudit(StudyOperands),
+    PayloadAudit(study::PayloadAudit),
     /// Measure reuse of fixed transition evaluation.
     #[cfg(feature = "behavioral-reduction-study")]
-    TransitionReuse(StudyOperands),
-    /// Measure checked constraint induction for one structural query.
+    TransitionReuse(study::GroupedQuery),
+    /// Measure induction search and verification for a Boolean invariant.
     #[cfg(feature = "checked-induction-study")]
-    Induction(StudyOperands),
+    Induction(study::Induction),
 }
 
 #[derive(Args, Clone, Debug, PartialEq)]
@@ -250,6 +253,20 @@ pub(crate) struct StudyOperands {
         allow_hyphen_values = true
     )]
     pub operands: Vec<String>,
+}
+
+#[cfg(all(test, feature = "behavioral-reduction-study"))]
+pub(crate) fn study_command(
+    name: &str,
+    operands: impl Iterator<Item = String>,
+) -> Result<Command, String> {
+    let args = ["lab".to_owned(), name.to_owned()]
+        .into_iter()
+        .chain(operands);
+    Cli::try_parse_from(args)
+        .map_err(|error| error.to_string())?
+        .command
+        .ok_or_else(|| "missing study command".to_owned())
 }
 
 #[cfg(test)]

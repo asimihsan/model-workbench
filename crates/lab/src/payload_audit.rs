@@ -8,21 +8,23 @@ use model_workbench::{
 };
 use serde_json::{Value, json};
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let mut args: Vec<_> = args.collect();
-    let reduce = args.last().is_some_and(|arg| arg == "--reduce");
-    let certified = args.last().is_some_and(|arg| arg == "--certified");
-    let projected = args.last().is_some_and(|arg| arg == "--projected");
-    if reduce || certified || projected {
-        args.pop();
-    }
-    let [model, scenario, property, sort, first, second, limit] = args.as_slice() else {
-        return Err(
-            "usage: model-workbench-lab payload-audit MODEL SCENARIO PROPERTY ENUM FIRST SECOND LIMIT [--reduce|--certified|--projected]"
-                .into(),
-        );
-    };
-    let limit = limit.parse::<u64>().map_err(|_| "invalid work limit")?;
+pub fn run(args: crate::cli::study::PayloadAudit) -> Result<Value, String> {
+    let crate::cli::study::PayloadAudit {
+        query,
+        sort,
+        first,
+        second,
+        limit,
+        reduce,
+        certified,
+        projected,
+    } = &args;
+    let (model, scenario, property) = (
+        &query.model,
+        query.scenario.as_str(),
+        query.property.as_str(),
+    );
+    let limit = *limit;
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
     let mut report = json!({
@@ -35,15 +37,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
         "swap": [first, second],
         "work_limit": limit.to_string(),
     });
-    if certified || projected {
-        let check = if projected {
+    if *certified || *projected {
+        let check = if *projected {
             study_fixed_projected_payload_safety
         } else {
             study_fixed_certified_payload_safety
         };
         let study = check(&document, scenario, property, sort, [first, second], limit)
             .map_err(|error| error.to_string())?;
-        report["method"] = json!(if projected {
+        report["method"] = json!(if *projected {
             "projection_and_symmetry"
         } else {
             "typed_certificate"
@@ -54,7 +56,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
         return Ok(report);
     }
 
-    let (result, work, study) = if reduce {
+    let (result, work, study) = if *reduce {
         let (study, work) =
             study_fixed_payload_safety(&document, scenario, property, sort, [first, second], limit)
                 .map_err(|error| error.to_string())?;
@@ -118,6 +120,15 @@ fn reduction_report(reduced: ProjectionReport) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
+        let crate::cli::Command::PayloadAudit(args) =
+            crate::cli::study_command("payload-audit", args)?
+        else {
+            unreachable!("payload-audit arguments");
+        };
+        super::run(args)
+    }
 
     #[test]
     fn command_reports_audited_labeled_states() {
