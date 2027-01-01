@@ -1,7 +1,7 @@
 import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js");
+const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
 test("continuation evidence stays bound to the exact branch and budget", () => {
   const selected = {action:"send",arguments:[],destination:[{name:"done",value:true}]};
@@ -249,14 +249,25 @@ test("recording evidence binds the work allowance and exact recording, model and
     scenario:"Safe",mapping_kind:"observation",work_limit:"2559"};
   const report={schema:"model-workbench/recording-check/v1",source_sha256:await digest(request.source),
     mapping_sha256:await digest(request.mapping),recording_sha256:await digest(request.recording),
-    scenario:"Safe",work:"2559",work_limit:"2559",result:{status:"matched"}};
+    scenario:"Safe",property:"AtMostOnce",instance:{scope:{},bindings:[]},
+    implementation_revision:"r1",mapping_revision:"mapping1",completion:"complete",
+    work:"2559",work_limit:"2559",result:{status:"matched",steps:0,path:{initial:[],steps:[]}}};
   const raw=JSON.stringify({ok:true,report});
   const packet={raw,presentation_sha256:await digest(raw)};
   assert.equal((await receiptResult(packet,request)).status,"matched");
+  const mutableRequest = {...request};
+  const reading = receiptResult(packet, mutableRequest);
+  mutableRequest.mapping = "{} ";
+  mutableRequest.work_limit = "1";
+  assert.equal((await reading).status, "matched");
   for(const change of [{work_limit:"1"},{source:"fixture "},{scenario:"Split"},
       {mapping:"{} "},{recording:"[] "},{mapping_kind:"operation"}]){
     await assert.rejects(receiptResult(packet,{...request,...change}));
   }
+  const invalid = JSON.stringify({ok:true,report:{...report,result:{status:"matched"}}});
+  await assert.rejects(receiptResult({raw:invalid,presentation_sha256:await digest(invalid)},request));
+  const padded = raw.padEnd(65473);
+  await assert.rejects(receiptResult({raw:padded,presentation_sha256:await digest(padded)},request,true));
   const changed=JSON.stringify({ok:true,report:{...report,work:"1",work_limit:"1"}});
   await assert.rejects(receiptResult({...packet,raw:changed},{...request,work_limit:"1"}));
 });

@@ -1,5 +1,5 @@
 import type {RecordingRequest} from "./recording-request.mjs";
-import type {RecordingCheckReply} from "./recording-check-reply.mjs";
+import type {WireOperationMap} from "./wire-operation-map.mjs";
 import type {RecordingResponseReply} from "./recording-response-reply.mjs";
 import type {RecordingContinuationReply} from "./recording-continuation-reply.mjs";
 import {recordingPolicy} from "./recording-policy.mjs";
@@ -22,6 +22,7 @@ const checkSchemas = {
   operation:"model-workbench/operation-recording-check/v1",
 } as const;
 
+type RecordingCheckReply = WireOperationMap["check_recording"]["reply"];
 type RecordingReply = RecordingCheckReply | RecordingResponseReply | RecordingContinuationReply;
 
 export async function recordingReply(engine: Engine, request: RecordingRequest,
@@ -48,4 +49,38 @@ export async function recordingReply(engine: Engine, request: RecordingRequest,
     }
   }
   return {raw, reply, presentationSha256};
+}
+
+
+type CheckedReport = Extract<RecordingCheckReply, {ok: true}>["report"];
+type RecordingToolResult =
+  | {status: CheckedReport["result"]["status"]; report: CheckedReport; source_sha256: string}
+  | {status: "output_limit"};
+
+/** Project a checked receipt's exact, digest-checked JSON bytes for the page. */
+export async function recordingReceipt(
+  raw: string,
+  input: unknown,
+  digest: (text: string) => Promise<string>,
+): Promise<RecordingToolResult> {
+  if (!isRequest(input) || input.operation !== "check_recording" || input.work_limit === undefined) {
+    throw Error("Invalid recording receipt request");
+  }
+  const {source, scenario, mapping_kind, mapping, recording, work_limit} = input;
+  const reply = parseWireJson(raw);
+  const {default: validate} = await validators.check_recording();
+  if (!validate(reply) || !reply.ok) throw Error("Invalid recording check receipt");
+  const {report} = reply;
+  const source_sha256 = await digest(source);
+  if (report.schema !== checkSchemas[mapping_kind] ||
+      report.source_sha256 !== source_sha256 || report.scenario !== scenario ||
+      report.work_limit !== work_limit || BigInt(report.work) > BigInt(work_limit) ||
+      report.mapping_sha256 !== await digest(mapping) ||
+      report.recording_sha256 !== await digest(recording)) {
+    throw Error("Recording check receipt changed in transit");
+  }
+  const result = {status: report.result.status, report, source_sha256};
+  return new TextEncoder().encode(JSON.stringify(result)).length <= 65536
+    ? result
+    : {status: "output_limit"};
 }

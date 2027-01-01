@@ -347,12 +347,17 @@ export async function receiptResult(packet, request, local = false) {
     snapshot.span = {...snapshot.span};
   }
   const source = request.source;
+  const recordingInput = request.operation === "check_recording" ? {...request} : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
-  const limit = local ? 67108864 : packetLimit - 64;
+  const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
   const receipt = await readToolReceipt(snapshot, source, limit);
   if (receipt.kind === "result") return receipt.result;
   const {raw} = receipt;
+  if (recordingInput) {
+    const {recordingReceipt} = await import("./recording-transport.js");
+    return recordingReceipt(raw, recordingInput, digest);
+  }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
   if (request.operation === "check" && usesReceipt(request)) {
@@ -408,21 +413,6 @@ export async function receiptResult(packet, request, local = false) {
           request.work_limit,request.detail) || !completeDiagram(report)) throw Error();
     const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
-  }
-  if (request.operation === "check_recording") {
-    const source_sha256 = await digest(request.source);
-    const schema = request.mapping_kind === "operation"
-      ? "model-workbench/operation-recording-check/v1" : "model-workbench/recording-check/v1";
-    // The engine checked the full report before issuing the receipt.
-    if (ok !== true || encoder.encode(raw).length + 64 > 65536 ||
-        report.schema !== schema || report.source_sha256 !== source_sha256 ||
-        report.scenario !== request.scenario || report.work_limit !== request.work_limit ||
-        !paid(report.work, request.work_limit) ||
-        report.mapping_sha256 !== await digest(request.mapping) ||
-        report.recording_sha256 !== await digest(request.recording) ||
-        !["matched","mismatch","unresolved"].includes(report.result.status)) throw Error();
-    const result = {status:report.result.status,report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
   }
   if (request.operation === "check_reduced_safety") {
     if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||

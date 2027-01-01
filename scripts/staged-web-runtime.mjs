@@ -4,18 +4,29 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
+const root = fileURLToPath(new URL("../", import.meta.url));
 let directory = process.env.WORKBENCH_RUNTIME_DIR;
+let ownsDirectory = false;
+let wireStaged = false;
 
-export function stagedModule(name) {
+function stage(task, output) {
+  execFileSync("bash", [join(root, "mise-tasks", task), output], {
+    env: {...process.env, MISE_PROJECT_ROOT: root},
+    stdio: "inherit",
+  });
+}
+
+export function stagedModule(name, {wire = false} = {}) {
   if (!directory) {
-    const temporary = mkdtempSync(join(tmpdir(),"workbench-runtime-"));
-    process.once("exit",() => rmSync(temporary,{recursive:true,force:true}));
-    const root = fileURLToPath(new URL("../",import.meta.url));
-    execFileSync("bash",[join(root,"mise-tasks/web/stage-runtime"),temporary],{
-      env:{...process.env,MISE_PROJECT_ROOT:root},
-      stdio:"inherit",
-    });
+    const temporary = mkdtempSync(join(tmpdir(), "workbench-runtime-"));
+    process.once("exit", () => rmSync(temporary, {recursive: true, force: true}));
+    stage("web/stage-runtime", temporary);
     directory = temporary;
+    ownsDirectory = true;
   }
-  return import(pathToFileURL(resolve(directory,name)));
+  if (wire && ownsDirectory && !wireStaged) {
+    stage("contracts/stage-study-wire", directory);
+    wireStaged = true;
+  }
+  return import(pathToFileURL(resolve(directory, name)));
 }
