@@ -30,9 +30,9 @@ function reductionInput(value: unknown, fields: Bounds, limits: Record<string,nu
   const input = ownFields(value,fields);
   if (!input || !validTextFields(input,limits)) return;
   if (Object.hasOwn(input,"classes")) {
-    const classes = ownedClasses(input.classes,fields.classes,maxSwaps);
+    const classes = ownedClasses(input["classes"],fields.classes,maxSwaps);
     if (!classes) return;
-    input.classes = classes;
+    input["classes"] = classes;
   }
   return input;
 }
@@ -50,7 +50,7 @@ function ownedClasses(value: unknown, bounds: Bounds["classes"], maxSwaps: numbe
     if (!group) return;
     const {sort} = group;
     if (typeof sort !== "string" || !validText(sort,properties.sort.maxLength) || sorts.has(sort)) return;
-    const members = ownTextList(group.members,properties.members);
+    const members = ownTextList(group["members"],properties.members);
     if (!members) return;
     swaps += members.length - 1;
     if (swaps > maxSwaps) return;

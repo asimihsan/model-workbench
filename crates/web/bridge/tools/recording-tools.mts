@@ -20,12 +20,12 @@ export function recordingResponseRequest(value: unknown): RecordingRequest | und
   const input = ownFields(value,recordingResponseInputSchema.properties);
   if (!input || !isResponse(input) || !validTextFields(input,responseLimits)) return;
   const request = {...input,operation:"recording_response",grounding:compactJson(input.grounding)};
-  if (isRecording(request)) return request;
+  return isRecording(request) ? request : undefined;
 }
 
 export function recordingContinuationRequest(value: unknown): RecordingRequest | undefined {
   const input = ownFields(value,recordingContinuationInputSchema.properties);
   if (!input || !isContinuation(input) || !validTextFields(input,continuationLimits)) return;
   const request = {...input,operation:"recording_continuation",grounding:compactJson(input.grounding)};
-  if (isRecording(request)) return request;
+  return isRecording(request) ? request : undefined;
 }
