@@ -1,6 +1,6 @@
 import type {CheckRequest} from "./check-request.mjs";
 import {inputSchema as ordinaryCheckInputSchema, textLimits} from "./ordinary-check-registration.mjs";
-import {ownFields, validText, validTextFields} from "./tool-input.mjs";
+import {ownFields, ownTextList, validTextFields} from "./tool-input.mjs";
 import validate from "./validate-ordinary-check-tool.mjs";
 
 export {ordinaryCheckInputSchema};
@@ -12,18 +12,14 @@ export function ordinaryCheckRequest(value: unknown): Extract<CheckRequest, {ope
   if (!snapshot) return;
 
   if (Object.hasOwn(snapshot,"canonical_keys")) {
-    const keys = snapshot.canonical_keys;
-    if (!Array.isArray(keys)) return;
-    const count = keys.length;
-    if (count < keyList.minItems || count > keyList.maxItems) return;
-    snapshot.canonical_keys = Array.from({length:count}, (_, index) =>
-      Object.hasOwn(keys,index) ? keys[index] : undefined);
+    const keys = ownTextList(snapshot.canonical_keys,keyList);
+    if (!keys) return;
+    snapshot.canonical_keys = keys;
   }
   if (!validate(snapshot) || !validTextFields(snapshot,textLimits)) return;
 
   const {source, scenario, property, work_limit, canonical_keys, include_trace, include_instance,
     generation = "auto", execution = "auto"} = snapshot;
-  if (canonical_keys?.some(key => !validText(key,keyList.items.maxLength))) return;
   return {
     operation: "check", source, scenario, property,
     options: {

@@ -3,6 +3,7 @@ import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-t
 import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-tool.js";
 import {replayInputSchema, replayRequest, replayDiagramInputSchema, replayDiagramRequest,
   shortenLoopInputSchema, shortenLoopRequest} from "./replay-tools.js";
+import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compareScenariosRequest} from "./batch-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -28,7 +29,6 @@ function boundedDecimal(maximum) {
 const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
 const mappingKind = {type:"string",enum:["observation","operation"]};
 const mode = {type:"string", enum:["behavior","fairness"]};
-const solver = {type:"string",enum:["auto","exhaustive","owned"]};
 const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
 const branch = {
   source, scenario:name, property:name, work_limit, trace,
@@ -43,9 +43,7 @@ const recorded = {
   grounding:{type:"string",minLength:2,maxLength:65536,
     description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
 };
-const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
-  check_all:["scenarios","properties","share_safety"],
   inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
   inspect_reduction:["classes","analysis_work_limit"],
@@ -84,9 +82,8 @@ const fields = {
   check_recording:{source, scenario:name, work_limit, mapping_kind:mappingKind,
     mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
-  compare_scenarios:{source, property:name, scenarios:{...batchNames,minItems:2}, solver, work_limit},
-  check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames,
-    share_safety:{type:"boolean",description:"Share compatible safety checks by default. Set false for independent checks. Inspect shared_groups for actual use."}},
+  compare_scenarios: compareScenariosInputSchema.properties,
+  check_all: checkAllInputSchema.properties,
   shorten_loop: shortenLoopInputSchema.properties,
   relax_fairness:{source,scenario:name,property:name,work_limit,instance,
     evidence_row:{type:"integer",minimum:0,maximum:63,description:"Return the exact edited source and trace for one verified violation. Row zero is the baseline."}},
@@ -135,6 +132,8 @@ const generatedInputSchemas = Object.assign(Object.create(null), {
   replay: replayInputSchema,
   replay_diagram: replayDiagramInputSchema,
   shorten_loop: shortenLoopInputSchema,
+  check_all: checkAllInputSchema,
+  compare_scenarios: compareScenariosInputSchema,
 });
 
 export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_workbench_"+name));
@@ -146,6 +145,8 @@ function request(operation, args) {
   if (operation === "replay") return replayRequest(args);
   if (operation === "replay_diagram") return replayDiagramRequest(args);
   if (operation === "shorten_loop") return shortenLoopRequest(args);
+  if (operation === "check_all") return checkAllRequest(args);
+  if (operation === "compare_scenarios") return compareScenariosRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;

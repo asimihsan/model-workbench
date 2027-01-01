@@ -23,3 +23,22 @@ export function validTextFields(args: Record<string, unknown>, limits: Record<st
   return Object.entries(limits).every(([key, max]) =>
     !Object.hasOwn(args,key) || validText(args[key],max));
 }
+
+interface TextListBounds {
+  minItems: number;
+  maxItems: number;
+  items: {maxLength: number};
+}
+
+export function ownTextList(value: unknown, bounds: TextListBounds): string[] | undefined {
+  if (!Array.isArray(value)) return;
+  const count = value.length;
+  if (count < bounds.minItems || count > bounds.maxItems) return;
+  const list: string[] = [];
+  for (let index = 0; index < count; index++) {
+    const item: unknown = Object.hasOwn(value,index) ? value[index] : undefined;
+    if (typeof item !== "string" || !validText(item,bounds.items.maxLength)) return;
+    list.push(item);
+  }
+  return list;
+}

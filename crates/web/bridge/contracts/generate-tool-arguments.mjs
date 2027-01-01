@@ -71,6 +71,8 @@ for (const [tool, type] of [
   ["replay", "ReplayToolArguments"],
   ["replay-diagram", "ReplayDiagramToolArguments"],
   ["shorten-loop", "ShortenLoopToolArguments"],
+  ["check-all", "CheckAllToolArguments"],
+  ["compare-scenarios", "CompareScenariosToolArguments"],
 ]) {
   const root = `${tool}-tool-arguments`;
   const schemaDefinition = await schema(root);
