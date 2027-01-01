@@ -2,7 +2,7 @@ import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const {generationMatches,fairnessInspectionMatches,continuationMatches,receiptResult,ordinarySummary,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
+const {generationMatches,fairnessInspectionMatches,continuationMatches,recordingMatches,receiptResult,ordinarySummary,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
 const {tracePayload} = await stagedModule("tool-evidence-checks.js");
 
@@ -338,6 +338,23 @@ test("reduction planning binds the model, classes, budgets and partition without
   assert.equal((await receiptResult(await packet(error),request)).status,"error");
   diagnostic.span.end = "9007199254740992";
   await assert.rejects(receiptResult(await packet(error),request),/Invalid reduction diagnostic span/);
+});
+
+test("recording observations require an initial state in the saved path", async () => {
+  const path = {initial:[],steps:[]};
+  const saved = {source_sha256:"s",completion:"complete",scenario:"S",property:"Path",
+    result:{status:"matched",path}};
+  const request = {operation:"recording_response",property:"P",grounding:[],work_limit:"0",
+    recording_report:JSON.stringify(saved)};
+  const report = {kind:"recording_response",source_sha256:"s",recording_report_sha256:"r",scenario:"S",
+    path_property:"Path",property:"P",grounding:[],observed_states:1,obligations:[],cutoff:false,
+    setup_work:"0",replay_work:"0",observation_work:"0"};
+  const digest = () => {throw Error("Unexpected trace digest");};
+  assert(await recordingMatches(request,report,"s","r",digest));
+  for (const initial of [undefined,null,"[]"]) {
+    const recording_report = JSON.stringify({...saved,result:{...saved.result,path:{...path,initial}}});
+    assert.equal(await recordingMatches({...request,recording_report},report,"s","r",digest),false);
+  }
 });
 
 test("recording evidence binds the work allowance and exact recording, model and mapping",async ()=>{

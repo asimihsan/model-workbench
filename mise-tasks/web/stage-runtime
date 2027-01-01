@@ -9,7 +9,7 @@ output=$1
 [[ $output = /* ]] || output="$PWD/$output"
 cd "${MISE_PROJECT_ROOT:?}"
 mkdir -p -- "$output"
-assets=(tool-worker.js tool-evidence.js tool-evidence-checks.js tool-ordinary-summary.js tool-replay-evidence.js tool-fairness-evidence.js tool-continuation-evidence.js tool-contrast.js diagram.js mermaid-frame.js)
+assets=(tool-worker.js tool-evidence.js tool-evidence-checks.js tool-ordinary-summary.js tool-replay-evidence.js tool-fairness-evidence.js tool-continuation-evidence.js tool-recording-evidence.js tool-contrast.js diagram.js mermaid-frame.js)
 for asset in "${assets[@]}"; do
   cp -- "crates/web/public/$asset" "$output/$asset"
 done
