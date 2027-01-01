@@ -6,7 +6,7 @@ use model_workbench::{ActionLane, Diagnostic, DiagramDetail};
 use super::input;
 use crate::diagram::Request;
 
-pub(super) struct DiagramFlags {
+pub(crate) struct DiagramFlags {
     path: Option<PathBuf>,
     style_source: Option<PathBuf>,
     lanes: Vec<ActionLane>,
@@ -31,7 +31,7 @@ impl DiagramFlags {
             || self.detail.is_some()
     }
 
-    pub(super) fn finish(self) -> Result<Option<Request>, Diagnostic> {
+    pub(crate) fn finish(self) -> Result<Option<Request>, Diagnostic> {
         let Self {
             path,
             style_source,
@@ -65,6 +65,16 @@ impl DiagramFlags {
 #[derive(clap::Args)]
 #[command(next_help_heading = "Diagram options")]
 pub(super) struct DiagramArguments {
+    #[command(flatten)]
+    drawing: DrawingArguments,
+    /// Select how much state to draw.
+    #[arg(long = "diagram-detail", value_enum)]
+    detail: Option<Detail>,
+}
+
+#[derive(clap::Args)]
+#[command(next_help_heading = "Diagram options")]
+pub(crate) struct DrawingArguments {
     /// Write a Mermaid witness diagram.
     #[arg(long = "mermaid", value_name = "PATH")]
     path: Option<PathBuf>,
@@ -77,9 +87,6 @@ pub(super) struct DiagramArguments {
     /// Set the diagram's title. Use --caption=TEXT for a flag-like title.
     #[arg(long, value_name = "TEXT")]
     caption: Option<String>,
-    /// Select how much state to draw.
-    #[arg(long = "diagram-detail", value_enum)]
-    detail: Option<Detail>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -92,15 +99,25 @@ impl TryFrom<DiagramArguments> for DiagramFlags {
     type Error = Diagnostic;
 
     fn try_from(arguments: DiagramArguments) -> Result<Self, Diagnostic> {
+        let mut flags = Self::try_from(arguments.drawing)?;
+        flags.detail = arguments.detail.map(|detail| match detail {
+            Detail::Explained => DiagramDetail::Explained,
+            Detail::Full => DiagramDetail::Full,
+        });
+        Ok(flags)
+    }
+}
+
+impl TryFrom<DrawingArguments> for DiagramFlags {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: DrawingArguments) -> Result<Self, Diagnostic> {
         let mut flags = Self {
             path: arguments.path,
             style_source: arguments.style_source,
             lanes: Vec::with_capacity(arguments.lanes.len()),
             caption: arguments.caption,
-            detail: arguments.detail.map(|detail| match detail {
-                Detail::Explained => DiagramDetail::Explained,
-                Detail::Full => DiagramDetail::Full,
-            }),
+            detail: None,
         };
         for lane in arguments.lanes {
             flags.push_lane(lane)?;
@@ -110,7 +127,7 @@ impl TryFrom<DiagramArguments> for DiagramFlags {
 }
 
 /// Parse `ACTION=FROM:TO`.
-pub(crate) fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
+fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
     let malformed = || input(format!("--lane requires ACTION=FROM:TO, got {spec:?}"));
     let (action, route) = spec.split_once('=').ok_or_else(malformed)?;
     let (from, to) = route.split_once(':').ok_or_else(malformed)?;

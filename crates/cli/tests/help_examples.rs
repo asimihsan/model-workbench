@@ -233,6 +233,22 @@ const FAIRNESS: &[Example] = &[Example {
     creates: None,
 }];
 
+const CONTRAST: &[Example] = &[Example {
+    args: &[
+        "contrast",
+        LOCK,
+        "--property",
+        "NoStarvation",
+        "--baseline",
+        "Weak",
+        "--alternative",
+        "Strong",
+    ],
+    status: 0,
+    marker: "assessment=excluded",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -244,13 +260,13 @@ const COVERED: &[(&str, &[Example])] = &[
     ("inspect-property", INSPECT),
     ("refine", REFINE),
     ("fairness", FAIRNESS),
+    ("contrast", CONTRAST),
     ("replay-refinement", REPLAY_REFINEMENT),
     #[cfg(feature = "owned-structural-solver")]
     ("replay-proof", REPLAY_PROOF),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
-    "contrast",
     #[cfg(not(feature = "owned-structural-solver"))]
     "replay-proof",
     "review draft",

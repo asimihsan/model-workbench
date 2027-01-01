@@ -31,20 +31,6 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
-        name: "contrast",
-        available: true,
-        about: "Find differences between scenarios",
-        forms: &[
-            "model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior|distinguish] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--pair-limit N] [--value-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]",
-            "model-workbench contrast MODEL --mode distinguish-temporal --property P --baseline A --alternative B [--prefix-limit N] [--loop-limit N] [--work-limit N] [--value-limit N] [--json] [--trace-dir DIR]",
-        ],
-        notes: &[
-            "Distinguish mode takes a single alternative. It gives the shortest verified distinguishing schedule within the supported fragment.",
-            "Distinguish-temporal mode searches bounded prefixes and loops for a verified distinction on a response property.",
-            "Single-alternative behavior contrast also accepts --diagram-style, --lane and --caption. Use --caption=TEXT for a flag-like title.",
-        ],
-    },
-    Topic {
         name: "review",
         available: true,
         about: "Collect and verify review evidence",
@@ -97,7 +83,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "contrast" | "sensitivity" | "check-recording"
+                "sensitivity" | "check-recording"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
                     topic(name)?
@@ -189,6 +175,7 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::compare_runs::Arguments::command(),
         crate::quality::Arguments::command(),
         crate::args::fairness::Arguments::command(),
+        crate::contrast::Arguments::command(),
         crate::refinement::Request::command(),
         crate::refinement::ReplayRequest::command(),
         crate::enumeration::Request::command(),

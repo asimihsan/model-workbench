@@ -17,7 +17,7 @@ pub(crate) struct Request {
 pub(crate) struct Diagram {
     pub(crate) path: PathBuf,
     pub(crate) style_source: Option<PathBuf>,
-    options: workbench::MermaidOptions,
+    pub(crate) options: workbench::MermaidOptions,
 }
 
 impl Request {

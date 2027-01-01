@@ -22,6 +22,24 @@ pub struct TemporalDistinguishingOptions {
     pub path_values: usize,
 }
 
+impl TemporalDistinguishingOptions {
+    /// Validate the step bounds before preparing any search or output.
+    pub fn validate_bounds(self) -> Result<(), Diagnostic> {
+        if self.loop_steps == 0
+            || self.prefix_steps.saturating_add(self.loop_steps) > core::MAX_BOUNDED_LASSO_STEPS
+        {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Input,
+                format!(
+                    "temporal distinction requires at least one loop step and at most {} total prefix and loop steps",
+                    core::MAX_BOUNDED_LASSO_STEPS
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for TemporalDistinguishingOptions {
     fn default() -> Self {
         Self {
@@ -65,6 +83,7 @@ pub fn find_distinguishing_lasso(
     alternative: &str,
     limits: TemporalDistinguishingOptions,
 ) -> Result<TemporalDistinguishingReport, Diagnostic> {
+    limits.validate_bounds()?;
     let plan = preflight(
         document,
         property,

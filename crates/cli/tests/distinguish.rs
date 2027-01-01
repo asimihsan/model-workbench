@@ -283,7 +283,20 @@ fn retention_limits_preserve_the_witness_and_cut_off_at_the_boundary() {
 fn retention_limits_require_distinguishing_mode() {
     for (mode, flag) in [("behavior", "--pair-limit"), ("fairness", "--value-limit")] {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
-            .args(["contrast", "unused.model", "--mode", mode, flag, "10"])
+            .args([
+                "contrast",
+                "unused.model",
+                "--property",
+                "Progress",
+                "--baseline",
+                "Before",
+                "--alternative",
+                "After",
+                "--mode",
+                mode,
+                flag,
+                "10",
+            ])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");

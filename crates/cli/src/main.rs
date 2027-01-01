@@ -83,6 +83,8 @@ fn main() -> ExitCode {
             .map(|args| Ok(Command::ReplayRefinement(args))),
         Some("fairness") => args::fairness::Arguments::try_parse_from(arguments)
             .map(|args| args.try_into().map(Command::Fairness)),
+        Some("contrast") => contrast::Arguments::try_parse_from(arguments)
+            .map(|args| args.try_into().map(Box::new).map(Command::Contrast)),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
             .map(|input| input.try_into().map(Command::Compare)),
         _ => Ok(help::select(&arguments).map_or_else(|| args::parse(arguments.into_iter()), Ok)),

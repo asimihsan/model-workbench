@@ -1,253 +1,333 @@
-use std::ffi::OsString;
+use std::path::PathBuf;
 
+use clap::{Parser, ValueEnum};
 use model_workbench::{
-    ContrastMode, Diagnostic, DistinguishingOptions, TemporalDistinguishingOptions,
+    ContrastMode, Diagnostic, DistinguishingOptions, MAX_CONTRAST_ALTERNATIVES,
+    TemporalDistinguishingOptions,
 };
 
-use super::Request;
-use crate::args;
+use super::{Request, diagram::Output};
+use crate::args::{
+    self,
+    diagram::{DiagramFlags, DrawingArguments},
+};
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let (mut property, mut baseline, mut work_limit) = (None, None, None);
-    let mut alternatives = Vec::new();
-    let mut mode = None;
-    let mut distinguish = false;
-    let mut distinguish_temporal = false;
-    let (mut prefix_limit, mut loop_limit) = (None, None);
-    let (mut pair_limit, mut value_limit) = (None, None);
-    let mut instance = None;
-    let mut baseline_trace = None;
-    let mut trace_dir = None;
-    let mut json = false;
-    let mut ad_hoc = false;
-    let mut derived_model = None;
-    let mut observables = Vec::new();
-    let mut mermaid = None;
-    let mut diagram_style: Option<std::path::PathBuf> = None;
-    let mut caption = None;
-    let mut lanes: Vec<model_workbench::ActionLane> = Vec::new();
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?);
-            }
-            Some("--baseline") if baseline.is_none() => {
-                baseline = Some(args::text(&mut args, "--baseline")?);
-            }
-            Some("--alternative")
-                if alternatives.len() < model_workbench::MAX_CONTRAST_ALTERNATIVES =>
-            {
-                alternatives.push(args::text(&mut args, "--alternative")?);
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            Some("--pair-limit") if pair_limit.is_none() => {
-                pair_limit = Some(retention_allowance(&mut args, "--pair-limit")?);
-            }
-            Some("--value-limit") if value_limit.is_none() => {
-                value_limit = Some(retention_allowance(&mut args, "--value-limit")?);
-            }
-            Some("--prefix-limit") if prefix_limit.is_none() => {
-                prefix_limit = Some(retention_allowance(&mut args, "--prefix-limit")?);
-            }
-            Some("--loop-limit") if loop_limit.is_none() => {
-                loop_limit = Some(retention_allowance(&mut args, "--loop-limit")?);
-            }
-            Some("--instance") if instance.is_none() => {
-                instance = Some(args::required(&mut args, "--instance")?.into());
-            }
-            Some("--baseline-trace") if baseline_trace.is_none() => {
-                baseline_trace = Some(args::required(&mut args, "--baseline-trace")?.into());
-            }
-            Some("--trace-dir") if trace_dir.is_none() => {
-                trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
-            }
-            Some("--mermaid") if mermaid.is_none() => {
-                mermaid = Some(args::required(&mut args, "--mermaid")?.into());
-            }
-            Some("--diagram-style") if diagram_style.is_none() => {
-                diagram_style = Some(args::required(&mut args, "--diagram-style")?.into());
-            }
-            Some(flag) if caption.is_none() && flag.starts_with("--caption=") => {
-                caption = Some(flag["--caption=".len()..].to_owned());
-            }
-            Some("--caption") if caption.is_none() => {
-                caption = Some(args::text(&mut args, "--caption")?);
-            }
-            Some("--lane") => {
-                let lane = args::lane(&args::text(&mut args, "--lane")?)?;
-                if lanes.iter().any(|known| known.action == lane.action) {
-                    return Err(args::input(format!(
-                        "--lane repeats action {}",
-                        lane.action
-                    )));
-                }
-                lanes.push(lane);
-            }
-            Some("--json") if !json => json = true,
-            Some("--ad-hoc") if !ad_hoc => ad_hoc = true,
-            Some("--derived-model") if derived_model.is_none() => {
-                derived_model = Some(args::required(&mut args, "--derived-model")?.into());
-            }
-            Some("--observe") => observables.push(args::text(&mut args, "--observe")?),
-            Some("--mode") if mode.is_none() => {
-                mode = Some(match args::text(&mut args, "--mode")?.as_str() {
-                    "fairness" => ContrastMode::Fairness,
-                    "behavior" => ContrastMode::Behavior,
-                    "distinguish" => {
-                        distinguish = true;
-                        ContrastMode::Behavior
-                    }
-                    "distinguish-temporal" => {
-                        distinguish_temporal = true;
-                        ContrastMode::Behavior
-                    }
-                    _ => {
-                        return Err(args::input(
-                            "contrast --mode requires fairness, behavior, distinguish or distinguish-temporal",
-                        ));
-                    }
-                });
-            }
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated contrast option {flag:?}"
-                )));
-            }
-        }
-    }
-    let mode = mode.unwrap_or(ContrastMode::Fairness);
-    if !distinguish && pair_limit.is_some() {
-        return Err(args::input("pair allowances require --mode distinguish"));
-    }
-    if !distinguish && !distinguish_temporal && value_limit.is_some() {
-        return Err(args::input(
-            "value allowances require --mode distinguish or distinguish-temporal",
-        ));
-    }
-    if !distinguish_temporal && (prefix_limit.is_some() || loop_limit.is_some()) {
-        return Err(args::input(
-            "--prefix-limit and --loop-limit require --mode distinguish-temporal",
-        ));
-    }
-    if (distinguish || distinguish_temporal)
-        && (alternatives.len() != 1
-            || ad_hoc
-            || instance.is_some()
-            || baseline_trace.is_some()
-            || mermaid.is_some()
-            || !observables.is_empty())
-    {
-        return Err(args::input(
-            "distinguishing search requires one alternative and accepts only search limits, --json and --trace-dir with the named selections",
-        ));
-    }
-    if ad_hoc && mode != ContrastMode::Behavior {
-        return Err(args::input("--ad-hoc requires --mode behavior"));
-    }
-    if derived_model.is_some() && !ad_hoc {
-        return Err(args::input("--derived-model requires --ad-hoc"));
-    }
-    if ad_hoc && trace_dir.is_some() && derived_model.is_none() {
-        return Err(args::input(
-            "ad hoc trace publication requires --derived-model",
-        ));
-    }
-    let mut alternatives = alternatives.into_iter();
-    let alternative = alternatives
-        .next()
-        .ok_or_else(|| args::input("missing --alternative"))?;
-    let additional_alternatives: Vec<_> = alternatives.collect();
-    if !additional_alternatives.is_empty() && mode != ContrastMode::Behavior {
-        return Err(args::input("multiple alternatives require --mode behavior"));
-    }
-    if mermaid.is_none() && (diagram_style.is_some() || caption.is_some() || !lanes.is_empty()) {
-        return Err(args::input(
-            "--diagram-style, --lane and --caption require --mermaid",
-        ));
-    }
-    if mermaid.is_some() && (mode != ContrastMode::Behavior || !additional_alternatives.is_empty())
-    {
-        return Err(args::input(
-            "--mermaid requires --mode behavior with one alternative",
-        ));
-    }
-    if mermaid.is_some() && ad_hoc && derived_model.is_none() {
-        return Err(args::input(
-            "ad hoc diagram publication requires --derived-model",
-        ));
-    }
-    let diagram = mermaid
-        .map(|path| {
-            let style = diagram_style
-                .as_deref()
-                .map(crate::files::diagram_style)
-                .transpose()?
-                .map(|bytes| model_workbench::decode_diagram_style(&bytes))
-                .transpose()?
-                .unwrap_or_default();
-            Ok::<_, Diagnostic>(super::diagram::Output {
-                path,
-                options: model_workbench::MermaidOptions {
-                    style,
-                    caption,
-                    lanes,
-                    ..Default::default()
-                },
-            })
-        })
-        .transpose()?;
-    let distinguish = distinguish.then(|| {
-        let defaults = DistinguishingOptions::default();
-        DistinguishingOptions {
-            work_limit: work_limit.unwrap_or(defaults.work_limit),
-            pair_limit: pair_limit.unwrap_or(defaults.pair_limit),
-            value_limit: value_limit.unwrap_or(defaults.value_limit),
-        }
-    });
-    let distinguish_temporal = distinguish_temporal.then(|| {
-        let defaults = TemporalDistinguishingOptions::default();
-        TemporalDistinguishingOptions {
-            work_limit: work_limit.unwrap_or(defaults.work_limit),
-            prefix_steps: prefix_limit.unwrap_or(defaults.prefix_steps),
-            loop_steps: loop_limit.unwrap_or(defaults.loop_steps),
-            path_values: value_limit.unwrap_or(defaults.path_values),
-        }
-    });
-    Ok(Request {
-        model,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        baseline: baseline.ok_or_else(|| args::input("missing --baseline"))?,
-        alternative,
-        additional_alternatives,
-        work_limit,
-        instance,
-        baseline_trace,
-        trace_dir,
-        mode,
-        distinguish,
-        distinguish_temporal,
-        observables,
-        json,
-        ad_hoc,
-        derived_model,
-        diagram,
-    })
+#[derive(Clone, Copy, ValueEnum)]
+enum Mode {
+    /// Compare scheduling assumptions for a temporal property.
+    Fairness,
+    /// Compare reachable behavior and examined values.
+    Behavior,
+    /// Find the shortest verified distinguishing schedule.
+    Distinguish,
+    /// Search bounded prefixes and loops for a temporal distinction.
+    DistinguishTemporal,
 }
 
-fn retention_allowance(
-    args: &mut impl Iterator<Item = OsString>,
-    flag: &str,
-) -> Result<usize, Diagnostic> {
-    args::text(args, flag)?.parse().map_err(|_| {
-        args::input(format!(
-            "{flag} requires an unsigned integer that fits this platform"
-        ))
-    })
+#[derive(Parser)]
+#[command(
+    name = "contrast",
+    bin_name = "model-workbench contrast",
+    about = "Find differences between scenarios",
+    after_long_help = concat!(
+        "Behavior comparisons accept repeated alternatives or a Mermaid diagram ",
+        "for one alternative. Distinguishing searches take one alternative.\n\n",
+        "Examples:\n  model-workbench contrast examples/fair-lock/fair_lock.model \\\n",
+        "    --property NoStarvation --baseline Weak --alternative Strong"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Model file used by both sides of the comparison.
+    #[arg(value_name = "MODEL")]
+    model: PathBuf,
+    /// Declared property to compare.
+    #[arg(long, value_name = "NAME")]
+    property: String,
+    /// Scenario to use as the reference.
+    #[arg(long, value_name = "NAME")]
+    baseline: String,
+    /// Scenario to compare. Repeat in behavior mode.
+    #[arg(long = "alternative", required = true, value_name = "NAME")]
+    alternatives: Vec<String>,
+    /// Comparison or distinguishing search to perform.
+    #[arg(long, value_enum, default_value = "fairness")]
+    mode: Mode,
+    /// Observation to compare in behavior mode. Repeat to preserve order.
+    #[arg(long = "observe", value_name = "VARIABLE")]
+    observables: Vec<String>,
+    /// Permit the supported ad hoc query in behavior mode.
+    #[arg(long)]
+    ad_hoc: bool,
+    /// Save the model generated by an ad hoc query.
+    #[arg(long, value_name = "PATH")]
+    derived_model: Option<PathBuf>,
+    /// Use this saved configuration for both sides in fairness mode.
+    #[arg(long, value_name = "PATH")]
+    instance: Option<PathBuf>,
+    /// Reuse this saved execution as baseline evidence.
+    #[arg(long, value_name = "PATH")]
+    baseline_trace: Option<PathBuf>,
+    /// Total work budget for the comparison or search.
+    #[arg(long, value_name = "N")]
+    work_limit: Option<u64>,
+    /// Maximum retained state pairs in distinguish mode.
+    #[arg(long, value_name = "N")]
+    pair_limit: Option<usize>,
+    /// Maximum retained values in a distinguishing search.
+    #[arg(long, value_name = "N")]
+    value_limit: Option<usize>,
+    /// Maximum prefix steps in temporal distinguishing mode.
+    #[arg(long, value_name = "N")]
+    prefix_limit: Option<usize>,
+    /// Maximum loop steps in temporal distinguishing mode. At least one is required.
+    #[arg(long, value_name = "N")]
+    loop_limit: Option<usize>,
+    /// Directory for resulting trace evidence.
+    #[arg(long, value_name = "DIR")]
+    trace_dir: Option<PathBuf>,
+    /// Print the comparison report as JSON.
+    #[arg(long)]
+    json: bool,
+    #[command(flatten)]
+    drawing: DrawingArguments,
+}
+
+impl TryFrom<Arguments> for Request {
+    type Error = Diagnostic;
+
+    fn try_from(args: Arguments) -> Result<Self, Diagnostic> {
+        let Arguments {
+            model,
+            property,
+            baseline,
+            alternatives,
+            mode,
+            observables,
+            ad_hoc,
+            derived_model,
+            instance,
+            baseline_trace,
+            work_limit,
+            pair_limit,
+            value_limit,
+            prefix_limit,
+            loop_limit,
+            trace_dir,
+            json,
+            drawing,
+        } = args;
+        let distinguish = matches!(mode, Mode::Distinguish);
+        let distinguish_temporal = matches!(mode, Mode::DistinguishTemporal);
+        let mode = if matches!(mode, Mode::Fairness) {
+            ContrastMode::Fairness
+        } else {
+            ContrastMode::Behavior
+        };
+        if alternatives.len() > MAX_CONTRAST_ALTERNATIVES {
+            return Err(args::input("too many contrast alternatives"));
+        }
+        let diagram = DiagramFlags::try_from(drawing)?.finish()?;
+        if !distinguish && pair_limit.is_some() {
+            return Err(args::input("pair allowances require --mode distinguish"));
+        }
+        if !distinguish && !distinguish_temporal && value_limit.is_some() {
+            return Err(args::input(
+                "value allowances require --mode distinguish or distinguish-temporal",
+            ));
+        }
+        if !distinguish_temporal && (prefix_limit.is_some() || loop_limit.is_some()) {
+            return Err(args::input(
+                "--prefix-limit and --loop-limit require --mode distinguish-temporal",
+            ));
+        }
+        if (distinguish || distinguish_temporal)
+            && (alternatives.len() != 1
+                || ad_hoc
+                || instance.is_some()
+                || baseline_trace.is_some()
+                || diagram.is_some()
+                || !observables.is_empty())
+        {
+            return Err(args::input(
+                "distinguishing search requires one alternative and accepts only search limits, --json and --trace-dir with the named selections",
+            ));
+        }
+        if mode == ContrastMode::Behavior && instance.is_some() {
+            return Err(args::input("--instance requires --mode fairness"));
+        }
+        if mode == ContrastMode::Fairness && !observables.is_empty() {
+            return Err(args::input("--observe requires --mode behavior"));
+        }
+        if ad_hoc && mode != ContrastMode::Behavior {
+            return Err(args::input("--ad-hoc requires --mode behavior"));
+        }
+        if derived_model.is_some() && !ad_hoc {
+            return Err(args::input("--derived-model requires --ad-hoc"));
+        }
+        if ad_hoc && trace_dir.is_some() && derived_model.is_none() {
+            return Err(args::input(
+                "ad hoc trace publication requires --derived-model",
+            ));
+        }
+        let mut alternatives = alternatives.into_iter();
+        let alternative = alternatives
+            .next()
+            .ok_or_else(|| args::input("missing --alternative"))?;
+        let additional_alternatives: Vec<_> = alternatives.collect();
+        if !additional_alternatives.is_empty() && mode != ContrastMode::Behavior {
+            return Err(args::input("multiple alternatives require --mode behavior"));
+        }
+        if diagram.is_some()
+            && (mode != ContrastMode::Behavior || !additional_alternatives.is_empty())
+        {
+            return Err(args::input(
+                "--mermaid requires --mode behavior with one alternative",
+            ));
+        }
+        if diagram.is_some() && ad_hoc && derived_model.is_none() {
+            return Err(args::input(
+                "ad hoc diagram publication requires --derived-model",
+            ));
+        }
+        let diagram = diagram
+            .map(|request| {
+                let drawing = request.load()?;
+                Ok::<_, Diagnostic>(Output {
+                    path: drawing.path,
+                    options: drawing.options,
+                })
+            })
+            .transpose()?;
+        let distinguish = distinguish.then(|| {
+            let defaults = DistinguishingOptions::default();
+            DistinguishingOptions {
+                work_limit: work_limit.unwrap_or(defaults.work_limit),
+                pair_limit: pair_limit.unwrap_or(defaults.pair_limit),
+                value_limit: value_limit.unwrap_or(defaults.value_limit),
+            }
+        });
+        let distinguish_temporal = if distinguish_temporal {
+            let defaults = TemporalDistinguishingOptions::default();
+            let limits = TemporalDistinguishingOptions {
+                work_limit: work_limit.unwrap_or(defaults.work_limit),
+                prefix_steps: prefix_limit.unwrap_or(defaults.prefix_steps),
+                loop_steps: loop_limit.unwrap_or(defaults.loop_steps),
+                path_values: value_limit.unwrap_or(defaults.path_values),
+            };
+            limits.validate_bounds()?;
+            Some(limits)
+        } else {
+            None
+        };
+        Ok(Request {
+            model,
+            property,
+            baseline,
+            alternative,
+            additional_alternatives,
+            work_limit,
+            instance,
+            baseline_trace,
+            trace_dir,
+            mode,
+            distinguish,
+            distinguish_temporal,
+            observables,
+            json,
+            ad_hoc,
+            derived_model,
+            diagram,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &[&str] = &[
+        "contrast",
+        "model file",
+        "--property",
+        "Progress",
+        "--baseline",
+        "First",
+        "--alternative",
+        "Second",
+    ];
+
+    fn request(extra: &[&str]) -> Result<Request, Diagnostic> {
+        Arguments::try_parse_from([BASE, extra].concat())
+            .map_err(|error| args::input(error.to_string()))?
+            .try_into()
+    }
+
+    #[test]
+    fn behavior_preserves_order_and_distinguishing_modes_keep_zero_limits() {
+        let comparison = request(&[
+            "--mode",
+            "behavior",
+            "--alternative",
+            "Third",
+            "--observe",
+            "second",
+            "--observe",
+            "first",
+        ])
+        .unwrap();
+        assert_eq!(comparison.model, PathBuf::from("model file"));
+        assert!(matches!(comparison.mode, ContrastMode::Behavior));
+        assert_eq!(comparison.alternative, "Second");
+        assert_eq!(comparison.additional_alternatives, ["Third"]);
+        assert_eq!(comparison.observables, ["second", "first"]);
+
+        let schedule = request(&["--mode", "distinguish", "--pair-limit", "0"]).unwrap();
+        assert_eq!(schedule.distinguish.unwrap().pair_limit, 0);
+        let temporal = request(&["--mode", "distinguish-temporal", "--prefix-limit", "0"]).unwrap();
+        assert_eq!(temporal.distinguish_temporal.unwrap().prefix_steps, 0);
+    }
+
+    #[test]
+    fn rejects_unsuitable_search_and_diagram_options_before_files() {
+        for (extra, expected) in [
+            (&["--pair-limit", "2"][..], "require --mode distinguish"),
+            (
+                &["--mode", "distinguish", "--observe", "v"],
+                "requires one alternative",
+            ),
+            (
+                &["--mode", "behavior", "--lane", "action=A:B"],
+                "requires --mermaid",
+            ),
+            (
+                &["--mermaid", "out", "--diagram-style", "unused"],
+                "requires --mode behavior",
+            ),
+            (
+                &[
+                    "--mode",
+                    "behavior",
+                    "--instance",
+                    "pin",
+                    "--mermaid",
+                    "out",
+                    "--diagram-style",
+                    "missing",
+                ],
+                "--instance requires --mode fairness",
+            ),
+            (&["--observe", "x"], "--observe requires --mode behavior"),
+            (
+                &["--mode", "distinguish-temporal", "--loop-limit", "0"],
+                "requires at least one loop step",
+            ),
+            (
+                &["--mode", "distinguish-temporal", "--prefix-limit", "64"],
+                "at most 64 total prefix and loop steps",
+            ),
+        ] {
+            let error = request(extra).err().expect("request must fail");
+            assert!(error.message.contains(expected), "{error}");
+        }
+    }
 }

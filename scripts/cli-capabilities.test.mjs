@@ -25,6 +25,12 @@ const coveredOptions = {
     "--influence", "--json", "--property", "--scenario", "--work-limit",
     ...(full ? ["--analysis-work-limit", "--explain-search", "--symmetry-class"] : []),
   ]),
+  contrast: () => [
+    "--ad-hoc", "--alternative", "--baseline", "--baseline-trace", "--caption", "--derived-model",
+    "--diagram-style", "--instance", "--json", "--lane", "--loop-limit", "--mermaid", "--mode",
+    "--observe", "--pair-limit", "--prefix-limit", "--property", "--trace-dir", "--value-limit",
+    "--work-limit",
+  ],
   fairness: () => [
     "--instance", "--json", "--property", "--relax", "--reuse-graph", "--scenario", "--setting",
     "--trace-dir", "--work-limit",
@@ -42,7 +48,6 @@ const coveredOptions = {
 };
 const pendingOptionOwners = {
   "check-recording": "J38",
-  contrast: "J40",
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",

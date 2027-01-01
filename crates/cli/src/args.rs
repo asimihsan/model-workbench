@@ -1,6 +1,6 @@
 pub(crate) mod check;
 mod command;
-mod diagram;
+pub(crate) mod diagram;
 pub(crate) mod fairness;
 pub(crate) mod replay;
 mod versioned;
@@ -11,7 +11,6 @@ use model_workbench::Diagnostic;
 
 pub(crate) use crate::diagnostic::input;
 pub(crate) use command::{Command, ROUTES};
-pub(crate) use diagram::lane;
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
     let command = args.next();
@@ -24,9 +23,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
         Some("skill") => crate::skill::parse(args).map(Command::Skill),
         Some("review") => crate::review::parse(args).map(Command::Review),
-        Some("contrast") => crate::contrast::parse(args)
-            .map(Box::new)
-            .map(Command::Contrast),
         Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
         Some("check-recording") => crate::recording::parse(args).map(Command::CheckRecording),
         _ => Err(input(
