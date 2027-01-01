@@ -17,6 +17,8 @@ wasm-bindgen --target web --out-name orbit_engine --out-dir "$dist" \
   "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
-node scripts/check-safety-orbit-study.mjs "$dist" > "$output/browser.json"
+bash mise-tasks/contracts/stage-study-wire "$dist"
+bun build scripts/safety-orbit-study-sample.mts --outfile "$dist/safety-orbit-study-sample.mjs" --format esm --target browser
+node scripts/check-safety-orbit-study.mts "$dist" > "$output/browser.json"
 sha256sum "$output/browser.json"
 git diff --exit-code HEAD -- Cargo.lock

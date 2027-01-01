@@ -117,6 +117,8 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
+    "../../scripts/check-safety-orbit-study.mts",
+    "../../scripts/safety-orbit-study-sample.test.mts",
     "../../crates/web/bridge/benchmarks/capacity.mts",
     "../../crates/web/bridge/benchmarks/solver-benchmark.mts",
     "../../crates/web/bridge/benchmarks/ben-or-benchmark.mts",
@@ -125,6 +127,7 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
 }
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/benchmarks-tsconfig.json"
+node --test scripts/safety-orbit-study-sample.test.mts
 # Keep Node types out of the separate browser transport source check above.
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
