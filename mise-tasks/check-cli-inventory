@@ -62,4 +62,4 @@ check_profile no-default --no-default-features
 check_profile no-default-shared --no-default-features --features shared-safety-study
 check_profile shared --features shared-safety-study
 check_profile default
-WORKBENCH_CLI_CAPABILITY_DIR="$temporary" node --test scripts/cli-capabilities.test.mjs scripts/cli-inventory-task.test.mjs
+WORKBENCH_CLI_CAPABILITY_DIR="$temporary" node --test scripts/cli-capabilities.test.mts scripts/cli-inventory-task.test.mjs

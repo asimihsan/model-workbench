@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {fileURLToPath} from "node:url";
+import {verifyMappings} from "./webmcp-inventory.mts";
 
 const task = fileURLToPath(new URL("../mise-tasks/check-cli-inventory", import.meta.url));
 
@@ -62,4 +63,8 @@ exit 37
   } finally {
     rmSync(temp, {recursive: true, force: true});
   }
+});
+
+test("JavaScript inventory callers cannot pass misspelled profile domains", () => {
+  assert.throws(() => verifyMappings({cil: ["Check"]}), /unknown inventory domain: cil/);
 });

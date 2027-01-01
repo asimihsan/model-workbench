@@ -30,7 +30,7 @@ capability inventory use the registered grammar.
 
 Add each leaf's printed examples and expected results to
 `crates/cli/tests/help_examples/cases.rs`. Update the independent CLI
-expectations in `scripts/cli-capabilities.test.mjs` and classify new
+expectations in `scripts/cli-capabilities.test.mts` and classify new
 execution routes in `scripts/webmcp-inventory.mts`. Run
 `mise run check:cli-help` to exercise the rendered examples and compare
 the inventory across all four feature profiles.

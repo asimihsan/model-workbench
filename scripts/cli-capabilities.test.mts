@@ -10,7 +10,7 @@ const reviewOptions = [
 ];
 
 // Independent release expectations. The executable does not read these.
-const coveredOptions = {
+const coveredOptions: Record<string, (full: boolean, shared: boolean) => string[]> = {
   bundle: () => [],
   enumerate: () => ["--after", "--limit", "--out-dir", "--property", "--scenario", "--solver", "--work-limit"],
   quality: () => ["--work-limit"],
@@ -69,34 +69,68 @@ const routes = [
   "ReducedCheck", "Refine", "Replay", "ReplayProof", "ReplayRefinement", "Review", "Sensitivity",
   "Skill", "VerifiedBatch", "VerifiedCheck", "Version",
 ];
-const sorted = items => [...items].sort();
+const sorted = (items: Iterable<string>) => [...items].sort();
 const leafPaths = sorted(Object.keys(coveredOptions));
-const profiles = {
-  "no-default": [false, false],
-  "no-default-shared": [false, true],
-  shared: [true, true],
-  default: [true, false],
-};
+const profiles = new Map<string, readonly [full: boolean, shared: boolean]>([
+  ["no-default", [false, false]],
+  ["no-default-shared", [false, true]],
+  ["shared", [true, true]],
+  ["default", [true, false]],
+]);
 const reductionCheckOptions = [
   "--analysis-work-limit", "--binding-strategy", "--empty-cache-limits", "--reduce-safety", "--symmetry-class",
 ];
-const directory = process.env.WORKBENCH_CLI_CAPABILITY_DIR;
+const directory = process.env["WORKBENCH_CLI_CAPABILITY_DIR"];
 assert(directory, "run the check:cli-inventory task to collect all four native profiles");
 
-async function readProfile(profile) {
-  const lines = (await readFile(join(directory, `${profile}.log`), "utf8")).split(/\r?\n/);
-  const prefix = "CLI_CAPABILITIES ";
-  const reports = lines.filter(line => line.startsWith(prefix));
-  assert.equal(reports.length, 1, `${profile}: expected one executable capability report`);
-  return JSON.parse(reports[0].slice(prefix.length));
+function stringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-const data = await Promise.all(Object.keys(profiles).map(async name => [name, await readProfile(name)]));
+function readCapabilityReport(raw: string) {
+  const value: unknown = JSON.parse(raw);
+  assert(value && typeof value === "object" && !Array.isArray(value), "expected a CLI capability report");
+  assert.deepEqual(Object.keys(value).sort(), ["features", "leaves", "revision", "routes", "schema"],
+    "unexpected CLI capability report fields");
+  assert("schema" in value && typeof value.schema === "string", "missing CLI capability schema");
+  assert("revision" in value && (typeof value.revision === "string" || value.revision === null),
+    "invalid CLI capability revision");
+  assert("features" in value && value.features && typeof value.features === "object" &&
+    !Array.isArray(value.features), "invalid CLI features");
+  assert("routes" in value && stringList(value.routes), "invalid CLI routes");
+  assert("leaves" in value && Array.isArray(value.leaves), "invalid CLI leaves");
+  const leaves = value.leaves.map((leaf: unknown) => {
+    assert(leaf && typeof leaf === "object" && !Array.isArray(leaf), "invalid CLI leaf");
+    assert.deepEqual(Object.keys(leaf).sort(), ["available", "options", "path"], "unexpected CLI leaf fields");
+    assert("available" in leaf && typeof leaf.available === "boolean", "invalid CLI availability");
+    assert("path" in leaf && typeof leaf.path === "string", "invalid CLI leaf path");
+    assert("options" in leaf && stringList(leaf.options), "invalid CLI options");
+    return {available: leaf.available, path: leaf.path, options: leaf.options};
+  });
+  return {schema: value.schema, revision: value.revision, features: value.features, routes: value.routes, leaves};
+}
 
-function verifyProfile(name, report, revision) {
+type Report = ReturnType<typeof readCapabilityReport>;
+type Matrix = readonly (readonly [name: string, report: Report])[];
+
+async function readProfile(profile: string, inventoryDirectory: string) {
+  const lines = (await readFile(join(inventoryDirectory, `${profile}.log`), "utf8")).split(/\r?\n/);
+  const prefix = "CLI_CAPABILITIES ";
+  const reports = lines.filter(line => line.startsWith(prefix));
+  const [report] = reports;
+  assert(reports.length === 1 && report, `${profile}: expected one executable capability report`);
+  return readCapabilityReport(report.slice(prefix.length));
+}
+
+const data: Matrix = await Promise.all([...profiles.keys()].map(async name =>
+  [name, await readProfile(name, directory)] as const));
+
+function verifyProfile(name: string, report: Report, revision: string) {
   assert.equal(report.schema, "model-workbench/cli-capabilities/v1");
   assert.equal(report.revision, revision, `${name}: stale CLI inventory revision`);
-  const [full, shared] = profiles[name];
+  const profile = profiles.get(name);
+  assert(profile, `unknown CLI build profile: ${name}`);
+  const [full, shared] = profile;
   assert.deepEqual(report.features, {
     "behavioral-reduction-study": full,
     "branch-coverage": full,
@@ -105,7 +139,7 @@ function verifyProfile(name, report, revision) {
   }, `${name}: executable feature profile`);
   const expectedRoutes = full ? routes : routes.filter(route => !route.startsWith("Reduced"));
   assert.deepEqual(sorted(report.routes), expectedRoutes, `${name}: CLI routes`);
-  const leaves = new Map();
+  const leaves = new Map<string, readonly string[]>();
   for (const leaf of report.leaves) {
     assert(!leaves.has(leaf.path), `duplicate CLI leaf ${leaf.path}`);
     assert.deepEqual(leaf.options, sorted(new Set(leaf.options)), `${leaf.path}: duplicate or unsorted flags`);
@@ -120,12 +154,12 @@ function verifyProfile(name, report, revision) {
   }
 }
 
-const revision = process.env.MODEL_WORKBENCH_REVISION;
+const revision = process.env["MODEL_WORKBENCH_REVISION"];
 assert(revision && !/[\r\n]/.test(revision), "a source revision is required to verify CLI inventories");
 
-function verifyMatrix(matrix) {
-  assert.deepEqual(sorted(matrix.map(([profile]) => profile)), sorted(Object.keys(profiles)));
-  for (const [name, report] of matrix) verifyProfile(name, report, revision);
+function verifyMatrix(matrix: Matrix, expectedRevision: string) {
+  assert.deepEqual(sorted(matrix.map(([profile]) => profile)), sorted(profiles.keys()));
+  for (const [name, report] of matrix) verifyProfile(name, report, expectedRevision);
   verifyMappings({cli: sorted(new Set(matrix.flatMap(([, report]) => report.routes)))});
 }
 
@@ -133,35 +167,44 @@ test("all native profiles agree with the independent CLI and WebMCP inventories"
   assert.equal(leafPaths.length, 20);
   assert.equal(new Set(leafPaths.map(path => path.split(" ")[0])).size, 17);
   assert.equal(routes.length, 25);
-  verifyMatrix(data);
+  verifyMatrix(data, revision);
 });
 
 test("agreement among stale or unstamped profiles is not checkout provenance", () => {
   for (const stamp of [`${revision}-obsolete`, null]) {
-    const stale = data.map(([name, report]) => [name, {...report, revision: stamp}]);
-    assert.throws(() => verifyMatrix(stale), /stale CLI inventory revision/);
+    const stale = data.map(([name, report]) => [name, {...report, revision: stamp}] as const);
+    assert.throws(() => verifyMatrix(stale, revision), /stale CLI inventory revision/);
   }
 });
 
 test("missing routes, duplicate leaves and disabled flags fail", () => {
-  const [name, report] = data.find(([profile]) => profile === "no-default");
+  const build = data.find(([profile]) => profile === "no-default");
+  assert(build);
+  const [name, report] = build;
+  const [first] = report.leaves;
+  assert(first);
   assert.throws(() => verifyProfile(name, {...report, routes: report.routes.slice(1)}, revision), /CLI routes/);
-  assert.throws(() => verifyProfile(name, {...report, leaves: [...report.leaves, report.leaves[0]]}, revision),
+  assert.throws(() => verifyProfile(name, {...report, leaves: [...report.leaves, first]}, revision),
     /duplicate CLI leaf/);
   const extra = {path: "obsolete", available: true, options: []};
   assert.throws(() => verifyProfile(name, {...report, leaves: [...report.leaves, extra]}, revision),
     /public CLI leaves/);
   const invalid = structuredClone(report);
   const check = invalid.leaves.find(leaf => leaf.path === "check");
+  assert(check);
   check.options = sorted([...check.options, "--share-safety"]);
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
   check.options = check.options.filter(option => option !== "--share-safety" && option !== "--trace");
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
   const review = invalid.leaves.find(leaf => leaf.path === "review verify");
-  check.options = report.leaves.find(leaf => leaf.path === "check").options;
+  const originalCheck = report.leaves.find(leaf => leaf.path === "check");
+  assert(originalCheck && review);
+  check.options = originalCheck.options;
   review.options = review.options.filter(option => option !== "--operation-recording");
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for review verify/);
-  assert.throws(() => verifyMappings({cil: routes}), /unknown inventory domain: cil/);
+  const {options, ...otherFields} = first;
+  const misspelled = {...report, leaves: [{...otherFields, optoins: options}]};
+  assert.throws(() => readCapabilityReport(JSON.stringify(misspelled)), /unexpected CLI leaf fields/);
   const unmapped = inventory.filter(row => row[0] !== "Bundle");
   assert.throws(() => verifyMappings({cli: routes}, unmapped), /cli mappings/);
 });
