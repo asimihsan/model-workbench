@@ -1,6 +1,22 @@
 // A comparison owns its baseline trace. Its original check can be absent.
-export function registerComparisonSource({test,expect,ready,alterComparison}) {
-  async function compare(page) {
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page, route?: string): Promise<void>;
+  alterComparison(page: Page, change: string, workerSetup?: string): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    messagesSent: number;
+  }
+}
+
+export function registerComparisonSource({test,expect,ready,alterComparison}: Hooks) {
+  async function compare(page: Page) {
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=fencing");
     await page.locator("#scenario").selectOption("VolatileFence");
@@ -9,26 +25,26 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await page.locator("#contrast-alternative").selectOption("Safe");
     await page.locator("#run-contrast").click();
   }
-  async function open(page) {
+  async function open(page: Page) {
     await compare(page);
     await page.getByRole("button",{name:"First difference",exact:true}).click();
   }
   test("comparison source links return to the exact Fencing difference without a check",async({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(() => {
       window.messagesSent=0;
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(...args){window.messagesSent++;return send.apply(this,args)};
-    });
+    })();`);
     await open(page);
     await expect(page.locator("#contrast-incoming-call")).toHaveText("restart()");
     const links=page.locator("#comparison-source");
     const original=await page.evaluate(()=>window.messagesSent);
     await links.getByRole("button",{name:"Inspect baseline guard for restart"}).click({timeout:3500});
-    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toBe("not restarted");
+    await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString())).toBe("not restarted");
     await page.keyboard.press("Alt+Enter");
     await expect(page.locator("#contrast-state-detail")).toBeFocused();
     await links.getByRole("button",{name:"Inspect assignment to stored"}).click({timeout:3500});
-    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+    await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString()))
       .toBe("stored := if policy == VolatileFence then Zero else stored");
     await page.getByRole("button",{name:"Back to comparison state 5"}).click();
     await expect(page.locator("#contrast-state-detail")).toBeFocused();
@@ -37,7 +53,7 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await page.locator("#contrast-next-state").click();
     await expect(page.locator("#contrast-incoming-call")).toContainText("deliver");
     await links.getByRole("button",{name:"Inspect assignment to stored"}).click();
-    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+    await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString()))
       .toBe("stored := if accepts(c) then token(c) else stored");
     await page.keyboard.insertText("true");
     await expect(links).toHaveCount(0);
@@ -77,7 +93,7 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await expect(page.locator("#selected-step")).toHaveText("5. restart()");
     const full = page.locator(".witness details").filter({hasText:"Full state"}).first();
     await full.locator("summary").first().click();
-    const value = name => full.locator("dt").filter({hasText:new RegExp("^"+name+"$")}).locator("+ dd");
+    const value = (name: string) => full.locator("dt").filter({hasText:new RegExp("^"+name+"$")}).locator("+ dd");
     await expect(value("stored")).toHaveText("Zero");
     await expect(value("acknowledged")).toHaveText("Two");
     await page.getByRole("button",{name:"Show assignment to stored"}).click();

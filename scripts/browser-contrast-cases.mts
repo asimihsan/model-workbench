@@ -1,12 +1,37 @@
 import {registerContrastReceipts} from "./browser-contrast-receipts.mts";
-import {registerComparisonSource} from "./browser-comparison-source.mjs";
-import { registerEditorCases } from "./browser-editor-cases.mjs";
+import {registerComparisonSource} from "./browser-comparison-source.mts";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {ContrastRequest} from "@workbench/contrast-request";
 // The UI sends comparison, detail, and replay through the real Worker.
 import { readFileSync } from "node:fs";
 
 const deliveryModel = new URL("../examples/delivery-policy/delivery.model", import.meta.url);
 
-export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
+type Selection = Pick<ContrastRequest, "property" | "mode" | "alternative"> & {
+  scenario: ContrastRequest["baseline"];
+};
+
+interface BrowserHooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page, route?: string): Promise<void>;
+  openSource(page: Page, source: string): Promise<void>;
+  source(name: string): string;
+}
+
+interface Hooks extends BrowserHooks {
+  example(page: Page, name: string): Promise<void>;
+  registerEditorCases(hooks: BrowserHooks): void;
+}
+
+declare global {
+  interface Window {
+    releaseDetail: () => void;
+  }
+}
+
+export function registerContrastCases({ test, expect, ready, example, openSource, source, registerEditorCases }: Hooks) {
   registerComparisonSource({test,expect,ready,alterComparison});
   test("Compare explains separate backup models without replacing the current evidence", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
@@ -45,7 +70,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
 
   registerContrastReceipts({test,expect,ready,example,openSource,source,compare,alterComparison});
 
-  async function alterComparison(page, change, workerSetup = "") {
+  async function alterComparison(page: Page, change: string, workerSetup = "") {
     await page.context().route("**/pkg/engine-worker.js", async route => {
       const worker = await route.fetch();
       const script = await worker.text();
@@ -63,7 +88,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     });
   }
 
-  async function compare(page, { scenario, property, mode, alternative }) {
+  async function compare(page: Page, { scenario, property, mode, alternative }: Selection) {
     await page.locator("#scenario").selectOption(scenario);
     await page.locator("#property").selectOption(property);
     await page.getByText("Compare two scenarios", { exact: true }).click();
@@ -96,7 +121,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
   });
 
   test("cancel a contrast detail request and retry without losing the summary", async ({ page }) => {
-    await page.addInitScript(() => {
+    await page.addInitScript(`(() => {
       const send = Worker.prototype.postMessage;
       let held = false;
       Worker.prototype.postMessage = function (packet, ...rest) {
@@ -110,7 +135,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         }
         return send.call(this, packet, ...rest);
       };
-    });
+    })();`);
     await ready(page);
     await example(page, "fair-lock");
     await compare(page, {
@@ -129,7 +154,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
   });
 
   test("blocked guard stays available while comparison state details load", async ({page}) => {
-    await page.addInitScript(() => {
+    await page.addInitScript(`(() => {
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (packet, ...rest) {
         if (typeof packet === "string") {
@@ -141,7 +166,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         }
         return send.call(this, packet, ...rest);
       };
-    });
+    })();`);
     await ready(page);
     await example(page, "rollback");
     await compare(page, {scenario:"reorderable",property:"ConvergedWhenQuiescent",mode:"behavior",alternative:"fifo"});
@@ -151,7 +176,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect.poll(() => page.evaluate(()=>typeof window.releaseDetail)).toBe("function");
     await expect(guard).toBeVisible({timeout:1500});
     await guard.click();
-    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+    await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString()))
       .toBe("queueCanTake(pending, id, order == Fifo)");
     await expect(page.locator("#source-actions")).toContainText("Back to blocked call 3");
     await page.keyboard.press("Alt+Enter");
@@ -212,7 +237,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await expect(page.locator("#contrast-position")).toHaveText("State 2 of 4");
         await expect(page.locator("#contrast-inspect-state")).toHaveCount(0);
         await page.getByRole("button",{name:"Show guard for deliver"}).click();
-        await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+        await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString()))
           .toBe("queueCanTake(pending, id, order == Fifo)");
         await expect(page.locator("#source-actions")).toContainText("Back to blocked call 3");
         await page.keyboard.press("Alt+Enter");
@@ -224,7 +249,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await page.locator("#contrast-next-state").click();
         await expect(page.locator("#contrast-position")).toHaveText("State 4 of 4");
         await page.getByRole("button",{name:"Inspect baseline guard for deliver"}).click({timeout:3500});
-        await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+        await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString()))
           .toBe("queueCanTake(pending, id, order == Fifo)");
         await page.keyboard.press("Alt+Enter");
         await expect(page.locator("#contrast-state-detail")).toBeFocused();
@@ -306,7 +331,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
       ["Global", "VisitorReadsOld", "unreachable"],
       ["CopyPossible", "AuthorGetsReply", "violation"],
       ["CopyScheduled", "AuthorGetsReply", "holds"],
-    ]) {
+    ] as const) {
       await page.locator("#scenario").selectOption(scenario);
       await page.locator("#property").selectOption(property);
       await page.locator("#run").click();

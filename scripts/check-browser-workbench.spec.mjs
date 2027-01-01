@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { registerContinuationCases } from "./browser-continuation-cases.mts";
-import { registerContrastCases } from "./browser-contrast-cases.mjs";
+import { registerContrastCases } from "./browser-contrast-cases.mts";
+import { registerEditorCases } from "./browser-editor-cases.mjs";
 import { registerResultCases } from "./browser-result-cases.mjs";
 import { registerGroupCases } from "./browser-group-cases.mts";
 import { checkBatch } from "./check-webmcp-batch.mts";
@@ -53,7 +54,7 @@ async function startHeavy(page) {
   await expect(page.locator("#cancel")).toBeEnabled();
 }
 
-registerContrastCases({test, expect, ready, example, openSource, source});
+registerContrastCases({test, expect, ready, example, openSource, source, registerEditorCases});
 registerContinuationCases({test, expect, ready, example, openSource, source, run});
 registerResultCases({test, expect, ready, example, run});
 registerGroupCases({test, expect, ready, example, advance, source, openSource, run, checkBatch});

@@ -81,7 +81,7 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
 cat > "$working/lessons-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
-  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
+  "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../scripts/site-lesson-receipts.mts",
     "../../scripts/browser-artifact-cases.mts",
@@ -93,7 +93,7 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
     "../../scripts/browser-replay-display-cases.mts",
     "../../scripts/check-webmcp-pair.mts",
     "../../scripts/browser-choice-cases.mts",
-    "../../scripts/browser-contrast-receipts.mts"
+    "../../scripts/browser-contrast-cases.mts"
   ]
 }
 JSON
