@@ -9,6 +9,8 @@ use model_workbench_protocol::proof_replay::{Report, Schema, Status};
 use crate::result_json;
 use crate::{args, check::versioned, output_error};
 
+pub(crate) const AVAILABLE: bool = cfg!(feature = "owned-structural-solver");
+
 pub(crate) struct Request {
     model: PathBuf,
     proof: PathBuf,

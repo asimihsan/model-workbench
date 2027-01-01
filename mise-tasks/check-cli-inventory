@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+#MISE description="Check executable CLI capabilities against the WebMCP inventory across four feature profiles"
+#MISE alias=["check:cli-inventory"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+
+tests=(--test capabilities)
+if [[ "${1-}" == "--with-help" && "$#" == 1 ]]; then
+    tests+=(--test help_examples --test scoped_help --test reduction_availability --test compare_arguments)
+elif (( $# )); then
+    echo "Usage: check:cli-inventory [--with-help]" >&2
+    exit 2
+fi
+
+# A Git hook can export repository settings for a different checkout.
+git_context_variables=$(git rev-parse --local-env-vars)
+while IFS= read -r variable; do
+    unset "$variable"
+done <<< "$git_context_variables"
+
+# The expected revision comes from the source being checked, never from its reports.
+cargo_revision=()
+if [[ -e .git ]]; then
+    revision=$(git --no-optional-locks rev-parse --verify HEAD)
+    if [[ ! $revision =~ ^[[:xdigit:]]{40}([[:xdigit:]]{24})?$ ]]; then
+        echo "Could not determine the CLI inventory checkout revision." >&2
+        exit 2
+    fi
+    tracked_changes=$(git --no-optional-locks status --porcelain --untracked-files=no)
+    if [[ -n $tracked_changes ]]; then
+        revision+=-dirty
+    fi
+    if [[ ${MODEL_WORKBENCH_REVISION+x} && $MODEL_WORKBENCH_REVISION != "$revision" ]]; then
+        echo "MODEL_WORKBENCH_REVISION must match the CLI inventory checkout ($revision)." >&2
+        exit 2
+    fi
+    # The managed Cargo runner receives arguments and source files without Git metadata.
+    cargo_revision=(--config "env.MODEL_WORKBENCH_REVISION=\"$revision\"")
+else
+    revision=${MODEL_WORKBENCH_REVISION:-}
+    if [[ -z $revision || $revision == *$'\n'* || $revision == *$'\r'* ]]; then
+        echo "Set MODEL_WORKBENCH_REVISION to the source archive's nonempty, single-line identity." >&2
+        exit 2
+    fi
+fi
+export MODEL_WORKBENCH_REVISION="$revision"
+
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+check_profile() {
+    local profile=$1
+    shift
+    local log="$temporary/$profile.log"
+    if cargo test --locked "${cargo_revision[@]}" -p model-workbench-cli "$@" "${tests[@]}" -- --show-output >"$log" 2>&1; then
+        sed '/^CLI_CAPABILITIES /d' "$log"
+    else
+        cat "$log" >&2
+        return 1
+    fi
+}
+check_profile no-default --no-default-features
+check_profile no-default-shared --no-default-features --features shared-safety-study
+check_profile shared --features shared-safety-study
+check_profile default
+WORKBENCH_CLI_CAPABILITY_DIR="$temporary" node --test scripts/cli-capabilities.test.mjs scripts/cli-inventory-task.test.mjs

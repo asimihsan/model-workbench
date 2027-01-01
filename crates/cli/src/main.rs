@@ -1,5 +1,6 @@
 mod args;
 mod bundle;
+mod capabilities;
 mod check;
 mod compare_runs;
 mod contrast;
@@ -37,6 +38,22 @@ use crate::args::Command;
 
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments
+        .first()
+        .is_some_and(|name| name == capabilities::FLAG)
+    {
+        let result = match arguments.as_slice() {
+            [_] => capabilities::write(&mut io::stdout().lock()),
+            _ => Err(args::input(format!(
+                "{} accepts no arguments",
+                capabilities::FLAG
+            ))),
+        };
+        return match result {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => exit_with_error(error),
+        };
+    }
     let request = if arguments.first().is_some_and(|name| name == "compare") {
         match scenario_compare::Arguments::try_parse_from(arguments) {
             Ok(request) => request.try_into().map(Command::Compare),

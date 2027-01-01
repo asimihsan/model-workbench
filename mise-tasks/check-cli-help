@@ -3,11 +3,4 @@
 #MISE alias=["check:cli-help"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-check_profile() {
-    cargo test --locked -p model-workbench-cli "$@" \
-        --test help_examples --test scoped_help --test reduction_availability --test compare_arguments
-}
-check_profile --no-default-features
-check_profile --no-default-features --features shared-safety-study
-check_profile --features shared-safety-study
-check_profile
+exec mise-tasks/check-cli-inventory --with-help
