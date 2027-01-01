@@ -11,6 +11,8 @@ const roots = [
   {root: "study-batch-report", type: "StudyBatchReport"},
   {root: "study-batch-request", type: "StudyBatchRequest", validator: "validate-study-request"},
   {root: "wire-reply", type: "WireReply", validator: "validate-wire-reply"},
+  {root: "bundle-request", type: "BundleRequest", validator: "validate-bundle-request"},
+  {root: "bundle-reply", type: "BundleReply", native: "WireReply", validator: "validate-bundle-reply"},
   {root: "check-request", type: "CheckRequest", validator: "validate-check-request"},
   {root: "ordinary-check-reply", type: "OrdinaryCheckReply", native: "WireReply", validator: "validate-ordinary-check-reply"},
   {root: "verified-check-reply", type: "VerifiedCheckReply", native: "WireReply", validator: "validate-verified-check-reply"},
@@ -55,6 +57,16 @@ for (const {root, type, validator, native = type} of roots) {
       `export const presentationFlags = ${JSON.stringify(flags)} as const satisfies readonly (keyof DescribeRequest)[];
 `,
       {flag: "wx"});
+  }
+  if (root === "bundle-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}), ["resolve_bundle"]);
+    assert.equal(typeof policy.resolve_bundle, "boolean");
+    delete raw[field];
+    await writeFile(join(output, "bundle-policy.mts"),
+      `export const bundlePresentation = ${JSON.stringify(policy.resolve_bundle)};
+`, {flag:"wx"});
   }
   if (root === "check-request") {
     const field = "x-workbench-presentation-policy";

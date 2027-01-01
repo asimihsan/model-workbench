@@ -85,12 +85,10 @@ async function summarize(request, response, sourceHash, session, local = false) 
 }
 
 async function resolveBundle({entry,bundle}, session) {
-  // Require one complete JSON value before embedding it. Preserve duplicate
-  // keys and original escapes for the engine's strict decoder.
-  let manifest;
-  try { manifest = JSON.parse(bundle); } catch { return {status:"invalid_input"}; }
-  const wire = `{"operation":"resolve_bundle","entry":${JSON.stringify(entry)},"bundle":${bundle}}`;
-  const response = JSON.parse(session.execute(wire));
+  const {bundleReply} = await import("./bundle-transport.js");
+  const result = await bundleReply(session,entry,bundle,digest);
+  if (!result) return {status:"invalid_input"};
+  const {manifest,reply:response} = result;
   const bundle_sha256 = await digest(bundle);
   if (response.ok === false) {
     return {...await summarize({operation:"resolve_bundle"},response),entry,bundle_sha256};
@@ -144,13 +142,7 @@ async function engineReply(session,request) {
     const result = await replayReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
-  const raw = session.execute(JSON.stringify(request));
-  const reply = JSON.parse(raw);
-  const receipt = usesReceipt(request);
-  const requiresDigest = reply.ok && receipt;
-  const presentationSha256 = requiresDigest ? session.presentation_sha256() : undefined;
-  if (requiresDigest && presentationSha256 !== await digest(raw)) throw Error();
-  return {raw,reply,receipt,presentationSha256};
+  throw Error("Unregistered tool operation");
 }
 
 // Reuse one parsed document and the same evidence checks as individual calls.
