@@ -85,10 +85,16 @@ pub struct RecordingContinuationArguments<'a> {
 
 fn grounded_bindings<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Binding>, D::Error> {
     let Strict(grounding) = Strict::deserialize(d)?;
-    if !binding_shapes(&grounding) {
-        return Err(D::Error::custom(
+    decode_grounding(&grounding).map_err(D::Error::custom)
+}
+
+pub(crate) fn decode_grounding(
+    grounding: &serde_json::Value,
+) -> Result<Vec<Binding>, serde_json::Error> {
+    if !binding_shapes(grounding) {
+        return Err(serde_json::Error::custom(
             "response grounding requires an array of typed bindings",
         ));
     }
-    Vec::deserialize(&grounding).map_err(D::Error::custom)
+    Vec::deserialize(grounding)
 }

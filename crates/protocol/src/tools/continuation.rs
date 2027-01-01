@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::{
     ModelSource,
-    bounded::{QueryName, Text, WorkAllowance},
+    bounded::{QueryName, Text, WorkAllowance, compact_spelling},
 };
 use crate::{
     Step,
@@ -129,38 +129,6 @@ impl<'de> Deserialize<'de> for SelectedStep {
         }
         Ok(Self { original, step })
     }
-}
-
-// The strict step parser already validated JSON syntax and integer types.
-// Check spacing and string escapes without sorting or reconstructing keys.
-fn compact_spelling(text: &str) -> bool {
-    let mut bytes = text.bytes().enumerate();
-    while let Some((start, byte)) = bytes.next() {
-        if byte.is_ascii_whitespace() {
-            return false;
-        }
-        if byte != b'"' {
-            continue;
-        }
-        let end = loop {
-            match bytes.next() {
-                Some((index, b'"')) => break index,
-                Some((_, b'\\')) => {
-                    bytes.next();
-                }
-                Some(_) => {}
-                None => return false,
-            }
-        };
-        let token = &text[start..=end];
-        if !serde_json::from_str::<String>(token)
-            .and_then(|value| serde_json::to_string(&value))
-            .is_ok_and(|canonical| token == canonical)
-        {
-            return false;
-        }
-    }
-    true
 }
 
 fn record<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<T, D::Error> {

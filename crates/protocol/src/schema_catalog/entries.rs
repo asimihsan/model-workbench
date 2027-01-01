@@ -349,6 +349,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-check-recording-arguments",
+        for_deserialize::<crate::tools::recording::CheckRecordingToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-check-reduced-safety-arguments",
         crate::tools::reduction::check_schema,
         Deserialize,
@@ -435,6 +442,20 @@ pub const ENTRIES: &[Entry] = &[
     root!(
         "tool-pending-coverage-arguments",
         for_deserialize::<crate::tools::observation::ObservationToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-recording-continuation-arguments",
+        for_deserialize::<crate::tools::recording::RecordingContinuationToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-recording-response-arguments",
+        for_deserialize::<crate::tools::recording::RecordingResponseToolArguments>,
         Deserialize,
         Native,
         false

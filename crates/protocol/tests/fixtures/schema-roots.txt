@@ -44,6 +44,7 @@ rule-removals-v4
 rule-subsets-v3
 skill-manifest-v1
 tool-check-all-arguments
+tool-check-recording-arguments
 tool-check-reduced-safety-arguments
 tool-compare-fairness-arguments
 tool-compare-scenarios-arguments
@@ -57,6 +58,8 @@ tool-inspect-reduction-arguments
 tool-invariant-coverage-arguments
 tool-ordinary-check-arguments
 tool-pending-coverage-arguments
+tool-recording-continuation-arguments
+tool-recording-response-arguments
 tool-relax-fairness-arguments
 tool-replay-arguments
 tool-replay-diagram-arguments

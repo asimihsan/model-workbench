@@ -156,3 +156,35 @@ impl<const MIN: usize, const MAX: usize, const DISTINCT: bool> schemars::JsonSch
         schema
     }
 }
+
+// The strict parser already validated JSON syntax and integer types.
+// Check spacing and string escapes without sorting or reconstructing keys.
+pub(super) fn compact_spelling(text: &str) -> bool {
+    let mut bytes = text.bytes().enumerate();
+    while let Some((start, byte)) = bytes.next() {
+        if byte.is_ascii_whitespace() {
+            return false;
+        }
+        if byte != b'"' {
+            continue;
+        }
+        let end = loop {
+            match bytes.next() {
+                Some((index, b'"')) => break index,
+                Some((_, b'\\')) => {
+                    bytes.next();
+                }
+                Some(_) => {}
+                None => return false,
+            }
+        };
+        let token = &text[start..=end];
+        if !serde_json::from_str::<String>(token)
+            .and_then(|value| serde_json::to_string(&value))
+            .is_ok_and(|canonical| token == canonical)
+        {
+            return false;
+        }
+    }
+    true
+}

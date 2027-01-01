@@ -8,6 +8,7 @@ pub mod describe;
 pub mod fairness;
 pub mod observation;
 pub mod ordinary_check;
+pub mod recording;
 pub mod reduction;
 pub mod replay;
 pub mod verified_check;
