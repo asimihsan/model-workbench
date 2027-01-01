@@ -21,12 +21,10 @@ for (const [root, group] of [["worker-request", "requests"], ["worker-response",
   }
   await writeFile(join(output, `${root}.d.mts`),
     await compile(schema, schema.title, {$refOptions: {resolve: {external: false}}}), {flag: "wx"});
-  if (root === "worker-request") {
-    const validator = standalone(compiler, validate);
-    assert.ok(!/\brequire\(|^import\s/m.test(validator), "Worker validation requires a runtime dependency");
-    await writeFile(join(output, "validate-worker-request.mjs"), validator, {flag: "wx"});
-    await writeFile(join(output, "validate-worker-request.d.mts"),
-      'import type {WorkerRequest} from "./worker-request.mjs";\n' +
-      'export default function validate(request: unknown): request is WorkerRequest;\n', {flag: "wx"});
-  }
+  const validator = standalone(compiler, validate);
+  assert.ok(!/\brequire\(|^import\s/m.test(validator), "Worker validation requires a runtime dependency");
+  await writeFile(join(output, `validate-${root}.mjs`), validator, {flag: "wx"});
+  await writeFile(join(output, `validate-${root}.d.mts`),
+    `import type {${schema.title}} from "./${root}.mjs";\n` +
+    `export default function validate(value: unknown): value is ${schema.title};\n`, {flag: "wx"});
 }

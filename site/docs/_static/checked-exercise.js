@@ -4,6 +4,20 @@ import { verifyLessonReplay } from "./rollback-coverage.js";
 
 export async function checkExercise({source,digest,questions}, signal) {
   if (await workspaceSourceDigest(source) !== digest || signal.aborted) throw Error();
+  let stopLoading;
+  const interrupted = new Promise((_, reject) => {
+    stopLoading = () => reject(signal.reason);
+    signal.addEventListener("abort", stopLoading, {once:true});
+  });
+  const [{default: isEnvelope}, {default: isCheck}, {default: isReplay}] = await Promise.race([
+    Promise.all([
+      import("../../workbench/pkg/validate-worker-response.mjs"),
+      import("../../workbench/validate-ordinary-check-reply.mjs"),
+      import("../../workbench/validate-replay-reply.mjs"),
+    ]),
+    interrupted,
+  ]).finally(() => signal.removeEventListener("abort", stopLoading));
+  signal.throwIfAborted();
   const limit = "5000000";
   const worker = new Worker(new URL("../../workbench/pkg/engine-worker.js", import.meta.url),
     {type:"module"});
@@ -18,10 +32,14 @@ export async function checkExercise({source,digest,questions}, signal) {
       worker.onmessage = ({data}) => {
         try {
           const message = JSON.parse(data);
+          if (typeof message?.id === "string" &&
+              (message.id !== id || (typeof message.revision === "string" && message.revision !== digest))) return;
+          if (!isEnvelope(message)) return stop();
           if (message.type === "error") return stop();
           if (message.type !== "result" || message.id !== id || message.revision !== digest) return;
           const reply = JSON.parse(message.response);
-          if (reply.ok !== true || reply.report.kind !== request.operation) return stop();
+          const validate = request.operation === "check" ? isCheck : isReplay;
+          if (!validate(reply) || reply.ok !== true || reply.report.kind !== request.operation) return stop();
           signal.removeEventListener("abort",stop);
           resolve(reply.report);
         } catch { stop(); }

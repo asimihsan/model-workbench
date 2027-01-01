@@ -19,6 +19,34 @@ export async function investigateFence(page, expect) {
   });
   await expect(lab.getByRole("status")).toHaveText("Cancelled.");
   await expect(detail).toBeHidden();
+  const validatorPath = "**/validate-worker-response.mjs";
+  let resumeValidator, signalFetching, signalHandled, intercepted = false;
+  const held = new Promise(resolve => { resumeValidator = resolve; });
+  const fetching = new Promise(resolve => { signalFetching = resolve; });
+  const handled = new Promise(resolve => { signalHandled = resolve; });
+  const holdValidator = async route => {
+    intercepted = true;
+    signalFetching();
+    await held;
+    try { await route.continue(); }
+    finally { signalHandled(); }
+  };
+  await page.route(validatorPath, holdValidator);
+  try {
+    await start.click();
+    await Promise.race([
+      fetching,
+      page.waitForFunction(() => document.querySelector("#fence-run").getAttribute("aria-disabled") !== "true")
+        .then(() => { throw Error("The cold run ended without requesting the Worker validator"); }),
+    ]);
+    await lab.locator("#fence-stop").click();
+    await expect(lab.getByRole("status")).toHaveText("Cancelled.");
+    await expect(start).toBeEnabled();
+  } finally {
+    resumeValidator();
+    if (intercepted) await handled;
+    await page.unroute(validatorPath, holdValidator);
+  }
   await start.press("Enter");
   await expect(lab.getByRole("status")).toContainText("Five traces replayed");
   await expect(detail).toBeFocused();
@@ -48,6 +76,56 @@ export async function investigateFence(page, expect) {
   await expect(preview).toBeVisible();
   await expect(preview.locator("pre")).toContainText("VolatileFence / NoStaleWrites");
   await expect(preview.locator("pre")).toContainText("State 4 → 5 · restart() · stored Two → Zero");
+  try {
+    for (const field of ["stale", "envelope", "revision", "identity", "selection", "replay"]) {
+      await page.evaluate(field => {
+        const Worker = globalThis.nativeFenceWorker ??= globalThis.Worker;
+        globalThis.alteredFenceReply = false;
+        globalThis.Worker = class extends Worker {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener("message", event => {
+              if (!event.isTrusted || globalThis.alteredFenceReply) return;
+              const envelope = JSON.parse(event.data);
+              if (envelope.type !== "result") return;
+              if (field === "stale") {
+                globalThis.alteredFenceReply = true;
+                const stale = {...envelope,id:"previous",unexpected:true};
+                this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(stale)}));
+                return;
+              }
+              if (field === "envelope") {
+                envelope.unexpected = true;
+              } else if (field === "revision") {
+                envelope.revision = 0;
+              } else if (field === "identity") {
+                envelope.id = null;
+              } else {
+                const reply = JSON.parse(envelope.response);
+                if (!reply.ok || reply.report.kind !== (field === "replay" ? "replay" : "check")) return;
+                if (field === "replay") reply.report.unexpected = true;
+                else reply.report.selection.unexpected = true;
+                envelope.response = JSON.stringify(reply);
+              }
+              globalThis.alteredFenceReply = true;
+              event.stopImmediatePropagation();
+              this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(envelope)}));
+            });
+          }
+        };
+      }, field);
+      await start.click();
+      await expect(lab.getByRole("status")).toContainText(field === "stale" ? "Five traces replayed" : "Could not verify");
+      assert(await page.evaluate(() => globalThis.alteredFenceReply), field);
+      if (field !== "stale") await expect(detail).toBeHidden();
+    }
+  } finally {
+    await page.evaluate(() => {
+      globalThis.Worker = globalThis.nativeFenceWorker;
+      delete globalThis.nativeFenceWorker;
+      delete globalThis.alteredFenceReply;
+    });
+  }
   await page.locator("#fence-data").evaluate(data => {
     const input = JSON.parse(data.textContent);
     input.source += " ";

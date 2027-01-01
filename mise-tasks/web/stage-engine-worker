@@ -32,6 +32,7 @@ JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/tsconfig.json"
 if [[ $# -eq 1 ]]; then
   output=$(cd -- "$1" && pwd -P)
+  cp -- "$working/validate-worker-response.mjs" "$output/"
   (
     cd -- "$working"
     bun build engine-worker.mts --outfile "$output/engine-worker.js" \
