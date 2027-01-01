@@ -16,7 +16,7 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write tool-verified-check-arguments "$working/verified-check-tool-arguments.json"
 "${exporter[@]}" write tool-ordinary-check-arguments "$working/ordinary-check-tool-arguments.json"
 "${exporter[@]}" write wire-check-request "$working/check-request.json"
-for tool in replay replay-diagram shorten-loop check-all compare-scenarios contrast compare-fairness inspect-fairness relax-fairness; do
+for tool in replay replay-diagram shorten-loop check-all compare-scenarios contrast compare-fairness inspect-fairness relax-fairness continuation-choices continuation-check; do
   "${exporter[@]}" write "tool-$tool-arguments" "$working/$tool-tool-arguments.json"
 done
 "${exporter[@]}" write wire-replay-request "$working/replay-request.json"
@@ -25,19 +25,19 @@ done
 "${exporter[@]}" write wire-continuation-request "$working/continuation-request.json"
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
 tools=(describe verified-check ordinary-check contrast)
-cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts} "$working/"
+cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts,continuation-tools.mts} "$working/"
 for tool in "${tools[@]}"; do
   cp -- "$bridge/tools/$tool-tool.mts" "$working/"
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit \
-  "$working/describe-tool.mts" "$working/verified-check-tool.mts" "$working/ordinary-check-tool.mts" "$working/replay-tools.mts" "$working/batch-tools.mts" "$working/contrast-tool.mts" "$working/fairness-tools.mts"
+  "$working/describe-tool.mts" "$working/verified-check-tool.mts" "$working/ordinary-check-tool.mts" "$working/replay-tools.mts" "$working/batch-tools.mts" "$working/contrast-tool.mts" "$working/fairness-tools.mts" "$working/continuation-tools.mts"
 (
   cd -- "$working"
   for tool in "${tools[@]}"; do
     bun build "$tool-tool.mts" --outfile "$tool-tool.mjs" --format esm --target browser
   done
-  for family in replay batch fairness; do
+  for family in replay batch fairness continuation; do
     bun build "$family-tools.mts" --outfile "$family-tools.mjs" --format esm --target browser
   done
 )
@@ -48,14 +48,14 @@ WORKBENCH_REPLAY_TOOLS="$working/replay-tools.mjs" \
 WORKBENCH_BATCH_TOOLS="$working/batch-tools.mjs" \
 WORKBENCH_CONTRAST_TOOL="$working/contrast-tool.mjs" \
 WORKBENCH_FAIRNESS_TOOLS="$working/fairness-tools.mjs" \
+WORKBENCH_CONTINUATION_TOOLS="$working/continuation-tools.mjs" \
   node --test scripts/describe-tool-arguments.test.mjs scripts/verified-check-tool-arguments.test.mjs \
-    scripts/ordinary-check-tool-arguments.test.mjs scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs
+    scripts/ordinary-check-tool-arguments.test.mjs scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs scripts/continuation-tool-arguments.test.mjs
 if [[ $# -eq 1 ]]; then
-  cp -- "$working/validate-continuation-request-tool.mjs" "$1/validate-continuation-request.mjs"
   for tool in "${tools[@]}"; do
     cp -- "$working/$tool-tool.mjs" "$1/$tool-tool.js"
   done
-  for family in replay batch fairness; do
+  for family in replay batch fairness continuation; do
     cp -- "$working/$family-tools.mjs" "$1/$family-tools.js"
   done
 fi

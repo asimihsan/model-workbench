@@ -80,8 +80,9 @@ await types("check-request", "CheckRequest", await schema("check-request"));
 await types("replay-request", "ReplayRequest", await schema("replay-request"));
 await types("contrast-request", "ContrastRequest", await schema("contrast-request"));
 await types("fairness-request", "FairnessRequest", await schema("fairness-request"));
-await standaloneTool("continuation-request", "continuation-request", "ContinuationRequest",
-  await schema("continuation-request"), []);
+const continuation = await schema("continuation-request");
+await types("continuation-request", "ContinuationRequest", continuation);
+await standaloneTool("continuation-request", "continuation-request", "ContinuationRequest", continuation, []);
 
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
@@ -92,6 +93,8 @@ for (const [tool, type] of [
   ["check-all", "CheckAllToolArguments"],
   ["compare-scenarios", "CompareScenariosToolArguments"],
   ["contrast", "ContrastToolArguments"],
+  ["continuation-choices", "ContinuationChoicesToolArguments"],
+  ["continuation-check", "ContinuationCheckToolArguments"],
   ["compare-fairness", "CompareFairnessToolArguments"],
   ["inspect-fairness", "InspectFairnessToolArguments"],
   ["relax-fairness", "RelaxFairnessToolArguments"],

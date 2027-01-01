@@ -7,7 +7,8 @@ import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compa
 import {contrastInputSchema, contrastRequest} from "./contrast-tool.js";
 import {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema, inspectFairnessRequest,
   relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.js";
-import isContinuationRequest from "./validate-continuation-request.mjs";
+import {continuationChoicesInputSchema, continuationChoicesRequest,
+  continuationCheckInputSchema, continuationCheckRequest} from "./continuation-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -30,15 +31,7 @@ function boundedDecimal(maximum) {
   }
   return new RegExp(`^(?:${[...alternatives,maximum].join("|")})(?![\\s\\S])`);
 }
-const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
 const mappingKind = {type:"string",enum:["observation","operation"]};
-const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
-const branch = {
-  source, scenario:name, property:name, work_limit, trace,
-  instance:{...instance,description:"Exact instance_artifact from the temporal violation."},
-  through:{type:"integer",minimum:0,maximum:4294967295,description:"Number of original steps to retain."}
-};
-const selected = {type:"string",minLength:1,maxLength:65536,description:"Compact JSON.stringify of one complete step in report.choices, including its destination."};
 const recorded = {
   source, property:name, work_limit,
   recording_report:{type:"string",minLength:1,maxLength:16777216,
@@ -64,8 +57,8 @@ const fields = {
   invariant_coverage: {source, scenario:name, property:name, work_limit},
   pending_coverage: {source, scenario:name, property:name, work_limit},
   check_verified: verifiedCheckInputSchema.properties,
-  continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
-  continuation_check:{...branch,selected},
+  continuation_choices:continuationChoicesInputSchema.properties,
+  continuation_check:continuationCheckInputSchema.properties,
   inspect_fairness:inspectFairnessInputSchema.properties,
   inspect_reduction:reduction,
   check_reduced_safety:reduction,
@@ -113,6 +106,7 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  continuation_choices:continuationChoicesInputSchema, continuation_check:continuationCheckInputSchema,
   compare_fairness:compareFairnessInputSchema, inspect_fairness:inspectFairnessInputSchema,
   relax_fairness:relaxFairnessInputSchema,
   describe: describeInputSchema,
@@ -141,6 +135,8 @@ function request(operation, args) {
   if (operation === "inspect_fairness") return inspectFairnessRequest(args);
   if (operation === "relax_fairness") return relaxFairnessRequest(args);
   if (operation === "compare_fairness") return compareFairnessRequest(args);
+  if (operation === "continuation_choices") return continuationChoicesRequest(args);
+  if (operation === "continuation_check") return continuationCheckRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
@@ -195,23 +191,6 @@ function request(operation, args) {
       const bindings = JSON.parse(input.grounding);
       if (!Array.isArray(bindings) || JSON.stringify(bindings) !== input.grounding) return;
       input.grounding = bindings;
-    } catch { return; }
-  }
-  if (operation === "continuation_choices") {
-    input.operation = "continuation";
-    input.command = {kind:"choices",limit:input.limit};
-    delete input.limit;
-  }
-  if (operation === "continuation_check") {
-    try {
-      const step = JSON.parse(input.selected);
-      // Reject duplicate keys and lossy number conversions before forwarding.
-      if (JSON.stringify(step) !== input.selected || typeof step?.action !== "string" ||
-          !Array.isArray(step.arguments) || !Array.isArray(step.destination)) return;
-      input.operation = "continuation";
-      input.command = {kind:"check",selected:step};
-      delete input.selected;
-      if (!isContinuationRequest(input)) return;
     } catch { return; }
   }
   return input;

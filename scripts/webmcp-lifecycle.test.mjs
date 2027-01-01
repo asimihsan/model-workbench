@@ -122,6 +122,8 @@ test("registration and page lifetime own every agent worker", async () => {
   }
   const workersBeforeMalformedStep = workers.length;
   for (const selected of [
+    String.raw`{"action":"\ud800","arguments":[],"destination":[]}`,
+    String.raw`{"action":"go","arguments":[],"destination":[{"name":"v","value":{"kind":"atom","value":{"sort":"A","name":"\udfff"}}}]}`,
     '{"action":"go","arguments":[1],"destination":[]}',
     '{"action":"go","arguments":[],"destination":[],"extra":true}',
     '{"action":"go","arguments":[],"destination":[{"name":"v","value":{"kind":"nat","value":4294967296}}]}',
