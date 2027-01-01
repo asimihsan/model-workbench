@@ -4,6 +4,7 @@ use model_workbench_protocol::wire::continuation::ContinuationArguments;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
 };
+use model_workbench_protocol::wire::observation::ObservationArguments;
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde::{Deserialize, Serialize};
@@ -45,27 +46,12 @@ requests! {
     CheckReducedSafety => "check_reduced_safety" (ReductionArguments<'static>),
     #[cfg(feature = "behavioral-reduction-study")]
     InspectReduction => "inspect_reduction" (ReductionArguments<'static>),
-    InspectProperty => "inspect_property" {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
+    InspectProperty => "inspect_property" (ObservationArguments<'static>),
     Describe => "describe" (model_workbench_protocol::wire::describe::DescribeArguments<'static>),
     #[cfg(feature = "branch-observation-study")]
-    InvariantCoverage => "invariant_coverage" {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
+    InvariantCoverage => "invariant_coverage" (ObservationArguments<'static>),
     #[cfg(feature = "branch-observation-study")]
-    PendingCoverage => "pending_coverage" {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
+    PendingCoverage => "pending_coverage" (ObservationArguments<'static>),
     Check => "check" (model_workbench_protocol::wire::check::OrdinaryCheckArguments<'static>),
     #[cfg(feature = "shared-safety-study")]
     StudySafetyBatch => "study_safety_batch" (model_workbench_protocol::check::v2::StudyBatchArguments),

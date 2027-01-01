@@ -70,7 +70,11 @@ wire-fairness-comparison-reply
 wire-fairness-inspection-reply
 wire-fairness-relaxation-reply
 wire-fairness-request
+wire-invariant-coverage-reply
+wire-observation-request
 wire-ordinary-check-reply
+wire-pending-coverage-reply
+wire-property-influence-reply
 wire-reduced-check-reply
 wire-reduction-plan-reply
 wire-reduction-request

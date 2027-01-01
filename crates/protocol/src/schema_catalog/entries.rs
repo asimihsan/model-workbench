@@ -533,6 +533,20 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-invariant-coverage-reply",
+        crate::wire::observation::invariant_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-observation-request",
+        crate::wire::observation::request_schema,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-ordinary-check-reply",
         crate::report_schema::for_serialize::<
             crate::wire::WireReply<crate::wire::check::OrdinaryCheckReport<'static>>,
@@ -560,6 +574,20 @@ pub const ENTRIES: &[Entry] = &[
     root!(
         "wire-replay-reply",
         crate::wire::replay::reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-pending-coverage-reply",
+        crate::wire::observation::pending_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-property-influence-reply",
+        crate::wire::observation::property_reply_schema,
         Serialize,
         Native,
         false

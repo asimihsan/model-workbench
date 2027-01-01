@@ -9,6 +9,7 @@ pub mod continuation;
 pub mod contrast;
 pub mod describe;
 pub mod fairness;
+pub mod observation;
 pub mod reduction;
 pub mod replay;
 

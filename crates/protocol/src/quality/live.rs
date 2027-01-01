@@ -4,6 +4,7 @@ use crate::WorkUnits;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Report {
     pub kind: Kind,
@@ -19,12 +20,14 @@ pub struct Report {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum Kind {
     #[serde(rename = "invariant_coverage_v1")]
     InvariantCoverage,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Holds,
@@ -33,6 +36,7 @@ pub enum Verdict {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Branches {
     Unsupported { reason: String },
@@ -40,6 +44,7 @@ pub enum Branches {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Site {
     pub start: usize,
@@ -49,6 +54,7 @@ pub struct Site {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Construct {
     Conditional,
@@ -104,6 +110,7 @@ impl Report {
 /// Pending edges count once per outstanding grounding, so they can exceed
 /// the number of distinct named edges.
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PendingReport {
     pub kind: PendingKind,
@@ -119,12 +126,14 @@ pub struct PendingReport {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum PendingKind {
     #[serde(rename = "pending_coverage_v1")]
     PendingCoverage,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PendingRow {
     pub action: String,

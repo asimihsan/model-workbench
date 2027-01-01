@@ -10,6 +10,11 @@ use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
     RelaxFairnessArguments,
 };
+#[cfg(feature = "branch-observation-study")]
+use model_workbench_protocol::wire::observation::COVERAGE_PRESENTATION;
+use model_workbench_protocol::wire::observation::{
+    INSPECT_PROPERTY_PRESENTATION, ObservationArguments,
+};
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
 use serde_json::{Value as Json, json};
@@ -175,19 +180,22 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 receipt: REDUCTION_PRESENTATION,
             });
         }
-        Request::InspectProperty {
+        Request::InspectProperty(ObservationArguments {
             source,
             scenario,
             property,
             work_limit,
-        } => {
+        }) => {
             let report = crate::inspect_property_influence(
                 session.document(&source)?,
                 &scenario,
                 &property,
                 work_limit.0,
             )?;
-            Ok(json!(report))
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: INSPECT_PROPERTY_PRESENTATION,
+            });
         }
         Request::Describe(request) => {
             let receipt = request.requires_presentation();
@@ -199,31 +207,43 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             });
         }
         #[cfg(feature = "branch-observation-study")]
-        Request::InvariantCoverage {
+        Request::InvariantCoverage(ObservationArguments {
             source,
             scenario,
             property,
             work_limit,
-        } => coverage::inspect(
-            session.document(&source)?,
-            &scenario,
-            &property,
-            work_limit,
-            storage,
-        ),
+        }) => {
+            let report = coverage::inspect(
+                session.document(&source)?,
+                &scenario,
+                &property,
+                work_limit,
+                storage,
+            )?;
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: COVERAGE_PRESENTATION,
+            });
+        }
         #[cfg(feature = "branch-observation-study")]
-        Request::PendingCoverage {
+        Request::PendingCoverage(ObservationArguments {
             source,
             scenario,
             property,
             work_limit,
-        } => coverage::pending(
-            session.document(&source)?,
-            &scenario,
-            &property,
-            work_limit,
-            storage,
-        ),
+        }) => {
+            let report = coverage::pending(
+                session.document(&source)?,
+                &scenario,
+                &property,
+                work_limit,
+                storage,
+            )?;
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: COVERAGE_PRESENTATION,
+            });
+        }
         Request::Check(request) => {
             let receipt = request.requires_presentation();
             let OrdinaryCheckArguments {

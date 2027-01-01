@@ -376,6 +376,8 @@ fn inspection_rejects_substitution_and_malformed_evidence() {
     let request = json!({"operation":"inspect_property","source":SOURCE,"scenario":"S","property":"Stable","work_limit":"5000000"});
     let response: serde_json::Value =
         serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+    assert_eq!(response["ok"], true);
+    assert_eq!(session.presentation_sha256(), None);
     let report = &response["report"];
     let accepts = |value: &serde_json::Value| {
         session.matches_inspection(SOURCE, "S", "Stable", 5_000_000, &value.to_string())

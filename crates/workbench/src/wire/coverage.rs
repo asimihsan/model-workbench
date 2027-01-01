@@ -2,7 +2,9 @@
 use super::*;
 use crate::{BranchKind, InvariantBranchCoverage, Outcome, WorkUnits};
 use model_workbench_protocol::quality::{
-    live::{Branches, Construct, Kind, Report, Site, Verdict},
+    live::{
+        Branches, Construct, Kind, PendingKind, PendingReport, PendingRow, Report, Site, Verdict,
+    },
     v3::{ActionActivity, ActionActivityRow},
 };
 
@@ -12,7 +14,7 @@ pub(super) fn inspect(
     property: &str,
     work_limit: WorkUnits,
     storage: crate::StorageMode,
-) -> Result<Json, Diagnostic> {
+) -> Result<Report, Diagnostic> {
     let query = crate::describe_query(document, scenario, property)?;
     if query.kind != crate::QueryKind::Invariant {
         return Err(bad("Choose a state invariant to measure branch coverage."));
@@ -88,7 +90,7 @@ pub(super) fn inspect(
     if !report.consistent(document.tree.source()) {
         return Err(bad("Inconsistent invariant coverage evidence"));
     }
-    serde_json::to_value(report).map_err(|e| bad(e.to_string()))
+    Ok(report)
 }
 
 pub(super) fn pending(
@@ -97,8 +99,7 @@ pub(super) fn pending(
     property: &str,
     work_limit: WorkUnits,
     storage: crate::StorageMode,
-) -> Result<Json, Diagnostic> {
-    use model_workbench_protocol::quality::live::{PendingKind, PendingReport, PendingRow};
+) -> Result<PendingReport, Diagnostic> {
     let query = crate::describe_query(document, scenario, property)?;
     if query.kind != crate::QueryKind::Temporal {
         return Err(bad(
@@ -165,5 +166,5 @@ pub(super) fn pending(
     if !report.consistent() {
         return Err(bad("Inconsistent response coverage evidence"));
     }
-    serde_json::to_value(report).map_err(|e| bad(e.to_string()))
+    Ok(report)
 }
