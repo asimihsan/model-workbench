@@ -1,12 +1,37 @@
 import { registerReductionCases } from "./browser-reduction-cases.mts";
 import { registerRelaxationCases } from "./browser-relaxation.mts";
-import { registerFairnessCases } from "./browser-replay-fairness.mjs";
 import { registerPolicyCases } from "./browser-policy-cases.mts";
 import { registerChoiceCases } from "./browser-choice-cases.mts";
-import { registerWitnessCases } from "./browser-witness-cases.mjs";
 import { readFileSync } from "node:fs";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {CheckRequest} from "@workbench/check-request";
+import type {ObservationRequest} from "@workbench/observation-request";
+import type {OrdinaryCheckReply} from "@workbench/ordinary-check-reply";
 
-export function registerResultCases({test, expect, ready, example, run}) {
+interface ResultHooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page, route?: string): Promise<void>;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+interface ExampleHooks extends ResultHooks {
+  example(page: Page, name: string): Promise<void>;
+}
+
+interface Hooks extends ExampleHooks {
+  registerWitnessCases(hooks: ResultHooks): void;
+  registerFairnessCases(hooks: ExampleHooks): void;
+}
+
+type CheckReport = Extract<OrdinaryCheckReply, {ok: true}>["report"];
+const checkReportKind = "check" satisfies CheckReport["kind"];
+const ordinaryCheck = "check" satisfies CheckRequest["operation"];
+const verifiedCheck = "check_verified" satisfies CheckRequest["operation"];
+const inspectProperty = "inspect_property" satisfies ObservationRequest["operation"];
+
+export function registerResultCases({test, expect, ready, example, run, registerWitnessCases, registerFairnessCases}: Hooks) {
   registerWitnessCases({test, expect, ready, run});
 
   registerChoiceCases({test, expect, run});
@@ -66,7 +91,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     for (const width of [390, 1280, 360]) {
       await page.setViewportSize({width,height:844});
       await expect.poll(() => line.evaluate(element => {
-        const frame = element.closest(".cm-scroller").getBoundingClientRect();
+        const frame = element.closest(".cm-scroller")!.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(element);
         const pieces = Array.from(range.getClientRects());
@@ -91,7 +116,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
         ["Coverage", "branch-coverage-heading"], ["Source", "source-heading"],
         ["Compare", "compare-heading"], ["Configuration and traces", "artifact-heading"],
         ["Recording", "recording-heading"], ["View result", "check-evidence"], ["Query", "query-bar"],
-      ]) {
+      ] as const) {
         const link = nav.getByRole("link", {name, exact:true});
         await link.focus();
         await page.keyboard.press("Enter");
@@ -136,16 +161,16 @@ export function registerResultCases({test, expect, ready, example, run}) {
   });
 
   test("cancelling dependency inspection preserves replay and coverage", async ({page}) => {
-    await page.addInitScript(() => {
+    await page.addInitScript(`(() => {
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(packet,...rest) {
-        if (typeof packet === "string" && JSON.parse(packet).request?.includes('"inspect_property"')) {
+        if (typeof packet === "string" && JSON.parse(packet).request?.includes('"${inspectProperty}"')) {
           Worker.prototype.postMessage = send;
           return;
         }
         return send.call(this,packet,...rest);
       };
-    });
+    })();`);
     await ready(page, "/?example=rollback");
     await page.locator("#scenario").selectOption("reorderable");
     await page.locator("#property").selectOption("ConvergedWhenQuiescent");
@@ -271,7 +296,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
           const send = (message) => {
             if (message.type === "result") {
               const envelope = JSON.parse(message.response);
-              if (envelope.report?.kind === "check") {
+              if (envelope.report?.kind === "${checkReportKind}") {
               switch (checkCount++) {
                 case 0: envelope.report.outcome = "future_solver_cutoff"; break;
                 case 1: envelope.report.outcome = { holds: null }; break;
@@ -322,7 +347,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
       await route.fulfill({response:worker,body:script.replace(execute,`
         let response = session.execute(request.request);
         const raw = JSON.parse(response);
-        if (JSON.parse(request.request).operation === "check" && raw.ok) {
+        if (JSON.parse(request.request).operation === "${ordinaryCheck}" && raw.ok) {
           raw.report.verification = {};
           raw.report.expectation_note = "Expected holds · met";
           response = JSON.stringify(raw);
@@ -347,7 +372,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
         await route.fulfill({response:worker,body:body.replace(original,`
           let response = session.execute(request.request);
           const input=JSON.parse(request.request);
-          if(input.operation==="check_verified" && input.scenario==="fifo" && input.property==="ConvergedWhenQuiescent") {
+          if(input.operation==="${verifiedCheck}" && input.scenario==="fifo" && input.property==="ConvergedWhenQuiescent") {
             const row=JSON.parse(response);
             const stats=row.report.result.evidence.stats;
             if(stats.states==="6") {
@@ -373,7 +398,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
   }
 
   test("verified solver shows the selected engine and preserves its evidence", async ({page}) => {
-    const owned = (process.env.WORKBENCH_EXPECT_OWNED_SOLVER ?? "1") === "1";
+    const owned = (process.env["WORKBENCH_EXPECT_OWNED_SOLVER"] ?? "1") === "1";
     const model = readFileSync(new URL("../examples/structural-proof/publishing.model", import.meta.url), "utf8");
     await ready(page);
     await page.locator("#source-file").setInputFiles({
@@ -413,7 +438,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
   registerPolicyCases({test,expect,ready,run});
 
   test("verified solver explains a structural absence without claiming exhaustive traversal", async ({page}) => {
-    test.skip(process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0", "Requires the structural solver");
+    test.skip(process.env["WORKBENCH_EXPECT_OWNED_SOLVER"] === "0", "Requires the structural solver");
     await ready(page, "/?example=flexible-paxos");
     await page.locator("#scenario").selectOption("Safe");
     await page.locator("#property").selectOption("NoDesign");
@@ -440,7 +465,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
       await route.fulfill({
         response,
         body: original.replace(execute, `
-          if (JSON.parse(request.request).operation === "check_verified") {
+          if (JSON.parse(request.request).operation === "${verifiedCheck}") {
             await new Promise(() => {});
           }
           ${execute}
