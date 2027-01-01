@@ -70,7 +70,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#verdict, #query-expectation, #contrast-result")).toHaveCount(0);
   });
 
-  async function alterComparison(page, change) {
+  async function alterComparison(page, change, workerSetup = "") {
     await page.context().route("**/pkg/engine-worker.js", async route => {
       const worker = await route.fetch();
       const script = await worker.text();
@@ -84,7 +84,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
           ${change}
           response = JSON.stringify(packet);
         }
-      `)});
+      `) + workerSetup});
     });
   }
 
@@ -145,12 +145,23 @@ export function registerContrastCases({ test, expect, ready, example, openSource
 
   test("pinned fairness comparison cannot substitute the opposite delivery policy", async ({page}) => {
     await alterComparison(page,`
-      if (request.substitute) {
-        const opposite = JSON.parse(session.execute(JSON.stringify({...input, instance:request.substitute})));
+      if (substitutePin !== undefined) {
+        const opposite = JSON.parse(session.execute(JSON.stringify({...input, instance:substitutePin})));
+        substitutePin = undefined;
         if (packet.report.alternative.result.outcome !== "holds" ||
             opposite.report.alternative.result.outcome !== "violation") throw Error("Bad control");
         packet.report.alternative.result = opposite.report.alternative.result;
       }
+    `,`
+      let substitutePin;
+      const receive = self.onmessage;
+      self.onmessage = event => {
+        if (typeof event.data?.testSubstitutePin === "string") {
+          substitutePin = event.data.testSubstitutePin;
+          return;
+        }
+        return receive.call(self,event);
+      };
     `);
     await page.addInitScript(() => {
       const send = Worker.prototype.postMessage;
@@ -159,9 +170,14 @@ export function registerContrastCases({ test, expect, ready, example, openSource
           const envelope = JSON.parse(packet);
           const request = JSON.parse(envelope.request);
           if (request.operation === "contrast") {
-            if (window.resultOnly) envelope.substitute = window.swapPin;
-            else request.instance = window.swapPin;
-            packet = JSON.stringify({...envelope,request:JSON.stringify(request)});
+            if (window.resultOnly) {
+              // Only the instrumented Worker sees this test control. The
+              // actual engine request keeps the production envelope.
+              send.call(this,{testSubstitutePin:window.swapPin});
+            } else {
+              request.instance = window.swapPin;
+              packet = JSON.stringify({...envelope,request:JSON.stringify(request)});
+            }
           }
         }
         return send.call(this,packet,...args);
