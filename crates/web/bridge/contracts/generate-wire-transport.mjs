@@ -6,11 +6,14 @@ import {compile} from "json-schema-to-typescript";
 import {projectSchema, strictCompiler} from "./project-schema.mjs";
 
 const [output, ...other] = process.argv.slice(2);
-assert.ok(output && !other.length, "Usage: generate-study-wire.mjs OUTPUT_DIRECTORY");
+assert.ok(output && !other.length, "Usage: generate-wire-transport.mjs OUTPUT_DIRECTORY");
 const roots = [
   {root: "study-batch-report", type: "StudyBatchReport"},
   {root: "study-batch-request", type: "StudyBatchRequest", validator: "validate-study-request"},
   {root: "wire-reply", type: "WireReply", validator: "validate-wire-reply"},
+  {root: "check-request", type: "CheckRequest", validator: "validate-check-request"},
+  {root: "ordinary-check-reply", type: "OrdinaryCheckReply", native: "WireReply", validator: "validate-ordinary-check-reply"},
+  {root: "verified-check-reply", type: "VerifiedCheckReply", native: "WireReply", validator: "validate-verified-check-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
 ];
@@ -27,6 +30,24 @@ for (const {root, type, validator, native = type} of roots) {
       `import type {DescribeRequest} from "./describe-request.mjs";
 ` +
       `export const presentationFlags = ${JSON.stringify(flags)} as const satisfies readonly (keyof DescribeRequest)[];
+`,
+      {flag: "wx"});
+  }
+  if (root === "check-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.ok(policy && typeof policy === "object", "expected the check presentation policy");
+    assert.ok(Array.isArray(policy.check) && policy.check.length > 0 &&
+      new Set(policy.check).size === policy.check.length && policy.check.every(flag => typeof flag === "string"));
+    assert.equal(typeof policy.check_pinned, "boolean");
+    assert.equal(typeof policy.check_verified, "boolean");
+    delete raw[field];
+    await writeFile(join(output, "check-policy.mts"),
+      `import type {CheckRequest} from "./check-request.mjs";
+` +
+      `type Flags = keyof Extract<CheckRequest, {operation:"check"}>;
+` +
+      `export const checkPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<CheckRequest["operation"], boolean | readonly Flags[]>>;
 `,
       {flag: "wx"});
   }

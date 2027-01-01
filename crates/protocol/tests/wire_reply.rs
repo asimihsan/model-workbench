@@ -279,6 +279,10 @@ fn check_request_schema_keeps_branch_specific_options_and_canonical_work() {
         .find(|entry| entry.name == "wire-check-request")
         .unwrap();
     let schema: Value = serde_json::from_slice(&root.bytes().unwrap()).unwrap();
+    assert_eq!(
+        schema["x-workbench-presentation-policy"],
+        json!({"check": ["include_trace", "include_instance"], "check_pinned": false, "check_verified": true}),
+    );
     let options = &schema["$defs"]["CheckOptions"];
     assert_eq!(options["type"], "object");
     assert_eq!(options["additionalProperties"], false);

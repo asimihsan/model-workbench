@@ -14,7 +14,7 @@ const request = {operation: "check_all", solver: "exhaustive", work_limit: "5000
 
 const policy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'";
 
-async function checkAll(page, mutation = "") {
+async function callTool(page, input, mutation = "") {
   await page.route("**/study-transport-test", route => route.fulfill({
     body: "<!DOCTYPE html><title>Shared safety Tool Worker</title>",
     contentType: "text/html",
@@ -31,11 +31,11 @@ async function checkAll(page, mutation = "") {
     worker.onerror = event => { worker.terminate(); reject(new Error(event.message)); };
     worker.onmessage = ({data}) => { worker.terminate(); resolve(data); };
     worker.postMessage(input);
-  }), request);
+  }), input);
 }
 
 test("packaged tool Worker validates a real typed shared group", {tag: "@study-transport"}, async ({page}) => {
-  const result = await checkAll(page);
+  const result = await callTool(page, request);
   expect(result.status).toBe("checked");
   expect(result.shared_groups).toBe("1");
   expect(result.rows.map(row => [row.query.property, row.report.result.verdict])).toEqual([
@@ -48,7 +48,7 @@ for (const limit of ["output_bytes", null]) {
     {tag: "@study-transport"}, async ({page}) => {
       const error = {kind: "cutoff", message: "test allowance", span: null,
         ...(limit === null ? {} : {limit})};
-      const result = await checkAll(page, `
+      const result = await callTool(page, request, `
         const execute = WorkbenchSession.prototype.execute;
         WorkbenchSession.prototype.execute = function (text) {
           if (JSON.parse(text).operation === "study_safety_batch") {
@@ -62,3 +62,19 @@ for (const limit of ["output_bytes", null]) {
       if (!limit) expect(result.kind).toBe("cutoff");
     });
 }
+
+test("packaged tool Worker keeps compact checks with multi-megabyte artifacts",
+  {tag: "@study-transport"}, async ({page}) => {
+    const longAction = "a".repeat(220000);
+    const source = "model Counter { enum Tick { T } var x: Seq<Tick, 40> init { x == [] } " +
+      `action ${longAction}() when length(x) < 40 { x := append(x, T) } ` +
+      "invariant Miss = not (length(x) == 40) scenario S {} check Miss in S }";
+    const input = {operation: "check", source, scenario: "S", property: "Miss",
+      options: {work_limit: "5000000", generation: "auto", execution: "auto"}};
+    const summary = await callTool(page, input);
+    expect(summary.status).toBe("checked");
+    expect(summary.outcome).toBe("violation");
+    expect(summary.trace).toBeUndefined();
+    const attachment = await callTool(page, {...input, include_trace: true});
+    expect(attachment).toEqual({status: "output_limit"});
+  });

@@ -2,8 +2,8 @@
 //! All semantic `u64` quantities use decimal strings, including work limits.
 use crate::{CheckOptions, Diagnostic, DiagnosticKind};
 use model_workbench_protocol::wire::check::{
-    CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PinnedCheckArguments,
-    VerifiedCheckArguments,
+    CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
+    PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
@@ -286,23 +286,22 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             work_limit,
             storage,
         ),
-        Request::Check(OrdinaryCheckArguments {
-            include_trace,
-            include_instance,
-            source,
-            scenario,
-            property,
-            options,
-        }) => {
+        Request::Check(request) => {
+            let receipt = request.requires_presentation();
+            let OrdinaryCheckArguments {
+                include_trace,
+                include_instance,
+                source,
+                scenario,
+                property,
+                options,
+            } = request;
             let document = session.document(&source)?;
             let options = check_options(options, storage);
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
             let report =
                 ordinary::present(report, Some(&options), include_trace, include_instance)?;
-            return Ok(EngineReport::Json {
-                report,
-                receipt: include_trace || include_instance,
-            });
+            return Ok(EngineReport::Json { report, receipt });
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch(batch) => {
@@ -338,7 +337,11 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &instance,
                 &check_options(options, storage),
             )?;
-            ordinary::present(report, None, false, false)
+            let report = ordinary::present(report, None, false, false)?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: PINNED_CHECK_PRESENTATION,
+            });
         }
         Request::CheckVerified(VerifiedCheckArguments {
             source,
@@ -359,7 +362,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             )?;
             return Ok(EngineReport::Json {
                 report,
-                receipt: true,
+                receipt: VERIFIED_CHECK_PRESENTATION,
             });
         }
         Request::Contrast {

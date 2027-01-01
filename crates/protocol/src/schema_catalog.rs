@@ -407,7 +407,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "wire-check-request",
-        for_deserialize::<crate::wire::check::CheckRequest<'static>>,
+        crate::wire::check::request_schema,
         Deserialize,
         Native,
         false

@@ -58,6 +58,37 @@ pub struct OrdinaryCheckArguments<'a> {
     pub include_instance: bool,
 }
 
+macro_rules! ordinary_presentation_policy {
+    ($($flag:ident),+ $(,)?) => {
+        #[cfg(feature = "report-schema")]
+        const ORDINARY_PRESENTATION_FLAGS: &[&str] = &[$(stringify!($flag)),+];
+
+        impl OrdinaryCheckArguments<'_> {
+            pub fn requires_presentation(&self) -> bool {
+                $(self.$flag)||+
+            }
+        }
+    };
+}
+
+ordinary_presentation_policy!(include_trace, include_instance);
+pub const PINNED_CHECK_PRESENTATION: bool = false;
+pub const VERIFIED_CHECK_PRESENTATION: bool = true;
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn request_schema() -> schemars::Schema {
+    let mut schema = crate::report_schema::for_deserialize::<CheckRequest<'static>>();
+    schema.insert(
+        "x-workbench-presentation-policy".into(),
+        serde_json::json!({
+            "check": ORDINARY_PRESENTATION_FLAGS,
+            "check_pinned": PINNED_CHECK_PRESENTATION,
+            "check_verified": VERIFIED_CHECK_PRESENTATION,
+        }),
+    );
+    schema
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

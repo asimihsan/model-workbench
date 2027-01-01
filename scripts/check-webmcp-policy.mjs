@@ -274,10 +274,17 @@ export async function checkPolicy(page, source, packages, fair) {
   const reverse = async route => {
     const worker = await route.fetch();
     const script = await worker.text();
-    const original = "session.execute(JSON.stringify(request))";
-    if (!script.includes(original)) throw Error("Missing tool execution");
-    await route.fulfill({response:worker,body:script.replaceAll(original,
-      "session.execute(JSON.stringify({...request,options:{...request.options,symmetry:{keys:['version','name']}}}))")});
+    await route.fulfill({response:worker,body:script + `
+      const executeForCanonicalOrder = WorkbenchSession.prototype.execute;
+      WorkbenchSession.prototype.execute = function (text) {
+        const request = JSON.parse(text);
+        if (request.operation === "check" && request.options?.symmetry?.keys?.join(",") === "name,version") {
+          request.options.symmetry.keys.reverse();
+          return executeForCanonicalOrder.call(this,JSON.stringify(request));
+        }
+        return executeForCanonicalOrder.call(this,text);
+      };
+    `});
   };
   await page.context().route(path,reverse);
   try {

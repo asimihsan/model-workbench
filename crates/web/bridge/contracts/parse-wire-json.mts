@@ -1,21 +1,36 @@
+function whitespace(character: string | undefined): boolean {
+  return character === " " || character === "\t" || character === "\r" || character === "\n";
+}
+
 export function parseWireJson(raw: string): unknown {
   const reply: unknown = JSON.parse(raw);
   const objects: Set<string>[] = [];
-  // The native parser has checked the syntax. Walk the raw string tokens so
-  // repeated keys cannot disappear before validation, even when escaped.
-  const tokens = /"(?:[^"\\]|\\[\s\S])*"([ \t\r\n]*:)?|[{}]/g;
-  for (const match of raw.matchAll(tokens)) {
-    const token = match[0];
-    const colon = match[1];
-    if (token === "{") {
-      objects.push(new Set());
-    } else if (token === "}") {
-      objects.pop();
-    } else if (colon !== undefined) {
-      const key: string = JSON.parse(token.slice(0, -colon.length));
-      const object = objects.at(-1);
-      if (!object || object.has(key)) throw new TypeError("Duplicate key in engine reply");
-      object.add(key);
+  // JSON.parse checks the syntax first. Scan original keys without a regular
+  // expression stack, even when a quoted artifact is several megabytes long.
+  for (let index = 0; index < raw.length; index++) {
+    switch (raw[index]) {
+      case "{":
+        objects.push(new Set());
+        break;
+      case "}":
+        objects.pop();
+        break;
+      case '"': {
+        const start = index++;
+        while (raw[index] !== '"') {
+          if (raw[index] === "\\") index++;
+          index++;
+        }
+        const end = index + 1;
+        let next = end;
+        while (whitespace(raw[next])) next++;
+        if (raw[next] !== ":") break;
+        const key: string = JSON.parse(raw.slice(start, end));
+        const object = objects.at(-1);
+        if (!object || object.has(key)) throw new TypeError("Duplicate key in engine reply");
+        object.add(key);
+        break;
+      }
     }
   }
   return reply;

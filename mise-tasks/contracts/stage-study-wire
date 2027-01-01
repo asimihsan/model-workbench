@@ -16,22 +16,30 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write wire-reply "$working/wire-reply.json"
 "${exporter[@]}" write wire-describe-request "$working/describe-request.json"
 "${exporter[@]}" write wire-describe-reply "$working/describe-reply.json"
-node "$bridge/contracts/generate-study-wire.mjs" "$working"
+"${exporter[@]}" write wire-check-request "$working/check-request.json"
+"${exporter[@]}" write wire-ordinary-check-reply "$working/ordinary-check-reply.json"
+"${exporter[@]}" write wire-verified-check-reply "$working/verified-check-reply.json"
+node "$bridge/contracts/generate-wire-transport.mjs" "$working"
 cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
   "$bridge/describe/"{describe-transport.mts,describe-types.mts} \
+  "$bridge/check/"{check-transport.mts,check-types.mts} \
   "$bridge/contracts/parse-wire-json.mts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts}
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts}
 (
   cd -- "$working"
   for family in study describe; do
     bun build "$family-transport.mts" --outfile "$family-transport.mjs" --format esm --target browser
   done
+  bun build check-transport.mts --outfile check-transport.mjs --format esm --target browser \
+    --external ./validate-ordinary-check-reply.mjs --external ./validate-verified-check-reply.mjs
 )
 WORKBENCH_STUDY_WIRE="$working/study-transport.mjs" node --test scripts/study-transport.test.mjs
 WORKBENCH_DESCRIBE_WIRE="$working/describe-transport.mjs" node --test scripts/describe-transport.test.mjs
+WORKBENCH_CHECK_WIRE="$working/check-transport.mjs" node --test scripts/check-transport.test.mjs
 if [[ $# -eq 1 ]]; then
-  for family in study describe; do
+  for family in study describe check; do
     cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
   done
+  cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs "$1/"
 fi

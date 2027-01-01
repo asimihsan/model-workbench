@@ -103,13 +103,20 @@ async function resolveBundle({entry,bundle}, session) {
 // Check the original response before selecting fields for any tool,
 // whether the check runs alone or as a row of a larger investigation.
 async function engineReply(session,request) {
+  if (request.operation === "check" || request.operation === "check_verified" ||
+      request.operation === "check_pinned") {
+    const {checkReply} = await import("./check-transport.js");
+    const result = await checkReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   const raw = session.execute(JSON.stringify(request));
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);
-  if (reply.ok && (request.operation === "inspect_fairness" ||
-      request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
-      session.presentation_sha256() !== await digest(raw)) throw Error();
-  return {raw,reply,receipt};
+  const requiresDigest = reply.ok && (request.operation === "inspect_fairness" ||
+      request.operation === "contrast" || receipt);
+  const presentationSha256 = requiresDigest ? session.presentation_sha256() : undefined;
+  if (requiresDigest && presentationSha256 !== await digest(raw)) throw Error();
+  return {raw,reply,receipt,presentationSha256};
 }
 
 // Reuse one parsed document and the same evidence checks as individual calls.
@@ -254,9 +261,9 @@ self.onmessage = async ({data}) => {
       const {describe} = await import("./describe-transport.js");
       result = await describe(session,request,sourceHash,digest);
     } else {
-      const {raw,reply,receipt} = await engineReply(session,request);
+      const {raw,reply,receipt,presentationSha256} = await engineReply(session,request);
       if (reply.ok && receipt) {
-        const packet = {raw,presentation_sha256:session.presentation_sha256()};
+        const packet = {raw,presentation_sha256:presentationSha256};
         // Structured clone transfers raw JSON as a string. Serializing the
         // packet again would count escaping that never crosses this boundary.
         // The receiver also bounds the actual tool result after verification.
