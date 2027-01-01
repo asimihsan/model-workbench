@@ -14,10 +14,7 @@ pub mod v1 {
     /// The producer always emits nullable fields, including the pin digest.
     #[cfg(feature = "report-schema")]
     pub fn inspection_schema() -> schemars::Schema {
-        schemars::generate::SchemaSettings::draft2020_12()
-            .for_serialize()
-            .into_generator()
-            .into_root_schema_for::<Inspection<'static>>()
+        crate::report_schema::for_serialize::<Inspection<'static>>()
     }
 
     /// One configuration's grounded directives. Inspection does not run a check.

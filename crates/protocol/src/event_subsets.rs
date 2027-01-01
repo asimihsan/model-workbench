@@ -102,23 +102,17 @@ pub enum MatchedOutcome {
 /// Draft 2020-12 schema for the `events` field of an event sensitivity v1 report.
 #[cfg(feature = "report-schema")]
 pub fn schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<EventSummary>()
+    crate::report_schema::for_deserialize::<EventSummary>()
 }
 
 /// Draft 2020-12 schema for the `event_comparisons` field of a v2 report.
 #[cfg(feature = "report-schema")]
 pub fn comparisons_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<Vec<EventComparison>>()
+    crate::report_schema::for_deserialize::<Vec<EventComparison>>()
 }
 
 /// Draft 2020-12 schema for the `event_parameter` field of a v2 report.
 #[cfg(feature = "report-schema")]
 pub fn parameter_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<EventParameterSummary>()
+    crate::report_schema::for_deserialize::<EventParameterSummary>()
 }

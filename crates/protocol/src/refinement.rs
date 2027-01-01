@@ -167,14 +167,10 @@ fn invalid() -> serde_json::Error {
 
 #[cfg(feature = "report-schema")]
 pub fn schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<Report<'static>>()
+    crate::report_schema::for_deserialize::<Report<'static>>()
 }
 
 #[cfg(feature = "report-schema")]
 pub fn mapping_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<MappingDocument>()
+    crate::report_schema::for_deserialize::<MappingDocument>()
 }

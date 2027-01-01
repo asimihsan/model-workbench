@@ -53,7 +53,5 @@ pub struct FailureLocation {
 /// Draft 2020-12 schema for the `subsets` field of a sensitivity v3 report.
 #[cfg(feature = "report-schema")]
 pub fn schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<SubsetSummary>()
+    crate::report_schema::for_deserialize::<SubsetSummary>()
 }

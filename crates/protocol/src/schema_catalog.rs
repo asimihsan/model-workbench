@@ -7,11 +7,12 @@ use crate::{
         v3::{ActionActivity, QualityReport},
     },
     recording::{ExternalRecording, ObservationMapping, RecordingCheck},
+    report_schema::for_deserialize,
     review::{
         comparison::ComparisonInventory, scoped::ScopedInventory, verification::Verification,
     },
 };
-use schemars::{JsonSchema, Schema, generate::SchemaSettings};
+use schemars::Schema;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -54,13 +55,6 @@ impl Entry {
     }
 }
 
-fn reference_schema<T: JsonSchema>() -> Schema {
-    SchemaSettings::draft2020_12()
-        .for_deserialize()
-        .into_generator()
-        .into_root_schema_for::<T>()
-}
-
 macro_rules! root {
     (@reference) => { false };
     (@reference $reference:literal) => { $reference };
@@ -96,56 +90,56 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "recording",
-        reference_schema::<ExternalRecording>,
+        for_deserialize::<ExternalRecording>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "recording-mapping",
-        reference_schema::<ObservationMapping>,
+        for_deserialize::<ObservationMapping>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "recording-report",
-        reference_schema::<RecordingCheck>,
+        for_deserialize::<RecordingCheck>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "operation-mapping-v1",
-        reference_schema::<crate::recording::operations::OperationMapping>,
+        for_deserialize::<crate::recording::operations::OperationMapping>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "operation-recording-check-v1",
-        reference_schema::<crate::recording::operations::OperationRecordingCheck>,
+        for_deserialize::<crate::recording::operations::OperationRecordingCheck>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "quality-manifest",
-        reference_schema::<Manifest>,
+        for_deserialize::<Manifest>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "quality-action-activity",
-        reference_schema::<ActionActivity>,
+        for_deserialize::<ActionActivity>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "quality-report",
-        reference_schema::<QualityReport>,
+        for_deserialize::<QualityReport>,
         Deserialize,
         Native,
         true
@@ -159,7 +153,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "fairness-evidence-v1",
-        reference_schema::<fairness::relaxation::SelectedEvidence>,
+        for_deserialize::<fairness::relaxation::SelectedEvidence>,
         Deserialize,
         Native,
         true
@@ -181,14 +175,14 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "replay-fairness-v1",
-        reference_schema::<crate::replay_fairness::Explanation>,
+        for_deserialize::<crate::replay_fairness::Explanation>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "loop-shortening-v1",
-        reference_schema::<crate::shortening::Report>,
+        for_deserialize::<crate::shortening::Report>,
         Deserialize,
         Native,
         true
@@ -202,7 +196,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "replay-disabling-v1",
-        reference_schema::<crate::replay_fairness::Disabling>,
+        for_deserialize::<crate::replay_fairness::Disabling>,
         Deserialize,
         Native,
         true
@@ -245,14 +239,14 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "property-observations-v1",
-        reference_schema::<crate::property_observations::Report>,
+        for_deserialize::<crate::property_observations::Report>,
         Deserialize,
         Native,
         false
     ),
     root!(
         "property-influence-v1",
-        reference_schema::<crate::property_influence::Report>,
+        for_deserialize::<crate::property_influence::Report>,
         Deserialize,
         Native,
         false
@@ -273,7 +267,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "portable-reduced-safety-v1",
-        reference_schema::<crate::reduced_safety::portable::Run<'static>>,
+        for_deserialize::<crate::reduced_safety::portable::Run<'static>>,
         Deserialize,
         Native,
         true
@@ -329,56 +323,56 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "distinguishing-schedule-v1",
-        reference_schema::<contrast::distinguish::Report<'static>>,
+        for_deserialize::<contrast::distinguish::Report<'static>>,
         Deserialize,
         Native,
         false
     ),
     root!(
         "distinguishing-lasso-v1",
-        reference_schema::<contrast::distinguish_temporal::Report<'static>>,
+        for_deserialize::<contrast::distinguish_temporal::Report<'static>>,
         Deserialize,
         Native,
         false
     ),
     root!(
         "skill-manifest-v1",
-        reference_schema::<crate::skill::Manifest<'static>>,
+        for_deserialize::<crate::skill::Manifest<'static>>,
         Deserialize,
         Native,
         false
     ),
     root!(
         "review-inventory-v1",
-        reference_schema::<crate::review::Inventory<'static>>,
+        for_deserialize::<crate::review::Inventory<'static>>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "review-inventory-v2",
-        reference_schema::<crate::review::conformance::ConformanceInventory<'static>>,
+        for_deserialize::<crate::review::conformance::ConformanceInventory<'static>>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "review-inventory-v3",
-        reference_schema::<ComparisonInventory<'static>>,
+        for_deserialize::<ComparisonInventory<'static>>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "review-inventory-v4",
-        reference_schema::<ScopedInventory<'static>>,
+        for_deserialize::<ScopedInventory<'static>>,
         Deserialize,
         Native,
         true
     ),
     root!(
         "review-verification-v1",
-        reference_schema::<Verification>,
+        for_deserialize::<Verification>,
         Deserialize,
         Native,
         true

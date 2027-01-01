@@ -21,6 +21,8 @@ pub mod reduction_plan;
 pub mod refinement;
 pub mod replay_fairness;
 pub mod replay_guards;
+#[cfg(feature = "report-schema")]
+mod report_schema;
 pub mod review;
 mod row_stream;
 pub mod rule_subsets;

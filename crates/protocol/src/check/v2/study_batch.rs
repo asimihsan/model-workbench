@@ -10,10 +10,7 @@ pub const STUDY_BATCH_MAX_ROWS: usize = 8;
 
 #[cfg(feature = "report-schema")]
 pub fn study_batch_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<StudyBatchReport<'static>>()
+    crate::report_schema::for_serialize::<StudyBatchReport<'static>>()
 }
 
 #[derive(Debug, Serialize, Deserialize)]

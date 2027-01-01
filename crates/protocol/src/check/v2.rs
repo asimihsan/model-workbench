@@ -84,17 +84,11 @@ pub struct CheckStatistics {
 /// Generate the version 2 single-check serialization schema.
 #[cfg(feature = "report-schema")]
 pub fn single_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<Report<'static>>()
+    crate::report_schema::for_serialize::<Report<'static>>()
 }
 
 /// Generate the version 2 batch serialization schema.
 #[cfg(feature = "report-schema")]
 pub fn batch_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<Envelope<'static>>()
+    crate::report_schema::for_serialize::<Envelope<'static>>()
 }

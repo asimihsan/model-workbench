@@ -12,9 +12,7 @@ pub struct EffectSuppression {
 /// Draft 2020-12 schema for the `effect_suppression` selector in a derived row.
 #[cfg(feature = "report-schema")]
 pub fn effect_suppression_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<EffectSuppression>()
+    crate::report_schema::for_deserialize::<EffectSuppression>()
 }
 
 /// Scope and per-setting results for a single tested rule removal or pair.
@@ -70,7 +68,5 @@ pub enum MeasureChange {
 /// Draft 2020-12 schema for the `rule_removals` field of a v4 report.
 #[cfg(feature = "report-schema")]
 pub fn rule_removals_schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<Vec<RuleRemovalComparison>>()
+    crate::report_schema::for_deserialize::<Vec<RuleRemovalComparison>>()
 }

@@ -179,8 +179,5 @@ impl Report<'static> {
 
 #[cfg(feature = "report-schema")]
 pub fn schema() -> schemars::Schema {
-    schemars::generate::SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<Report<'static>>()
+    crate::report_schema::for_serialize::<Report<'static>>()
 }
