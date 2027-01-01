@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_BUNDLE_WIRE;
-assert.ok(path, "run contracts:stage-study-wire to stage bundle transport");
-const {bundleReply} = await import(pathToFileURL(path).href);
-const manifest = {schema:"model-workbench/source-bundle/v1",
-  sources:[{id:"app",source:"model Example {}\n",requires:[]}]};
-const success = {ok:true,report:{kind:"resolved_bundle",source:"model Example {}\n"}};
-const duplicate = {ok:false,error:{kind:"input",message:"duplicate JSON key",span:null}};
+import {bundleReply} from "./bundle-transport.mjs";
+import type {WireOperationMap} from "./wire-operation-map.mjs";
 
-function engine(packet) {
+type BundleOperation = WireOperationMap["resolve_bundle"];
+type TestEngine = Parameters<typeof bundleReply>[0] & {sent: string | null};
+
+const manifest = {schema:"model-workbench/source-bundle/v1",
+  sources:[{id:"app",source:"model Example {}\n",requires:[]}]} satisfies BundleOperation["request"]["bundle"];
+const success = {ok:true,report:{kind:"resolved_bundle",source:"model Example {}\n"}} satisfies BundleOperation["reply"];
+const duplicate = {ok:false,error:{kind:"input",message:"duplicate JSON key",span:null}} satisfies BundleOperation["reply"];
+
+function engine(packet: unknown): TestEngine {
   return {
     sent:null,
     execute(input) { this.sent = input; return JSON.stringify(packet); },
@@ -34,8 +36,10 @@ test("non-JSON never reaches the engine and duplicate-key diagnostics keep exact
   assert.equal(await bundleReply(session,"app","{",digest),undefined);
   assert.equal(session.sent,null);
   const raw = JSON.stringify(manifest).replace('"id":"app"','"id":"app","id":"app"');
-  assert.deepEqual((await bundleReply(session,"app",raw,digest)).reply,duplicate);
-  assert.ok(session.sent.includes(raw));
+  const resolved = await bundleReply(session,"app",raw,digest);
+  assert.ok(resolved);
+  assert.deepEqual(resolved.reply,duplicate);
+  assert.ok((session.sent ?? "").includes(raw));
   await assert.rejects(bundleReply(engine(success),"app",'{"schema":"unknown","sources":[]}',digest),
     /Invalid bundle request/);
 });
