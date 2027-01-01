@@ -52,8 +52,8 @@ export function compactJson(text: string): unknown {
       return value;
     });
     // Reject duplicate keys and numbers or string escapes that normalize.
-    if (JSON.stringify(parsed) === text) return parsed;
+    return JSON.stringify(parsed) === text ? parsed : undefined;
   } catch {
-    return;
+    return undefined;
   }
 }

@@ -11,7 +11,7 @@ export function describeRequest(value: unknown): DescribeRequest | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       Object.keys(value).some(key => !Object.hasOwn(describeInputSchema.properties,key))) return;
   const args = value as Record<string, unknown>;
-  const source = Object.hasOwn(args,"source") ? args.source : undefined;
+  const source = Object.hasOwn(args,"source") ? args["source"] : undefined;
   // Reject over-budget input before Ajv or TextEncoder scans the string.
   if (typeof source !== "string" || source.length > maxSourceLength) return;
   const snapshot: Record<string, unknown> = {source};

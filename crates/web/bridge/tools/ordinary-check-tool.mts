@@ -12,9 +12,9 @@ export function ordinaryCheckRequest(value: unknown): Extract<CheckRequest, {ope
   if (!snapshot) return;
 
   if (Object.hasOwn(snapshot,"canonical_keys")) {
-    const keys = ownTextList(snapshot.canonical_keys,keyList);
+    const keys = ownTextList(snapshot["canonical_keys"],keyList);
     if (!keys) return;
-    snapshot.canonical_keys = keys;
+    snapshot["canonical_keys"] = keys;
   }
   if (!validate(snapshot) || !validTextFields(snapshot,textLimits)) return;
 
