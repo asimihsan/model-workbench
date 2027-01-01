@@ -2,4 +2,4 @@
 #MISE description="Measure published continuation choices and branch checks with a trusted local package"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-node crates/web/bridge/continuation-benchmark.mjs "$@"
+node crates/web/bridge/benchmarks/continuation-benchmark.mts "$@"

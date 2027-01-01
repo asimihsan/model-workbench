@@ -103,7 +103,8 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../crates/web/bridge/benchmarks/solver-benchmark.mts",
-    "../../crates/web/bridge/benchmarks/ben-or-benchmark.mts"
+    "../../crates/web/bridge/benchmarks/ben-or-benchmark.mts",
+    "../../crates/web/bridge/benchmarks/continuation-benchmark.mts"
   ]
 }
 JSON
