@@ -1,5 +1,5 @@
 // Recorded Durable Inbox submit and delivery prefixes, checked by the native CLI.
-// See check-browser-source-load.spec.mjs for independent live fixture generation.
+// See check-browser-source-load.spec.mts for independent live fixture generation.
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";

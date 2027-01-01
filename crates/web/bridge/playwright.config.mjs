@@ -6,7 +6,7 @@ const output = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0"
 export default defineConfig({
   testDir: "../../../scripts",
   testMatch: [
-    "check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs",
+    "check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mts",
     "check-browser-recorded-operation.spec.mts", "check-browser-worker-transport.spec.mts",
     "check-browser-study-transport.spec.mts",
   ],

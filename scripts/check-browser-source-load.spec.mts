@@ -1,13 +1,32 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {DescribeRequest} from "@workbench/describe-request";
 import { registerRecordingSourceCases } from "./browser-recording-source-cases.mts";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
-const { test, expect } = require("@playwright/test");
+const { test, expect }: typeof playwright = require("@playwright/test");
+
+const describeOperation = "describe" satisfies DescribeRequest["operation"];
+
+declare global {
+  interface Window {
+    renderFinished?: boolean;
+    choiceRefresh: {
+      hold(): void;
+      held(): number;
+      sources(): DescribeRequest["source"][];
+      operations(): string[];
+      release(): void;
+    };
+  }
+}
 
 // Hold the Rust edit debounce without affecting UI rendering, fetches, or Worker timers.
-function holdEditDebounce(initiallyHeld) {
+function holdEditDebounce(initiallyHeld: boolean): string {
+  return `(function holdEditDebounce(initiallyHeld) {
   const schedule = window.setTimeout.bind(window);
   const cancel = window.clearTimeout.bind(window);
   const held = new Map();
@@ -33,7 +52,7 @@ function holdEditDebounce(initiallyHeld) {
     if (typeof message === "string") {
       const request = JSON.parse(JSON.parse(message).request);
       operations.push(request.operation);
-      if (request.operation === "describe") descriptions.push(request.source);
+      if (request.operation === "${describeOperation}") descriptions.push(request.source);
     }
     return post.call(this, message, ...args);
   };
@@ -50,10 +69,11 @@ function holdEditDebounce(initiallyHeld) {
       }
     },
   };
+})(${JSON.stringify(initiallyHeld)});`;
 }
 
 test("editor run shortcut leaves pending policy refresh intact", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=rollback");
   await page.locator("#scenario").selectOption("reorderable");
   await page.locator("#property").selectOption("ConvergedWhenQuiescent");
@@ -74,7 +94,7 @@ test("editor run shortcut leaves pending policy refresh intact", async ({ page }
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(() => page.evaluate(() => window.renderFinished)).toBe(true);
   expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(1);
-  expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual(["describe"]);
+  expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual([describeOperation]);
   await page.evaluate(() => window.choiceRefresh.release());
   await expect(settings).toContainText("order = Fifo");
   await expect(choices.locator("[aria-pressed=true]")).toHaveCount(2);
@@ -84,7 +104,7 @@ test("editor run shortcut leaves pending policy refresh intact", async ({ page }
 });
 
 test("catalog and exact local source populate choices without waiting for typing", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=order-delivery");
   await expect(page.locator("#example")).toHaveValue("order-delivery");
   await expect(page.locator("#run")).toBeEnabled();
@@ -100,12 +120,12 @@ test("catalog and exact local source populate choices without waiting for typing
   await expect(page.locator("#property")).toHaveValue("Valid");
   await expect(page.locator("#run")).toBeEnabled();
   expect(await page.evaluate(() => window.choiceRefresh.sources())).toEqual([...before, uploaded]);
-  expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual(["describe", "describe"]);
+  expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual([describeOperation, describeOperation]);
   expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(0);
 });
 
 test("opening a model rejects invalid UTF-8 and preserves a valid file's leading BOM", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=order-delivery");
   await expect(page.locator("#run")).toBeEnabled();
   const before = await page.evaluate(() => window.choiceRefresh.sources());
@@ -128,7 +148,7 @@ test("opening a model rejects invalid UTF-8 and preserves a valid file's leading
 });
 
 test("typing requests one description for the final source after the debounce", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, false);
+  await page.addInitScript(holdEditDebounce(false));
   await page.goto("?example=order-delivery");
   await expect(page.locator("#run")).toBeEnabled();
   const [initial] = await page.evaluate(() => window.choiceRefresh.sources());
@@ -147,11 +167,12 @@ test("typing requests one description for the final source after the debounce", 
   const descriptions = await page.evaluate(() => window.choiceRefresh.sources());
   expect(descriptions).toHaveLength(2);
   expect(descriptions[0]).toBe(initial);
+  assert(initial !== undefined && descriptions[1] !== undefined);
   expect(descriptions[1].trimEnd()).toBe(`${initial.trimEnd()}\n// first edit\n// second edit`);
 });
 
 test("quality report selects its exact source range and becomes stale after edits", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=order-delivery");
   await expect(page.locator("#run")).toBeEnabled();
   const condition = "true implies true";
@@ -166,25 +187,27 @@ test("quality report selects its exact source range and becomes stale after edit
 
 
   const start = Buffer.byteLength(source.slice(0, source.indexOf(condition)));
+  // Build this saved-report control independently from the product coverage reader.
+  const probe = {
+    id: "antecedent", kind: "branch", scenario: "S", property: "Safe",
+    status: "cutoff",
+    diagnostic: { kind: "cutoff", message: "Work limit reached", span: null } as {kind: string; message: string; span: null} | null,
+    expect: { kind: "holds_with_visited_arms", arms: [1] }, judgement: "unresolved", reason: "cutoff" as string | null,
+    evidence: {
+      work: "2", work_is_lower_bound: false,
+      selection: { model: "Branches", scenario: "S", property: "Safe", scope: {}, bindings: [] },
+      result: { verdict: "cutoff", states: "1" },
+      branches: { start, end: start + Buffer.byteLength(condition), arm_count: 2, entered_arms: [1], exhaustive: false },
+    },
+  };
   const report = {
     schema: "model-workbench/quality/v3",
     source_sha256: createHash("sha256").update(source).digest("hex"),
     engine: { version: "0.1.0", revision: null },
     status: "cutoff", work: "2", work_limit: "2", work_is_lower_bound: false,
-    probes: [{
-      id: "antecedent", kind: "branch", scenario: "S", property: "Safe",
-      status: "cutoff",
-      diagnostic: { kind: "cutoff", message: "Work limit reached", span: null },
-      expect: { kind: "holds_with_visited_arms", arms: [1] }, judgement: "unresolved", reason: "cutoff",
-      evidence: {
-        work: "2", work_is_lower_bound: false,
-        selection: { model: "Branches", scenario: "S", property: "Safe", scope: {}, bindings: [] },
-        result: { verdict: "cutoff", states: "1" },
-        branches: { start, end: start + Buffer.byteLength(condition), arm_count: 2, entered_arms: [1], exhaustive: false },
-      },
-    }],
+    probes: [probe],
   };
-  const upload = async (data) => page.locator("#coverage-report-file").setInputFiles({
+  const upload = async (data: typeof report) => page.locator("#coverage-report-file").setInputFiles({
     name: "quality.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)),
   });
   await upload(report);
@@ -215,18 +238,18 @@ test("quality report selects its exact source range and becomes stale after edit
   await expect(saved.getByRole("button",show)).toHaveCount(0);
 
   report.status = "complete";
-  report.probes[0].status = "complete";
-  report.probes[0].diagnostic = null;
-  report.probes[0].judgement = "unmet";
-  report.probes[0].reason = "violation";
-  report.probes[0].evidence.result.verdict = "violation";
+  probe.status = "complete";
+  probe.diagnostic = null;
+  probe.judgement = "unmet";
+  probe.reason = "violation";
+  probe.evidence.result.verdict = "violation";
   await upload(report);
   await expect(coverage).toContainText("Saved verdict · violation");
   await expect(coverage).not.toContainText("Reported unreachable arms");
-  report.probes[0].evidence.result.verdict = "holds";
-  report.probes[0].evidence.branches.exhaustive = true;
-  report.probes[0].judgement = "met";
-  report.probes[0].reason = null;
+  probe.evidence.result.verdict = "holds";
+  probe.evidence.branches.exhaustive = true;
+  probe.judgement = "met";
+  probe.reason = null;
   await upload(report);
   await expect(coverage).toContainText("Reported unreachable arms 0.");
   await expect(page.locator("#run")).toBeEnabled();
@@ -246,8 +269,8 @@ test("quality report selects its exact source range and becomes stale after edit
 });
 
 test("open a native quality report for the blocked Rollback example", async ({ page }) => {
-  const fixture = process.env.WORKBENCH_BROWSER_QUALITY_FIXTURE;
-  expect(fixture, "Run mise run check:browser to generate the native quality fixture").toBeTruthy();
+  const fixture = process.env["WORKBENCH_BROWSER_QUALITY_FIXTURE"];
+  assert(fixture, "Run mise run check:browser to generate the native quality fixture");
   await page.goto("?example=rollback");
   await expect(page.locator("#run")).toBeEnabled();
   await page.locator("#source-file").setInputFiles(join(fixture, "blocked.model"));
@@ -268,7 +291,7 @@ test("open a native quality report for the blocked Rollback example", async ({ p
 registerRecordingSourceCases({test, expect});
 
 test("recording controls leave a pending source refresh intact", async ({page})=>{
-  await page.addInitScript(holdEditDebounce,true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=durable-inbox");
   const sample=page.getByRole("button",{name:"Check A · Safe",exact:true});
   const check=page.locator("#check-recording");
@@ -284,11 +307,11 @@ test("recording controls leave a pending source refresh intact", async ({page})=
   await page.evaluate(()=>window.choiceRefresh.release());
   await expect(sample).toBeEnabled();
   await expect(page.locator("#run")).toBeEnabled();
-  expect(await page.evaluate(()=>window.choiceRefresh.operations().at(-1))).toBe("describe");
+  expect(await page.evaluate(()=>window.choiceRefresh.operations().at(-1))).toBe(describeOperation);
 });
 
 test("undo stays in the current model after opening another source", async ({ page }) => {
-  await page.addInitScript(holdEditDebounce, true);
+  await page.addInitScript(holdEditDebounce(true));
   await page.goto("?example=rollback");
   await expect(page.locator("#run")).toBeEnabled();
   const editor = page.locator(".cm-content");
