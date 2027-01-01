@@ -119,7 +119,9 @@ review command reproduces the checks and attachments after validating
 the saved format. A temporal attachment binds the original report's
 bytes and reruns its model evidence. It leaves saved trace files alone.
 The `check-report-contracts` artifact includes field references and the
-native SQLite and service-desk review examples.
+native SQLite and service-desk review examples. To generate the review
+and operation-mapping reference locally, run
+`mise run schemas:reference -- NEW_DIRECTORY review`.
 
 Use `review verify --json` for an automation receipt after reproducing
 the inventory and checking every citation. The receipt carries SHA-256

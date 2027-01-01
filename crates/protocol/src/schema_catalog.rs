@@ -29,13 +29,20 @@ pub enum Encoding {
     SortedWithNewline,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceGroup {
+    Check,
+    Review,
+}
+
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Entry {
     pub name: &'static str,
     pub direction: Direction,
     pub encoding: Encoding,
     pub retained: bool,
-    pub reference: bool,
+    pub reference: Option<ReferenceGroup>,
     pub feature: &'static str,
     #[serde(skip)]
     schema: fn() -> Schema,
@@ -56,9 +63,9 @@ impl Entry {
 }
 
 macro_rules! root {
-    (@reference) => { false };
-    (@reference $reference:literal) => { $reference };
-    ($name:literal, $schema:expr, $direction:ident, $encoding:ident, $retained:literal $(, $reference:literal)?) => {
+    (@reference) => { None };
+    (@reference $reference:ident) => { Some(ReferenceGroup::$reference) };
+    ($name:literal, $schema:expr, $direction:ident, $encoding:ident, $retained:literal $(, $reference:ident)?) => {
         Entry {
             name: $name,
             schema: $schema,
@@ -78,7 +85,7 @@ pub const ENTRIES: &[Entry] = &[
         Serialize,
         SortedWithNewline,
         true,
-        true
+        Check
     ),
     root!(
         "check-all-v2",
@@ -86,7 +93,7 @@ pub const ENTRIES: &[Entry] = &[
         Serialize,
         SortedWithNewline,
         true,
-        true
+        Check
     ),
     root!(
         "recording",
@@ -114,14 +121,16 @@ pub const ENTRIES: &[Entry] = &[
         for_deserialize::<crate::recording::operations::OperationMapping>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "operation-recording-check-v1",
         for_deserialize::<crate::recording::operations::OperationRecordingCheck>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "quality-manifest",
@@ -347,34 +356,39 @@ pub const ENTRIES: &[Entry] = &[
         for_deserialize::<crate::review::Inventory<'static>>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "review-inventory-v2",
         for_deserialize::<crate::review::conformance::ConformanceInventory<'static>>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "review-inventory-v3",
         for_deserialize::<ComparisonInventory<'static>>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "review-inventory-v4",
         for_deserialize::<ScopedInventory<'static>>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
     root!(
         "review-verification-v1",
         for_deserialize::<Verification>,
         Deserialize,
         Native,
-        true
+        true,
+        Review
     ),
 ];

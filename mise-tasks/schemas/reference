@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-#MISE description="Generate v2 check schemas and Markdown field reference"
+#MISE description="Generate check or review schemas and Markdown field references"
 set -euo pipefail
-if [[ $# -ne 1 || -z $1 ]]; then
-  echo "Usage: mise run schemas:reference -- NEW_DIRECTORY" >&2
+if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
+  echo "Usage: mise run schemas:reference -- NEW_DIRECTORY [check|review]" >&2
   exit 2
 fi
 case $1 in
   /*) output=$1 ;;
   *) output="$PWD/$1" ;;
 esac
+cd "${MISE_PROJECT_ROOT:?}"
+selection=$(mise run contracts:list -- "--reference=${2-check}" --names)
+test -n "$selection"
 mkdir -p -- "$(dirname -- "$output")"
 mkdir -- "$output"
-cd "${MISE_PROJECT_ROOT:?}"
-selection=$(mise run contracts:list -- --reference --names)
-test -n "$selection"
 while IFS= read -r schema; do
   mise run schemas:generate -- "$output/$schema.json" "$schema"
   python -B scripts/render_report_schema.py "$output/$schema.json" "$output/$schema.md"

@@ -7,8 +7,8 @@ use std::{
     path::PathBuf,
 };
 
-use clap::{Parser, Subcommand};
-use model_workbench_protocol::schema_catalog::{ENTRIES, Entry};
+use clap::{Parser, Subcommand, ValueEnum};
+use model_workbench_protocol::schema_catalog::{ENTRIES, Entry, ReferenceGroup};
 
 #[path = "schema_export/fairness_report.rs"]
 mod fairness_report;
@@ -26,9 +26,9 @@ struct Cli {
 enum Operation {
     /// List schema roots and export metadata as JSON.
     List {
-        /// List the roots used by the Markdown report reference.
-        #[arg(long)]
-        reference: bool,
+        /// List only the roots used by the selected Markdown reference.
+        #[arg(long, num_args = 0..=1, default_missing_value = "check")]
+        reference: Option<ReferenceFilter>,
         /// Print only root names, one per line.
         #[arg(long)]
         names: bool,
@@ -53,10 +53,20 @@ enum Operation {
     },
 }
 
-fn inventory(reference: bool) -> impl Iterator<Item = &'static Entry> {
+#[derive(Clone, Copy, ValueEnum)]
+enum ReferenceFilter {
+    Check,
+    Review,
+}
+
+fn inventory(reference: Option<ReferenceFilter>) -> impl Iterator<Item = &'static Entry> {
+    let group = reference.map(|filter| match filter {
+        ReferenceFilter::Check => ReferenceGroup::Check,
+        ReferenceFilter::Review => ReferenceGroup::Review,
+    });
     ENTRIES
         .iter()
-        .filter(move |entry| !reference || entry.reference)
+        .filter(move |entry| group.is_none_or(|value| entry.reference == Some(value)))
 }
 
 fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -190,6 +200,42 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_and_review_reference_groups_have_the_expected_roots() {
+        for (argument, expected) in [
+            ("--reference", &["check-v2", "check-all-v2"][..]),
+            (
+                "--reference=review",
+                &[
+                    "operation-mapping-v1",
+                    "operation-recording-check-v1",
+                    "review-inventory-v1",
+                    "review-inventory-v2",
+                    "review-inventory-v3",
+                    "review-inventory-v4",
+                    "review-verification-v1",
+                ][..],
+            ),
+        ] {
+            let arguments =
+                Cli::try_parse_from(["schema_export", "list", argument, "--names"]).unwrap();
+            let Operation::List { reference, names } = arguments.command else {
+                panic!("expected the list command");
+            };
+            assert!(names);
+            assert_eq!(
+                inventory(reference)
+                    .map(|entry| entry.name)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+        assert!(
+            Cli::try_parse_from(["schema_export", "list", "--reference=unknown", "--names"])
+                .is_err()
+        );
+    }
 
     #[test]
     fn export_never_replaces_an_existing_destination() {

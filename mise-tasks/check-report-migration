@@ -212,8 +212,9 @@ PY
 
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
+mise run schemas:reference -- "$temporary/review-reference" review
+cp -- "$temporary/review-reference/"*.{json,md} "$output/schema-evidence/"
 for schema in recording recording-mapping recording-report \
-  review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 review-verification-v1 operation-mapping-v1 operation-recording-check-v1 \
   quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1 \
   refinement-v1 refinement-mapping-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
@@ -221,13 +222,11 @@ for schema in recording recording-mapping recording-report \
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
   fi
 done
-for schema in review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 review-verification-v1 operation-mapping-v1 operation-recording-check-v1; do
-  python -B scripts/render_report_schema.py \
-    "$output/schema-evidence/$schema.json" "$output/schema-evidence/$schema.md"
-done
 if [[ $# -eq 2 ]]; then
   mise run schemas:reference -- "$temporary/fresh-reference"
   diff -r -- "$output/schema-evidence/reference" "$temporary/fresh-reference"
+  mise run schemas:reference -- "$temporary/fresh-review-reference" review
+  diff -r -- "$temporary/review-reference" "$temporary/fresh-review-reference"
 fi
 MODEL_WORKBENCH_REPORT_EVIDENCE="$output" cargo test --locked --offline \
   -p model-workbench-cli --test report_contract schema_artifacts::validate_cli_reports \
