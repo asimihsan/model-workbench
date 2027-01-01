@@ -44,6 +44,7 @@ families=(
   "bundle BUNDLE bundle"
 )
 sources=("$working/wire-operation-types.mts")
+test_sources=()
 cp -- "$bridge/contracts/"{parse-wire-json.mts,wire-operation-types.mts} "$working/"
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
@@ -52,9 +53,25 @@ for row in "${families[@]}"; do
     cp -- "$bridge/$name/$module" "$working/"
     sources+=("$working/$module")
   done
+  test_source="scripts/$name-transport.test"
+  if [[ -f "$test_source.mts" ]]; then
+    if [[ -e "$test_source.mjs" ]]; then
+      echo "Multiple transport tests for $name" >&2
+      exit 1
+    fi
+    cp -- "$test_source.mts" "$working/"
+    test_sources+=("$working/$name-transport.test.mts")
+  fi
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "${sources[@]}"
+# Keep Node types out of the separate browser transport source check above.
+if (( ${#test_sources[@]} )); then
+  node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+    --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
+    --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
+    --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
+fi
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
   name=${family[0]}
@@ -66,20 +83,10 @@ for row in "${families[@]}"; do
     cd -- "$working"
     "${build[@]}"
   )
-  test_source="scripts/$name-transport.test"
-  if [[ -f "$test_source.mts" ]]; then
-    if [[ -e "$test_source.mjs" ]]; then
-      echo "Multiple transport tests for $name" >&2
-      exit 1
-    fi
-    cp -- "$test_source.mts" "$working/"
-    node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-      --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
-      --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
-      --typeRoots "$bridge/node_modules/@types" "$working/$name-transport.test.mts"
+  if [[ -f "$working/$name-transport.test.mts" ]]; then
     node --test "$working/$name-transport.test.mts"
   else
-    env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "$test_source.mjs"
+    env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "scripts/$name-transport.test.mjs"
   fi
 done
 if [[ $# -eq 1 ]]; then
