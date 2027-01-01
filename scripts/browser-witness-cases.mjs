@@ -1,4 +1,4 @@
-import {registerArtifactCases} from "./browser-artifact-cases.mjs";
+import {registerArtifactCases} from "./browser-artifact-cases.mts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 

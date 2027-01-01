@@ -82,7 +82,7 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
-  "files": ["../../scripts/site-lesson-receipts.mts"]
+  "files": ["../../scripts/site-lesson-receipts.mts", "../../scripts/browser-artifact-cases.mts"]
 }
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
