@@ -1,4 +1,20 @@
-export function registerPolicyCases({test,expect,ready,run}) {
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {CheckRequest} from "@workbench/check-request";
+
+type VerifiedCheck = Extract<CheckRequest, {operation: "check_verified"}>;
+type Generation = NonNullable<NonNullable<VerifiedCheck["options"]>["generation"]>;
+// The UI uses "standard" for a request with no verified solver selected.
+type SolverOption = NonNullable<VerifiedCheck["solver"]> | "standard";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page, route?: string): Promise<void>;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+export function registerPolicyCases({test,expect,ready,run}: Hooks) {
   const model = `model Release {
       const approved: Bool
       const notify: Bool
@@ -18,7 +34,7 @@ export function registerPolicyCases({test,expect,ready,run}) {
     for (const [mode,coverage,label,count] of [
       ["generic","labeled","Admissible instances","4"],
       ["projected","projected","Admissible representatives","2"],
-    ]) {
+    ] satisfies [Generation, string, string, string][]) {
       await page.locator("#generation").selectOption(mode);
       await run(page,"instance_not_found");
       await expect(page.locator("#stale-result")).toHaveCount(0);
@@ -65,7 +81,7 @@ export function registerPolicyCases({test,expect,ready,run}) {
     await expect(page.getByRole("button",{name:"Use name and version"})).toHaveCount(0);
   });
 
-  for (const solver of ["auto","standard"]) {
+  for (const solver of (["auto","standard"] satisfies SolverOption[])) {
     test("canonical keys reject a reversed engine request under "+solver, async ({page}) => {
       await page.context().route("**/pkg/engine-worker.js", async route => {
         const worker = await route.fetch();
@@ -92,12 +108,13 @@ export function registerPolicyCases({test,expect,ready,run}) {
     });
   }
 
-  const controls = ["auto","exhaustive","standard"].map(solver => ({solver,substitute:"projected"}));
+  const controls: {solver: SolverOption; substitute: Generation}[] =
+    (["auto","exhaustive","standard"] satisfies SolverOption[]).map(solver => ({solver,substitute:"projected"}));
   controls.push({solver:"auto",substitute:"auto"});
   for (const {solver,substitute} of controls) {
     const owned = substitute === "auto";
     test("generic check rejects "+(owned ? "owned" : "projected")+" evidence under "+solver, async ({page}) => {
-      test.skip(owned && process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0", "Requires the structural solver");
+      test.skip(owned && process.env["WORKBENCH_EXPECT_OWNED_SOLVER"] === "0", "Requires the structural solver");
       await page.context().route("**/pkg/engine-worker.js",async route => {
         const worker = await route.fetch();
         const script = await worker.text();

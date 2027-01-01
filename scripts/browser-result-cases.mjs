@@ -1,7 +1,7 @@
 import { registerReductionCases } from "./browser-reduction-cases.mts";
 import { registerRelaxationCases } from "./browser-relaxation.mjs";
 import { registerFairnessCases } from "./browser-replay-fairness.mjs";
-import { registerPolicyCases } from "./browser-policy-cases.mjs";
+import { registerPolicyCases } from "./browser-policy-cases.mts";
 import { registerChoiceCases } from "./browser-choice-cases.mjs";
 import { registerWitnessCases } from "./browser-witness-cases.mjs";
 import { readFileSync } from "node:fs";
