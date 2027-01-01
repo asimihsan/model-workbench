@@ -5,5 +5,11 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.mts", "../../../scripts/webmcp-summary.test.mts", "../../../scripts/webmcp-inventory.test.mts", "../../../scripts/cli-capabilities.test.mts"]
+  "include": [
+    "*.mts",
+    "../../../scripts/check-wasm-node.mts",
+    "../../../scripts/webmcp-summary.test.mts",
+    "../../../scripts/webmcp-inventory.test.mts",
+    "../../../scripts/cli-capabilities.test.mts"
+  ]
 }

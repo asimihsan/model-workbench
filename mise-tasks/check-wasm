@@ -23,12 +23,12 @@ cargo ${cargo_options[@]+"${cargo_options[@]}"} build --locked --offline --targe
 wasm-bindgen --target nodejs --out-dir "$scratch/pkg" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/debug/model_workbench_wasm.wasm"
 if [[ ${1:-} == --shared-safety ]]; then
   cargo ${cargo_options[@]+"${cargo_options[@]}"} run --locked --offline --quiet -p model-workbench-wasm "${features[@]}" --example shared_safety_fixtures > "$scratch/shared-fixtures.json"
-  node scripts/check-wasm-node.cjs "$scratch/pkg/model_workbench_wasm.js" "$scratch/shared-fixtures.json"
+  node scripts/check-wasm-node.mts "$scratch/pkg/model_workbench_wasm.js" "$scratch/shared-fixtures.json"
   exit
 fi
 if [[ $# -eq 0 ]]; then
   cargo ${cargo_options[@]+"${cargo_options[@]}"} run --locked --offline --quiet -p model-workbench-wasm --example parity_fixtures > "$scratch/fixtures.json"
-  node scripts/check-wasm-node.cjs "$scratch/pkg/model_workbench_wasm.js" "$scratch/fixtures.json"
+  node scripts/check-wasm-node.mts "$scratch/pkg/model_workbench_wasm.js" "$scratch/fixtures.json"
 fi
 cargo ${cargo_options[@]+"${cargo_options[@]}"} run --locked --offline --quiet -p model-workbench-wasm "${features[@]}" --example verified_solver_fixtures > "$scratch/verified-fixtures.json"
-node scripts/check-wasm-node.cjs "$scratch/pkg/model_workbench_wasm.js" "$scratch/verified-fixtures.json"
+node scripts/check-wasm-node.mts "$scratch/pkg/model_workbench_wasm.js" "$scratch/verified-fixtures.json"
