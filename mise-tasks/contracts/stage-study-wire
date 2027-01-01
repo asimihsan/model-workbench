@@ -11,8 +11,10 @@ mkdir -p -- target
 working=$(mktemp -d "$PWD/target/study-wire.XXXXXX")
 trap 'rm -rf -- "$working"' EXIT
 exporter=(cargo run --quiet --locked -p model-workbench-protocol --features report-schema --example schema_export --)
+"${exporter[@]}" wire-operations "$working/wire-operation-roots.json"
 "${exporter[@]}" study-batch-fixture "$working/study-batch-report.json"
 "${exporter[@]}" write wire-study-safety-batch-request "$working/study-batch-request.json"
+"${exporter[@]}" write wire-study-safety-batch-v1 "$working/study-batch-reply.json"
 "${exporter[@]}" write wire-reply "$working/wire-reply.json"
 "${exporter[@]}" write wire-describe-request "$working/describe-request.json"
 "${exporter[@]}" write wire-describe-reply "$working/describe-reply.json"
@@ -41,8 +43,8 @@ families=(
   "recording RECORDING recording-check recording-response recording-continuation"
   "bundle BUNDLE bundle"
 )
-sources=()
-cp -- "$bridge/contracts/parse-wire-json.mts" "$working/"
+sources=("$working/wire-operation-types.mts")
+cp -- "$bridge/contracts/"{parse-wire-json.mts,wire-operation-types.mts} "$working/"
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
   name=${family[0]}

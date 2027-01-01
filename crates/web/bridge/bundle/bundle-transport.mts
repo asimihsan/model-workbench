@@ -1,4 +1,4 @@
-import type {BundleReply} from "./bundle-reply.mjs";
+import type {WireOperationMap} from "./wire-operation-map.mjs";
 import {bundlePresentation} from "./bundle-policy.mjs";
 import {parseWireJson} from "./parse-wire-json.mjs";
 import validRequest from "./validate-bundle-request.mjs";
@@ -11,7 +11,7 @@ interface Engine {
 export async function bundleReply(engine: Engine, entry: string, bundleText: string,
   digest: (raw: string) => Promise<string>): Promise<{
     manifest: unknown;
-    reply: BundleReply;
+    reply: WireOperationMap["resolve_bundle"]["reply"];
   } | undefined> {
   let manifest: unknown;
   try {

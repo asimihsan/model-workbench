@@ -41,6 +41,8 @@ enum Operation {
     FairnessFixture { output: PathBuf },
     /// Export the concrete study safety batch used by the browser bindings pilot.
     StudyBatchFixture { output: PathBuf },
+    /// Export the portable request and reply roots for engine operations.
+    WireOperations { output: PathBuf },
     /// Check one raw fairness fixture per line from stdin.
     CheckFairnessFixture,
     /// Classify one raw relaxation report per line from stdin.
@@ -165,6 +167,12 @@ fn execute(operation: Operation) -> Result<(), Box<dyn Error>> {
         Operation::StudyBatchFixture { output } => {
             let schema = model_workbench_protocol::check::v2::study_batch_schema();
             let mut bytes = serde_json::to_vec_pretty(&schema)?;
+            bytes.push(b'\n');
+            publish(&output, &bytes)?;
+        }
+        Operation::WireOperations { output } => {
+            let mut bytes =
+                serde_json::to_vec_pretty(model_workbench_protocol::wire::WIRE_OPERATION_ROOTS)?;
             bytes.push(b'\n');
             publish(&output, &bytes)?;
         }

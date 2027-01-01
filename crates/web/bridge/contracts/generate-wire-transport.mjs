@@ -9,6 +9,7 @@ const [output, ...other] = process.argv.slice(2);
 assert.ok(output && !other.length, "Usage: generate-wire-transport.mjs OUTPUT_DIRECTORY");
 const roots = [
   {root: "study-batch-report", type: "StudyBatchReport"},
+  {root: "study-batch-reply", type: "StudyBatchReply", native: "WireReply"},
   {root: "study-batch-request", type: "StudyBatchRequest", validator: "validate-study-request"},
   {root: "wire-reply", type: "WireReply", validator: "validate-wire-reply"},
   {root: "bundle-request", type: "BundleRequest", validator: "validate-bundle-request"},
@@ -187,3 +188,42 @@ for (const {root, type, validator, native = type} of roots) {
       {flag: "wx"});
   }
 }
+
+
+const specialRoots = new Map([
+  ["wire-study-safety-batch-request", "study-batch-request"],
+  ["wire-study-safety-batch-v1", "study-batch-reply"],
+]);
+const operations = JSON.parse(await readFile(join(output, "wire-operation-roots.json"), "utf8"));
+assert.ok(Array.isArray(operations) && operations.length > 0, "Missing portable operation inventory");
+
+const imports = new Map();
+const wireTypes = new Map(roots.map(({root, type}) => [root, type]));
+function importFor(catalogRoot) {
+  assert.match(catalogRoot, /^wire-[a-z0-9-]+$/);
+  const root = specialRoots.get(catalogRoot) ?? catalogRoot.slice("wire-".length);
+  const type = wireTypes.get(root);
+  assert.ok(type, `Wire operation root has no transport declaration: ${catalogRoot}`);
+  imports.set(root, type);
+  return type;
+}
+
+const entries = new Map();
+for (const {name, request_root, reply_root} of operations) {
+  assert.match(name, /^[a-z][a-z0-9_]*$/);
+  assert.ok(!entries.has(name), `Duplicate operation: ${name}`);
+  const request = importFor(request_root);
+  const reply = importFor(reply_root);
+  entries.set(name, `  ${JSON.stringify(name)}: {request: RequestOf<${request}, ${JSON.stringify(name)}>; reply: ${reply}};`);
+}
+assert.deepEqual([...imports.keys()].sort(),
+  roots.map(({root}) => root).filter(root => !["wire-reply", "study-batch-report"].includes(root)).sort(),
+  "Unmapped wire transport declarations");
+await writeFile(join(output, "wire-operation-map.d.mts"), [
+  ...Array.from(imports, ([root, type]) => `import type {${type}} from "./${root}.mjs";`),
+  "type RequestOf<T extends {operation: string}, Name extends T[\"operation\"]> = Extract<T, {operation: Name}>;",
+  "export interface WireOperationMap {",
+  ...entries.values(),
+  "}",
+  "",
+].join("\n"), {flag: "wx"});
