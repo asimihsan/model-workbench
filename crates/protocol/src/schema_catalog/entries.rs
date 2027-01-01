@@ -405,6 +405,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-inspect-property-arguments",
+        for_deserialize::<crate::tools::observation::ObservationToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-inspect-reduction-arguments",
         crate::tools::reduction::inspect_schema,
         Deserialize,
@@ -412,8 +419,22 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-invariant-coverage-arguments",
+        for_deserialize::<crate::tools::observation::ObservationToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-ordinary-check-arguments",
         for_deserialize::<crate::tools::ordinary_check::OrdinaryCheckToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-pending-coverage-arguments",
+        for_deserialize::<crate::tools::observation::ObservationToolArguments>,
         Deserialize,
         Native,
         false

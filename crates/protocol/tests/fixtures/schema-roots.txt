@@ -52,8 +52,11 @@ tool-continuation-choices-arguments
 tool-contrast-arguments
 tool-describe-arguments
 tool-inspect-fairness-arguments
+tool-inspect-property-arguments
 tool-inspect-reduction-arguments
+tool-invariant-coverage-arguments
 tool-ordinary-check-arguments
+tool-pending-coverage-arguments
 tool-relax-fairness-arguments
 tool-replay-arguments
 tool-replay-diagram-arguments
