@@ -59,17 +59,14 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
                 | "loop_shortening_v1"
                 | "reduced_safety_v1"
         )
-    ) || (report["kind"] == "description"
-        && (report.get("fairness_groups").is_some() || report.get("reduction_choices").is_some()))
-        || matches!(
-            report["schema"].as_str(),
-            Some(
-                "model-workbench/reduction-plan/v1"
-                    | "model-workbench/recording-check/v1"
-                    | "model-workbench/operation-recording-check/v1"
-            )
+    ) || matches!(
+        report["schema"].as_str(),
+        Some(
+            "model-workbench/reduction-plan/v1"
+                | "model-workbench/recording-check/v1"
+                | "model-workbench/operation-recording-check/v1"
         )
-        || report["kind"] == "contrast"
+    ) || report["kind"] == "contrast"
         || (report["kind"] == "replay" && report.get("fairness").is_some())
 }
 

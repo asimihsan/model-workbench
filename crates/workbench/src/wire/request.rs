@@ -78,21 +78,7 @@ requests! {
         property: String,
         work_limit: crate::WorkUnits,
     },
-    Describe => "describe" {
-        source: String,
-        #[serde(default)]
-        include_variables: bool,
-        #[serde(default)]
-        include_fairness_groups: bool,
-        #[serde(default)]
-        include_reduction_choices: bool,
-        #[serde(default)]
-        include_locations: bool,
-        #[serde(default)]
-        include_action_locations: bool,
-        #[serde(default)]
-        filters: model_workbench_protocol::check::v2::BatchFilters,
-    },
+    Describe => "describe" (model_workbench_protocol::wire::describe::DescribeArguments<'static>),
     #[cfg(feature = "branch-observation-study")]
     InvariantCoverage => "invariant_coverage" {
         source: String,

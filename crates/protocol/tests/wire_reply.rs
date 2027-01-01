@@ -132,3 +132,80 @@ fn shared_batch_requests_require_record_filters_and_a_string_solver() {
         serde_json::from_value::<StudyBatchRequest>(json!(["study_safety_batch", "m", {"scenarios":[],"properties":[]}, true, false, "auto", "0"])).is_err()
     );
 }
+
+#[test]
+fn describe_request_accepts_only_named_records() {
+    use model_workbench_protocol::wire::describe::DescribeRequest;
+
+    for valid in [
+        r#"{"operation":"describe","source":"m"}"#,
+        r#"{"operation":"describe","source":"m","include_variables":false,"filters":{"scenarios":[],"properties":[]}}"#,
+    ] {
+        let request: DescribeRequest<'_> = serde_json::from_str(valid).unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            json!({"operation":"describe","source":"m"})
+        );
+    }
+    for invalid in [
+        r#"["describe", "m"]"#,
+        r#"{"operation":"check","source":"m"}"#,
+        r#"{"operation":"describe","source":"m","include_variables":null}"#,
+        r#"{"operation":"describe","source":"m","filters":[[],[]]}"#,
+        r#"{"operation":"describe","source":"m","filters":null}"#,
+        r#"{"operation":"describe","source":"m","filters":{"scenarios":[],"properties":[],"scenarios":[]}}"#,
+        r#"{"operation":"describe","source":"m","source":"other"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<DescribeRequest<'_>>(invalid).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn describe_schema_roots_export_the_directional_contract() {
+    use model_workbench_protocol::schema_catalog::ENTRIES;
+
+    let export = |name| {
+        let root = ENTRIES.iter().find(|entry| entry.name == name).unwrap();
+        serde_json::from_slice::<Value>(&root.bytes().unwrap()).unwrap()
+    };
+    let request = export("wire-describe-request");
+    let request = request["oneOf"]
+        .as_array()
+        .map_or(&request, |branches| &branches[0]);
+    assert_eq!(request["type"], "object");
+    assert_eq!(request["properties"]["operation"]["const"], "describe");
+    assert!(
+        request["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("source"))
+    );
+    assert!(
+        !request["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("filters"))
+    );
+    assert_eq!(request["additionalProperties"], false);
+
+    let reply = export("wire-describe-reply");
+    let success = &reply["anyOf"][0];
+    assert_eq!(success["properties"]["ok"]["const"], true);
+    let reference = success["properties"]["report"]["$ref"].as_str().unwrap();
+    let report = reply.pointer(reference.strip_prefix('#').unwrap()).unwrap();
+    assert_eq!(report["additionalProperties"], false);
+    assert_eq!(report["required"], json!(["kind", "description"]));
+    for field in [
+        "fairness_groups",
+        "locations",
+        "reduction_choices",
+        "selection",
+        "variables",
+    ] {
+        assert!(report["properties"].get(field).is_some(), "{field}");
+    }
+}

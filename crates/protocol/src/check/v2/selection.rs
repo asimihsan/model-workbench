@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::QueryDescription;
-use crate::WorkUnits;
+use crate::{WorkUnits, strict_json::Strict};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -25,8 +25,9 @@ pub struct BatchSelection<'a> {
 }
 
 /// Positions in the original declaration list, in source order.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct SelectedQueries {
     pub indices: Vec<usize>,
     pub missing_combinations: WorkUnits,
@@ -34,6 +35,16 @@ pub struct SelectedQueries {
 }
 
 impl BatchFilters {
+    pub(crate) fn deserialize_record<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        let Strict(filters) = Strict::deserialize(deserializer)?;
+        if !filters.is_object() {
+            return Err(D::Error::custom("batch filters must be a JSON record"));
+        }
+        Self::deserialize(&filters).map_err(D::Error::custom)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.scenarios.is_empty() && self.properties.is_empty()
     }

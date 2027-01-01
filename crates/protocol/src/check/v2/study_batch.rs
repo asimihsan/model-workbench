@@ -45,7 +45,7 @@ impl<'de> Deserialize<'de> for StudyBatchRequest {
 #[serde(deny_unknown_fields)]
 pub struct StudyBatchArguments {
     pub source: String,
-    #[serde(deserialize_with = "deserialize_filters")]
+    #[serde(deserialize_with = "BatchFilters::deserialize_record")]
     pub filters: BatchFilters,
     pub share_safety: bool,
     #[serde(default)]
@@ -53,18 +53,6 @@ pub struct StudyBatchArguments {
     #[serde(default = "default_solver", deserialize_with = "deserialize_solver")]
     pub solver: SolverMode,
     pub work_limit: Option<WorkUnits>,
-}
-
-fn deserialize_filters<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<BatchFilters, D::Error> {
-    let Strict(filters) = Strict::deserialize(deserializer)?;
-    if !filters.is_object() {
-        return Err(D::Error::custom(
-            "safety batch filters must be a JSON record",
-        ));
-    }
-    BatchFilters::deserialize(&filters).map_err(D::Error::custom)
 }
 
 fn deserialize_solver<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SolverMode, D::Error> {

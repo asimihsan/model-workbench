@@ -4,6 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{check::v2::DiagnosticKind, strict_json::Strict};
 
+pub mod describe;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "bool", into = "bool")]
 pub struct Status<const OK: bool>;

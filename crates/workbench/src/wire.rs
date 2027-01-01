@@ -10,6 +10,7 @@ mod continuation;
 mod contrast;
 #[cfg(feature = "branch-observation-study")]
 mod coverage;
+mod describe;
 mod legacy;
 mod ordinary;
 #[cfg(feature = "model-session-study")]
@@ -63,7 +64,10 @@ fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
 }
 
 enum EngineReport {
-    Legacy(Json),
+    Json {
+        report: Json,
+        receipt: bool,
+    },
     #[cfg(feature = "shared-safety-study")]
     StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchReport<'static, Json>),
 }
@@ -79,8 +83,7 @@ impl Session {
         use model_workbench_protocol::wire::WireReply;
 
         match execute(request, self) {
-            Ok(EngineReport::Legacy(report)) => {
-                let receipt = response::requires_presentation(&report);
+            Ok(EngineReport::Json { report, receipt }) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
             }
             #[cfg(feature = "shared-safety-study")]
@@ -259,59 +262,14 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             )?;
             Ok(json!(report))
         }
-        Request::Describe {
-            source,
-            include_variables,
-            include_fairness_groups,
-            include_reduction_choices,
-            include_locations,
-            include_action_locations,
-            filters,
-        } => {
-            let document = session.document(&source)?;
-            let mut groups = include_fairness_groups.then(Vec::new);
-            let mut choices = include_reduction_choices.then(model_workbench_protocol::Scope::new);
-            let (description, variables) =
-                if include_variables || include_fairness_groups || include_reduction_choices {
-                    let (description, variables) = crate::elaborate::describe_with_variables(
-                        document.tree.root(),
-                        groups.as_mut(),
-                        choices.as_mut(),
-                    )?;
-                    (description, include_variables.then_some(variables))
-                } else {
-                    (crate::describe(document)?, None)
-                };
-            let mut report = json!({"kind":"description","description":description});
-            if let Some(choices) = choices {
-                report["reduction_choices"] = json!(choices);
-            }
-            if let Some(groups) = groups {
-                report["fairness_groups"] = json!(groups);
-            }
-            if let Some(variables) = variables {
-                report["variables"] = json!(variables);
-            }
-            if !filters.is_empty() {
-                let selected = crate::select_batch_queries(&description.queries, filters)?;
-                if let Some(selection) = selected.selection {
-                    report["selection"] =
-                        json!(model_workbench_protocol::check::v2::SelectedQueries {
-                            indices: selected.indices,
-                            missing_combinations: selection.missing_combinations,
-                            missing_examples: selected.missing_examples,
-                        });
-                }
-            }
-            if include_locations || include_action_locations {
-                report["locations"] = json!(crate::elaborate::locations(
-                    document.tree.root(),
-                    document.source_sha256(),
-                    &source,
-                    include_action_locations
-                )?);
-            }
-            Ok(report)
+        Request::Describe(request) => {
+            let report = describe::execute(session, request)?;
+            let receipt = report.fairness_groups.is_some() || report.reduction_choices.is_some();
+            // Preserve the established sorted JSON representation and presentation digest.
+            return Ok(EngineReport::Json {
+                report: json!(report),
+                receipt,
+            });
         }
         #[cfg(feature = "branch-observation-study")]
         Request::InvariantCoverage {
@@ -550,7 +508,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             replay::View::Diagram(detail),
         ),
     }
-    .map(EngineReport::Legacy)
+    .map(|report| {
+        let receipt = response::requires_presentation(&report);
+        EngineReport::Json { report, receipt }
+    })
     .map_err(WireFailure::from)
 }
 // The order can affect the first witness and the exact cutoff. Preserve

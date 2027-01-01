@@ -1,7 +1,10 @@
 //! Portable UI protocol and input state; this module never evaluates a model.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-use model_workbench_protocol::check::v2::SolverMode;
+use model_workbench_protocol::{
+    check::v2::SolverMode,
+    wire::describe::{DescribeArguments, DescribeRequest},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -113,9 +116,14 @@ impl Inputs {
             ));
         }
         if operation == "describe" {
-            return Ok(
-                json!({"operation":"describe", "source":self.source,"include_reduction_choices":true,"include_variables":true,"include_fairness_groups":true,"include_action_locations":true}),
-            );
+            return Ok(json!(DescribeRequest::Describe(DescribeArguments {
+                source: self.source.as_str().into(),
+                include_reduction_choices: true,
+                include_variables: true,
+                include_fairness_groups: true,
+                include_action_locations: true,
+                ..Default::default()
+            })));
         }
         if self
             .work_limit
