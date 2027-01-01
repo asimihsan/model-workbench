@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import test from "node:test";
-import {readFile} from "node:fs/promises";
+import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
@@ -11,21 +12,40 @@ import {promisify} from "node:util";
 import {stagedModule} from "./staged-web-runtime.mjs";
 import {inventory, mappedNames, verifyMappings} from "./webmcp-inventory.mjs";
 const {install} = await stagedModule("webmcp.js");
+const root = fileURLToPath(new URL("../", import.meta.url));
+const execute = promisify(execFile);
 
 async function readOperations() {
   const staged = process.env.WORKBENCH_RUNTIME_DIR;
   if (staged) return readFile(join(staged, "wire-operations.json"), "utf8");
-  const root = fileURLToPath(new URL("../", import.meta.url));
-  const {stdout} = await promisify(execFile)("bash", [join(root, "mise-tasks/contracts/wire-inventory")], {
+  const {stdout} = await execute("bash", [join(root, "mise-tasks/contracts/wire-inventory")], {
     cwd: root, env: {...process.env, MISE_PROJECT_ROOT: root},
   });
   return stdout;
 }
 
+async function readPortableOperations() {
+  const staged = process.env.WORKBENCH_RUNTIME_DIR;
+  if (staged) return readFile(join(staged, "wire-operation-roots.json"), "utf8");
+  const temporary = await mkdtemp(join(tmpdir(), "workbench-portable-operations-"));
+  try {
+    const output = join(temporary, "wire-operation-roots.json");
+    await execute("cargo", [
+      "run", "--quiet", "--locked", "-p", "model-workbench-protocol",
+      "--features", "report-schema", "--example", "schema_export", "--", "wire-operations", output,
+    ], {cwd: root});
+    return await readFile(output, "utf8");
+  } finally {
+    await rm(temporary, {recursive: true, force: true});
+  }
+}
+
 const operations = JSON.parse(await readOperations());
+const portable = JSON.parse(await readPortableOperations());
 const routes = operations.map(item => item.variant);
 
 test("the compiled browser profile exports exactly its declared wire operations", () => {
+  assert.deepEqual(operations, portable, "compiled browser operations differ from the packaged schemas");
   assert.equal(operations.length, 22);
   assert.equal(new Set(routes).size, routes.length);
   assert.equal(new Set(operations.map(item => item.name)).size, routes.length);

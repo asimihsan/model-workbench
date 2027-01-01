@@ -69,6 +69,7 @@ for row in "${families[@]}"; do
   env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "scripts/$name-transport.test.mjs"
 done
 if [[ $# -eq 1 ]]; then
+  cp -- "$working/wire-operation-roots.json" "$1/"
   for row in "${families[@]}"; do
     read -r -a family <<< "$row"
     name=${family[0]}
