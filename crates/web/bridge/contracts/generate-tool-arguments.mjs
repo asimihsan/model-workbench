@@ -18,6 +18,10 @@ async function schema(name) {
     assert.ok(value["x-workbench-presentation-policy"]?.check_verified === true);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "replay-request") {
+    assert.deepEqual(value["x-workbench-presentation-policy"]?.replay, ["explain_fairness"]);
+    delete value["x-workbench-presentation-policy"];
+  }
   return projectSchema(value, {target: "wasm32"});
 }
 
@@ -60,9 +64,13 @@ const scalarKeywords = new Set([...schemaKeywords, "enum", "pattern"]);
 const arrayKeywords = new Set(["type", "description", "items", "minItems", "maxItems", "uniqueItems"]);
 
 await types("check-request", "CheckRequest", await schema("check-request"));
+await types("replay-request", "ReplayRequest", await schema("replay-request"));
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
+  ["replay", "ReplayToolArguments"],
+  ["replay-diagram", "ReplayDiagramToolArguments"],
+  ["shorten-loop", "ShortenLoopToolArguments"],
 ]) {
   const root = `${tool}-tool-arguments`;
   const schemaDefinition = await schema(root);

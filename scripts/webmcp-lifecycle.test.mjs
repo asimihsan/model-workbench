@@ -127,6 +127,14 @@ test("registration and page lifetime own every agent worker", async () => {
       {observables:Array.from({length:17},(_,i)=>"v"+i)},{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:-1},{state:2**32},{state:"1"},{state:1.1},{baseline_trace:""},{instance:null}]) {
     assert.equal((await contrast.execute({...pair,...invalid})).status,"invalid_input");
   }
+  const workersBeforeReplay = workers.length;
+  const replayArgs = {...request,trace:"t",work_limit:"0"};
+  assert.equal((await replay.execute({...replayArgs,guard_work_limit:"0"})).status,"invalid_input");
+  assert.equal((await replay.execute({...replayArgs,explain_fairness:false,guard_work_limit:"0"})).status,"invalid_input");
+  assert.equal((await diagram.execute({...replayArgs,detail:null})).status,"invalid_input");
+  assert.equal((await tools.find(tool=>tool.name === "model_workbench_shorten_loop")
+    .execute({...replayArgs,trace:"🙂".repeat(262145)})).status,"invalid_input");
+  assert.equal(workers.length, workersBeforeReplay);
   for (const trace of ["",{}, "🚀".repeat(262145)]) {
     assert.equal((await diagram.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
     assert.equal((await replay.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
