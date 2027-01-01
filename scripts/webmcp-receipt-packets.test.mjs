@@ -59,7 +59,13 @@ test("the byte limit includes UTF-8 expansion and the raw receipt digest", async
   const reading = receiptResult(exact, mutable);
   Object.assign(mutable, {operation: "check_recording", source: "other", trace: "other", work_limit: "0"});
   assert.equal((await reading).status, "unchanged");
-  await assert.rejects(receiptResult(exact, {...request, trace: "other"}));
+  const {default: validate} = await stagedModule("validate-shorten-loop-reply.mjs", {wire: true});
+  assert.equal(validate(JSON.parse(exact.raw)), true);
+  assert.deepEqual(await readToolReceipt(exact, source, 65472), {kind: "raw", raw: exact.raw});
+  await assert.rejects(
+    receiptResult(exact, {...request, trace: "other"}),
+    {message: "Shortening receipt changed in transit"},
+  );
   const overLimit = atLimit + " ";
   await assert.rejects(receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request));
   assert.equal((await receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request, true)).status, "unchanged");
