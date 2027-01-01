@@ -4,12 +4,11 @@ use crate::{
     WorkUnits, inspect_reduced_safety_with_analysis_limit,
 };
 use model_workbench_protocol::{check::v2::Engine, reduction_plan as wire};
-use serde_json::Value;
 
 pub(super) fn inspect(
     document: &Document,
     request: wire::Request<'static>,
-) -> Result<Value, Diagnostic> {
+) -> Result<wire::Report<'static>, Diagnostic> {
     let plan = with_groups(&request, |groups| {
         inspect_reduced_safety_with_analysis_limit(
             document,
@@ -26,7 +25,7 @@ pub(super) fn inspect(
             version: env!("CARGO_PKG_VERSION").into(),
             revision: option_env!("MODEL_WORKBENCH_REVISION").map(Into::into),
         },
-        source_sha256: Some(document.source_sha256().into()),
+        source_sha256: Some(document.source_sha256().to_owned().into()),
         request,
         decision: reduction_decision(&plan.decision)?,
         work: WorkUnits(plan.work),
@@ -38,16 +37,13 @@ pub(super) fn inspect(
             "reduction plan exceeds its byte limit",
         )
     })?;
-    serde_json::from_slice(&bytes.0).map_err(|_| {
-        Diagnostic::new(
-            DiagnosticKind::Evaluation,
-            "invalid serialized reduction plan",
-        )
-    })
+    Ok(report)
 }
 
 /// Translate a certified planning outcome without claiming a traversal verdict.
-pub fn reduction_decision(decision: &ReductionDecision) -> Result<wire::Decision<'_>, Diagnostic> {
+pub fn reduction_decision(
+    decision: &ReductionDecision,
+) -> Result<wire::Decision<'static>, Diagnostic> {
     Ok(match decision {
         ReductionDecision::Ready {
             required_state,
@@ -58,7 +54,7 @@ pub fn reduction_decision(decision: &ReductionDecision) -> Result<wire::Decision
         },
         ReductionDecision::Declined { reason, detail } => wire::Decision::Declined {
             reason: wire_decline(*reason),
-            detail: detail.as_ref().map(|error| error.message.as_str().into()),
+            detail: detail.as_ref().map(|error| error.message.clone().into()),
         },
         ReductionDecision::Cutoff(ProjectionCutoff::Planning) => wire::Decision::Cutoff {
             phase: wire::Phase::Planning,

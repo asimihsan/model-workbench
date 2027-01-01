@@ -16,7 +16,7 @@ use model_workbench_protocol::wire::recording::{
     CheckRecordingArguments, RecordingContinuationArguments, RecordingResponseArguments,
 };
 #[cfg(feature = "behavioral-reduction-study")]
-use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
+use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde_json::Value as Json;
 use std::io::{self, Write};
 
@@ -167,18 +167,12 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
         #[cfg(feature = "behavioral-reduction-study")]
         Request::CheckReducedSafety(ReductionArguments { source, request }) => {
             let report = reduced_run::execute(session.document(&source)?, request)?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: REDUCTION_PRESENTATION,
-            })
+            Ok(EngineReport::CheckReducedSafety(report))
         }
         #[cfg(feature = "behavioral-reduction-study")]
         Request::InspectReduction(ReductionArguments { source, request }) => {
             let report = reduction::inspect(session.document(&source)?, request)?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: REDUCTION_PRESENTATION,
-            })
+            Ok(EngineReport::InspectReduction(report))
         }
         Request::InspectProperty(ObservationArguments {
             source,

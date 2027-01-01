@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, process::Command};
 
-fn digest(bytes: &[u8]) -> String {
+pub(super) fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -61,7 +61,8 @@ fn portable_checks_match_each_cli_report_and_return_exact_replay_bytes() {
             let request = json!({"operation":"check_reduced_safety","source":source,"request":{"scenario":"Fixed","property":property,"work_limit":limit,"classes":classes}});
             let raw = session.execute_json(&request.to_string());
             let reply: Value = serde_json::from_str(&raw).unwrap();
-            assert!(session.presentation_sha256().is_some(), "{reply}");
+            assert_eq!(raw, reply.to_string());
+            assert_eq!(session.presentation_sha256(), Some(digest(raw.as_bytes())));
             let envelope = &reply["report"];
             validator.validate(envelope).unwrap();
             let run = Run::read(envelope, digest).unwrap();

@@ -19,6 +19,11 @@ use model_workbench_protocol::{
     recording::{RecordingContinuation, RecordingResponse},
     wire::recording::{RECORDING_CHECK_PRESENTATION, RECORDING_RESPONSE_PRESENTATION},
 };
+#[cfg(feature = "behavioral-reduction-study")]
+use model_workbench_protocol::{
+    reduced_safety::portable::Run as ReducedSafetyRun, reduction_plan,
+    wire::reduction::REDUCTION_PRESENTATION,
+};
 use serde::Serialize;
 
 use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
@@ -45,6 +50,10 @@ pub(super) enum EngineReport {
     RecordingResponse(RecordingResponse),
     #[cfg(feature = "model-session-study")]
     RecordingContinuation(RecordingContinuation),
+    #[cfg(feature = "behavioral-reduction-study")]
+    InspectReduction(reduction_plan::Report<'static>),
+    #[cfg(feature = "behavioral-reduction-study")]
+    CheckReducedSafety(ReducedSafetyRun<'static>),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
     ShortenLoop(shortening::Report),
@@ -91,6 +100,14 @@ impl Session {
             #[cfg(feature = "model-session-study")]
             Ok(EngineReport::RecordingContinuation(report)) => {
                 self.encode_canonical_report(report, RECORDING_RESPONSE_PRESENTATION)
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Ok(EngineReport::InspectReduction(report)) => {
+                self.encode_canonical_report(report, REDUCTION_PRESENTATION)
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Ok(EngineReport::CheckReducedSafety(report)) => {
+                self.encode_canonical_report(report, REDUCTION_PRESENTATION)
             }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();

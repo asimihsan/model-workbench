@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 pub(super) fn execute(
     document: &Document,
     request: Request<'static>,
-) -> Result<serde_json::Value, Diagnostic> {
+) -> Result<wire::portable::Run<'static>, Diagnostic> {
     let strategy = (!request.classes.is_empty()).then_some(wire::BindingStrategy::Membership);
     let result = super::reduction::with_groups(&request, |groups| {
         check_reduced_safety_with_options(
@@ -66,7 +66,7 @@ pub(super) fn execute(
             version: env!("CARGO_PKG_VERSION").into(),
             revision: option_env!("MODEL_WORKBENCH_REVISION").map(Into::into),
         },
-        source_sha256: Some(document.source_sha256().into()),
+        source_sha256: Some(document.source_sha256().to_owned().into()),
         request: wire::Request {
             scenario: request.scenario,
             property: request.property,
@@ -91,9 +91,9 @@ pub(super) fn execute(
             "reduced check exceeds its report byte limit",
         )
     })?;
-    Ok(serde_json::json!(wire::portable::Run {
+    Ok(wire::portable::Run {
         kind: wire::portable::Version::V1,
         report,
-        trace
-    }))
+        trace,
+    })
 }

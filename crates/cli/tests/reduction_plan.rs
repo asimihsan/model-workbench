@@ -62,7 +62,11 @@ fn inspect(model: &Path, scenario: &str, property: &str, extra: &[&str]) -> (i32
     let reply = session.execute_json(&request.to_string());
     let response: Value = serde_json::from_str(&reply).unwrap();
     assert_eq!(response["report"], report, "{reply}");
-    assert!(session.presentation_sha256().is_some());
+    assert_eq!(reply, response.to_string());
+    assert_eq!(
+        session.presentation_sha256(),
+        Some(portable::digest(reply.as_bytes()))
+    );
     assert!(session.execute_json("{}").contains(r#""ok":false"#));
     assert!(session.presentation_sha256().is_none());
     (output.status.code().unwrap(), report)
