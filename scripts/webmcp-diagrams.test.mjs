@@ -72,6 +72,7 @@ test("the last diagram hop binds both inputs and the displayed bytes", async () 
   // Structural errors must fail even when the bytes have a matching digest.
   for (const change of [{mermaid:""},{steps:10},{lasso:undefined},{selection:undefined},
       {selection:{...selection,bindings:null}},{selection:{...selection,scenario:42}},
+      {selection:{...selection,unexpected:true}},
       {lasso:{trigger:0,loop_start:0,grounding:[]}}]) {
     const raw = JSON.stringify({ok:true,report:{...report,...change}});
     await assert.rejects(receiptResult({raw,presentation_sha256:digest(raw)},request));
