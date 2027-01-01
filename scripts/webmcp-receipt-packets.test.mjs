@@ -4,7 +4,7 @@ import test from "node:test";
 import {stagedModule} from "./staged-web-runtime.mjs";
 
 const {readToolReceipt} = await stagedModule("tool-receipt.js");
-const {receiptResult} = await stagedModule("tool-evidence.js");
+const {receiptResult} = await stagedModule("tool-evidence.js", {wire: true});
 const digest = text => createHash("sha256").update(text).digest("hex");
 const source = "model Queue {}";
 const diagnostic = {
@@ -51,10 +51,17 @@ test("the byte limit includes UTF-8 expansion and the raw receipt digest", async
   const request = {operation: "shorten_loop", source, trace: "{}", work_limit: "1"};
   const reply = JSON.stringify({ok:true, report:{
     kind:"loop_shortening_v1", source_sha256:digest(source), trace_sha256:digest(request.trace),
-    work:"1", work_limit:"1", outcome:{status:"unchanged"},
+    work:"1", work_limit:"1", outcome:{status:"unchanged",original_steps:1},
   }});
   const atLimit = " ".repeat(65472 - reply.length) + reply;
   assert.equal((await receiptResult({raw:atLimit, presentation_sha256:digest(atLimit)}, request)).status, "unchanged");
   const overLimit = atLimit + " ";
   await assert.rejects(receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request));
+  assert.equal((await receiptResult({raw:overLimit, presentation_sha256:digest(overLimit)}, request, true)).status, "unchanged");
+
+  const substituted = JSON.stringify({ok: true, report: {
+    kind: "loop_shortening_v1", source_sha256: digest(source), trace_sha256: digest(request.trace),
+    work: "1", work_limit: "1", outcome: {status: "unchanged"},
+  }});
+  await assert.rejects(receiptResult({raw:substituted, presentation_sha256:digest(substituted)}, request));
 });

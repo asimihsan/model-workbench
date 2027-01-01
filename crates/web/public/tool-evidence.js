@@ -347,16 +347,21 @@ export async function receiptResult(packet, request, local = false) {
     snapshot.span = {...snapshot.span};
   }
   const source = request.source;
-  const recordingInput = request.operation === "check_recording" ? {...request} : undefined;
+  const operation = request.operation;
+  const rawInput = operation === "check_recording" || operation === "shorten_loop" ? {...request} : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
   const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
   const receipt = await readToolReceipt(snapshot, source, limit);
   if (receipt.kind === "result") return receipt.result;
   const {raw} = receipt;
-  if (recordingInput) {
+  if (operation === "check_recording") {
     const {recordingReceipt} = await import("./recording-transport.js");
-    return recordingReceipt(raw, recordingInput, digest);
+    return recordingReceipt(raw, rawInput, digest);
+  }
+  if (operation === "shorten_loop") {
+    const {shorteningReceipt} = await import("./replay-transport.js");
+    return shorteningReceipt(raw, rawInput, digest, local);
   }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
@@ -467,13 +472,5 @@ export async function receiptResult(packet, request, local = false) {
     const result = {status,report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
-  if (ok !== true || report.kind !== "loop_shortening_v1" ||
-      report.trace_sha256 !== await digest(request.trace) ||
-      report.source_sha256 !== await digest(request.source) ||
-      report.work_limit !== request.work_limit || !paid(report.work,request.work_limit)) throw Error();
-  const {status} = report.outcome;
-  if (!["cutoff","unchanged","shortened"].includes(status) ||
-      (status === "shortened") !== (typeof report.outcome.trace === "string")) throw Error();
-  const result = {status,report,source_sha256:report.source_sha256};
-  return local || encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+  throw Error("Unregistered receipt operation");
 }

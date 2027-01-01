@@ -1,10 +1,12 @@
 import type {ReplayRequest} from "./replay-request.mjs";
 import type {ReplayReply} from "./replay-reply.mjs";
 import type {ReplayDiagramReply} from "./replay-diagram-reply.mjs";
-import type {ShortenLoopReply} from "./shorten-loop-reply.mjs";
+import type {WireOperationMap} from "./wire-operation-map.mjs";
 import {parseWireJson} from "./parse-wire-json.mjs";
 import {replayPolicy} from "./replay-policy.mjs";
 import isRequest from "./validate-replay-request.mjs";
+
+type ShortenLoopReply = WireOperationMap["shorten_loop"]["reply"];
 
 interface Engine {
   execute(request: string): string;
@@ -59,4 +61,34 @@ export async function replayReply(engine: Engine, request: ReplayRequest,
     throw Error("Replay reply changed in transit");
   }
   return {raw, reply, presentationSha256};
+}
+
+
+type ShorteningReport = Extract<ShortenLoopReply, {ok: true}>["report"];
+type ShorteningToolResult =
+  | {status: ShorteningReport["outcome"]["status"]; report: ShorteningReport; source_sha256: string}
+  | {status: "output_limit"};
+
+/** Bind a digest-checked shortening report to its exact source and trace. */
+export async function shorteningReceipt(
+  raw: string,
+  input: unknown,
+  digest: (text: string) => Promise<string>,
+  local: boolean,
+): Promise<ShorteningToolResult> {
+  if (!isRequest(input) || input.operation !== "shorten_loop") throw Error("Invalid shortening receipt request");
+  const {source, trace, work_limit} = input;
+  const reply = parseWireJson(raw);
+  const {default: validate} = await import("./validate-shorten-loop-reply.mjs");
+  if (!validate(reply) || !reply.ok) throw Error("Invalid shortening receipt");
+  const {report} = reply;
+  const source_sha256 = await digest(source);
+  if (report.source_sha256 !== source_sha256 || report.trace_sha256 !== await digest(trace) ||
+      report.work_limit !== work_limit || BigInt(report.work) > BigInt(work_limit)) {
+    throw Error("Shortening receipt changed in transit");
+  }
+  const result = {status: report.outcome.status, report, source_sha256};
+  return local || new TextEncoder().encode(JSON.stringify(result)).length <= 65536
+    ? result
+    : {status: "output_limit"};
 }
