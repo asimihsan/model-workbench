@@ -4,6 +4,7 @@ import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-t
 import {replayInputSchema, replayRequest, replayDiagramInputSchema, replayDiagramRequest,
   shortenLoopInputSchema, shortenLoopRequest} from "./replay-tools.js";
 import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compareScenariosRequest} from "./batch-tools.js";
+import {contrastInputSchema, contrastRequest} from "./contrast-tool.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -28,7 +29,6 @@ function boundedDecimal(maximum) {
 }
 const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
 const mappingKind = {type:"string",enum:["observation","operation"]};
-const mode = {type:"string", enum:["behavior","fairness"]};
 const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
 const branch = {
   source, scenario:name, property:name, work_limit, trace,
@@ -49,7 +49,6 @@ const optional = {
   inspect_reduction:["classes","analysis_work_limit"],
   relax_fairness:["instance","evidence_row"],
   compare_fairness:["instance","reuse_graph","coordinates"],
-  contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
 const reduction = {source,scenario:name,property:name,work_limit,analysis_work_limit:work_limit,
@@ -59,12 +58,7 @@ const reduction = {source,scenario:name,property:name,work_limit,analysis_work_l
 const fields = {
   describe: describeInputSchema.properties,
   check: ordinaryCheckInputSchema.properties,
-  contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
-    instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
-    baseline_trace:trace,
-    observables:{type:"array",items:name,minItems:1,maxItems:16,uniqueItems:true,
-      description:"Behavior only. Choose declared state variables from describe to compare over the aligned prefix."},
-    state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
+  contrast: contrastInputSchema.properties,
   replay: replayInputSchema.properties,
   replay_diagram: replayDiagramInputSchema.properties,
   invariant_coverage: {source, scenario:name, property:name, work_limit},
@@ -128,6 +122,7 @@ const descriptions = {
 const generatedInputSchemas = Object.assign(Object.create(null), {
   describe: describeInputSchema,
   check: ordinaryCheckInputSchema,
+  contrast: contrastInputSchema,
   check_verified: verifiedCheckInputSchema,
   replay: replayInputSchema,
   replay_diagram: replayDiagramInputSchema,
@@ -141,6 +136,7 @@ export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_work
 function request(operation, args) {
   if (operation === "describe") return describeRequest(args);
   if (operation === "check") return ordinaryCheckRequest(args);
+  if (operation === "contrast") return contrastRequest(args);
   if (operation === "check_verified") return verifiedCheckRequest(args);
   if (operation === "replay") return replayRequest(args);
   if (operation === "replay_diagram") return replayDiagramRequest(args);
@@ -189,7 +185,7 @@ function request(operation, args) {
       input.coordinates = points;
       continue;
     } else if (spec.type === "array") {
-      if ((key === "observables" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
+      if (!Array.isArray(value) || value.length < spec.minItems ||
           value.length > spec.maxItems || (spec.uniqueItems && new Set(value).size !== value.length) ||
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "boolean") {

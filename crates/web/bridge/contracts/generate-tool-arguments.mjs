@@ -18,6 +18,10 @@ async function schema(name) {
     assert.ok(value["x-workbench-presentation-policy"]?.check_verified === true);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "contrast-request") {
+    assert.equal(typeof value["x-workbench-presentation-policy"]?.contrast, "boolean");
+    delete value["x-workbench-presentation-policy"];
+  }
   if (name === "replay-request") {
     assert.deepEqual(value["x-workbench-presentation-policy"]?.replay, ["explain_fairness"]);
     delete value["x-workbench-presentation-policy"];
@@ -60,11 +64,12 @@ await writeFile(join(output, "describe-registration.mts"),
 // the stricter UTF-8 byte budget and a nonblank source in the tool adapter.
 await standaloneTool("describe", name, "DescribeToolArguments", definition, [["source"]]);
 
-const scalarKeywords = new Set([...schemaKeywords, "enum", "pattern"]);
+const scalarKeywords = new Set([...schemaKeywords, "enum", "pattern", "minimum", "maximum"]);
 const arrayKeywords = new Set(["type", "description", "items", "minItems", "maxItems", "uniqueItems"]);
 
 await types("check-request", "CheckRequest", await schema("check-request"));
 await types("replay-request", "ReplayRequest", await schema("replay-request"));
+await types("contrast-request", "ContrastRequest", await schema("contrast-request"));
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
@@ -73,6 +78,7 @@ for (const [tool, type] of [
   ["shorten-loop", "ShortenLoopToolArguments"],
   ["check-all", "CheckAllToolArguments"],
   ["compare-scenarios", "CompareScenariosToolArguments"],
+  ["contrast", "ContrastToolArguments"],
 ]) {
   const root = `${tool}-tool-arguments`;
   const schemaDefinition = await schema(root);
@@ -110,7 +116,13 @@ function registrationFor(tool, definition) {
     }
     assert.ok(Object.keys(field).every(keyword => scalarKeywords.has(keyword)),
       `${tool} registration cannot represent ${key}`);
-    assert.ok(["boolean", "string"].includes(field.type));
+    assert.ok(["boolean", "string", "integer"].includes(field.type));
+    if (field.type === "integer") {
+      assert.ok(Number.isSafeInteger(field.minimum) && Number.isSafeInteger(field.maximum) &&
+        field.minimum <= field.maximum, `Invalid ${tool} integer bounds for ${key}`);
+    } else {
+      assert.ok(!("minimum" in field) && !("maximum" in field), `Unexpected ${tool} limits for ${key}`);
+    }
     if (Object.hasOwn(field, "maxLength")) {
       assert.ok(Number.isSafeInteger(field.maxLength) && field.minLength === 1);
       textLimits[key] = field.maxLength;
