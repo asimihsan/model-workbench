@@ -379,26 +379,19 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 storage,
             },
         ),
-        Request::Replay(request) => replay::execute(
-            session,
-            &request.source,
-            &request.trace,
-            request.work_limit,
-            replay::View::Steps {
-                explain_fairness: request.explain_fairness,
-                guard_work_limit: request.guard_work_limit,
-            },
-        ),
-        Request::ShortenLoop(request) => {
-            shortening::execute(session, &request.source, &request.trace, request.work_limit)
+        Request::Replay(request) => {
+            let report = replay::execute(session, request)?;
+            return Ok(EngineReport::Replay(report));
         }
-        Request::ReplayDiagram(request) => replay::execute(
-            session,
-            &request.source,
-            &request.trace,
-            request.work_limit,
-            replay::View::Diagram(request.detail),
-        ),
+        Request::ShortenLoop(request) => {
+            let report =
+                shortening::execute(session, &request.source, &request.trace, request.work_limit)?;
+            return Ok(EngineReport::ShortenLoop(report));
+        }
+        Request::ReplayDiagram(request) => {
+            let report = replay::diagram(session, request)?;
+            return Ok(EngineReport::ReplayDiagram(report));
+        }
     }
     .map(|report| {
         let receipt = response::requires_presentation(&report);

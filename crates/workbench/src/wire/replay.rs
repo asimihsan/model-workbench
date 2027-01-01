@@ -1,5 +1,5 @@
 //! Both views require the original model and a complete successful replay.
-use super::{Session, selection};
+use super::{Session, bad};
 use crate::{
     Diagnostic, DiagnosticKind, MermaidOptions, ReplayOptions, WitnessDiagramInput, WitnessEnding,
 };
@@ -7,8 +7,14 @@ use model_workbench_protocol::replay_fairness::{
     Disabling, DisablingRow, Explanation, Position, Rule,
 };
 use model_workbench_protocol::replay_guards::{Edge, Evidence, Guards, Version};
-use model_workbench_protocol::{WorkUnits, diagram::Diagram};
-use serde_json::{Value as Json, json};
+use model_workbench_protocol::{
+    WorkUnits,
+    diagram::Diagram,
+    wire::replay::{
+        ReplayArguments, ReplayDiagramArguments, ReplayKind, ReplayReport, ReplayWitness,
+    },
+};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write};
 
@@ -67,123 +73,121 @@ impl Session {
     }
 }
 
-pub(super) enum View {
-    Steps {
-        explain_fairness: bool,
-        guard_work_limit: Option<WorkUnits>,
-    },
-    Diagram(crate::DiagramDetail),
-}
-
 pub(super) fn execute(
     session: &mut Session,
-    source: &str,
-    trace: &str,
-    work_limit: Option<WorkUnits>,
-    view: View,
-) -> Result<Json, Diagnostic> {
-    let storage = session.storage;
-    let document = session.document(source)?;
+    request: ReplayArguments<'_>,
+) -> Result<ReplayReport, Diagnostic> {
     let options = ReplayOptions {
-        work_limit: work_limit.map(|limit| limit.0),
-        storage,
+        work_limit: request.work_limit.map(|limit| limit.0),
+        storage: session.storage,
     };
-    let trace_sha256 = crate::lower_hex(&Sha256::digest(trace.as_bytes()));
-    let (report, explanation) = match view {
-        View::Steps {
-            explain_fairness: false,
-            guard_work_limit: Some(_),
-        } => return Err(super::bad("guard_work_limit requires explain_fairness")),
-        View::Steps {
-            explain_fairness: true,
-            guard_work_limit,
-        } => {
-            let (observed, guards) = if let Some(limit) = guard_work_limit {
-                let result = crate::replay_with_fairness_guards(
-                    document,
-                    trace.as_bytes(),
-                    &options,
-                    limit.0,
-                )?;
-                (result.transitions, Some(guard_report(result.guards, limit)))
-            } else {
-                (
-                    crate::replay_with_fairness_transitions(document, trace.as_bytes(), &options)?,
-                    None,
-                )
-            };
-            let details = observed.replay.fairness.map(|rules| {
-                let edges = Disabling::Loop {
-                    rules: observed
-                        .disabling_edges
-                        .into_iter()
-                        .map(|row| DisablingRow {
-                            count: row.count,
-                            sources: row.sources,
-                        })
-                        .collect(),
-                };
-                (explain(rules), edges, guards)
-            });
-            (observed.replay.report, Some(details))
-        }
-        _ => (
-            crate::replay_with_options(document, trace.as_bytes(), &options)?,
-            None,
-        ),
-    };
-    match view {
-        View::Steps { .. } => {
-            let mut result = json!({
-                "kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
-                "trace_sha256": trace_sha256, "witness": report.witness,
-                "lasso": report.lasso, "work": report.work.to_string()
-            });
-            if let Some(fairness) = explanation {
-                if let Some((rules, edges, guards)) = fairness {
-                    result["fairness"] = json!(rules);
-                    result["disabling_edges"] = json!(edges);
-                    if let Some(guards) = guards {
-                        result["guards"] = json!(guards);
-                    }
-                } else {
-                    result["fairness"] = Json::Null;
-                }
-            }
-            Ok(result)
-        }
-        View::Diagram(detail) => {
-            let steps = report.witness.steps.len();
-            if steps > 128 || display_floor(&report, detail).is_err() {
-                return Err(too_large());
-            }
-            let diagram = crate::witness_mermaid(
-                WitnessDiagramInput {
-                    selection: &report.selection,
-                    instance: Some(&report.instance),
-                    ending: WitnessEnding::Replayed,
-                    witness: &report.witness,
-                    lasso: report.lasso.as_ref(),
-                },
-                &MermaidOptions {
-                    detail,
-                    ..Default::default()
-                },
-            );
-            if diagram.text.len() > MAX_BYTES {
-                return Err(too_large());
-            }
-            Ok(json!(Diagram::Replay {
-                source_sha256: document.source_sha256.clone(),
-                trace_sha256,
+    let document = session.document(&request.source)?;
+    let trace = request.trace.as_bytes();
+    let witness = |report: crate::ReplayReport| {
+        (
+            ReplayWitness {
+                kind: ReplayKind::Replay,
                 selection: report.selection,
-                steps,
-                lasso: report.lasso,
+                instance: report.instance,
+                trace_sha256: crate::lower_hex(&Sha256::digest(trace)),
+                witness: report.witness,
                 work: WorkUnits(report.work),
-                mermaid: diagram.text,
-            }))
+            },
+            report.lasso,
+        )
+    };
+
+    if !request.explain_fairness {
+        if request.guard_work_limit.is_some() {
+            return Err(bad("guard_work_limit requires explain_fairness"));
         }
+        return crate::replay_with_options(document, trace, &options).map(|report| {
+            let (witness, lasso) = witness(report);
+            ReplayReport::Plain { witness, lasso }
+        });
     }
+
+    let (observed, guards) = if let Some(limit) = request.guard_work_limit {
+        let result = crate::replay_with_fairness_guards(document, trace, &options, limit.0)?;
+        (result.transitions, Some(guard_report(result.guards, limit)))
+    } else {
+        (
+            crate::replay_with_fairness_transitions(document, trace, &options)?,
+            None,
+        )
+    };
+
+    let (witness, lasso) = witness(observed.replay.report);
+    match (observed.replay.fairness, lasso) {
+        (None, None) => Ok(ReplayReport::Finite {
+            witness,
+            lasso: (),
+            fairness: (),
+        }),
+        (Some(fairness), Some(lasso)) => Ok(ReplayReport::Loop {
+            witness,
+            lasso,
+            fairness: explain(fairness),
+            disabling_edges: Disabling::Loop {
+                rules: observed
+                    .disabling_edges
+                    .into_iter()
+                    .map(|row| DisablingRow {
+                        count: row.count,
+                        sources: row.sources,
+                    })
+                    .collect(),
+            },
+            guards,
+        }),
+        _ => Err(Diagnostic::new(
+            DiagnosticKind::Evaluation,
+            "replay fairness observations disagree with the witness",
+        )),
+    }
+}
+
+pub(super) fn diagram(
+    session: &mut Session,
+    request: ReplayDiagramArguments<'_>,
+) -> Result<Diagram, Diagnostic> {
+    let options = ReplayOptions {
+        work_limit: request.work_limit.map(|limit| limit.0),
+        storage: session.storage,
+    };
+    let trace = request.trace.as_bytes();
+    let document = session.document(&request.source)?;
+    let report = crate::replay_with_options(document, trace, &options)?;
+    let steps = report.witness.steps.len();
+    let detail = request.detail;
+    if steps > 128 || display_floor(&report, detail).is_err() {
+        return Err(too_large());
+    }
+    let diagram = crate::witness_mermaid(
+        WitnessDiagramInput {
+            selection: &report.selection,
+            instance: Some(&report.instance),
+            ending: WitnessEnding::Replayed,
+            witness: &report.witness,
+            lasso: report.lasso.as_ref(),
+        },
+        &MermaidOptions {
+            detail,
+            ..Default::default()
+        },
+    );
+    if diagram.text.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    Ok(Diagram::Replay {
+        source_sha256: document.source_sha256.clone(),
+        trace_sha256: crate::lower_hex(&Sha256::digest(trace)),
+        selection: report.selection,
+        steps,
+        lasso: report.lasso,
+        work: WorkUnits(report.work),
+        mermaid: diagram.text,
+    })
 }
 
 fn too_large() -> Diagnostic {

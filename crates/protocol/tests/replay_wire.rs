@@ -120,3 +120,69 @@ fn replay_schema_closes_each_tagged_branch_and_names_its_limits() {
         vec!["explained", "full"]
     );
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn replay_reply_schemas_distinguish_explained_finite_and_loop_replays() {
+    let exported = |name| {
+        let root = model_workbench_protocol::schema_catalog::ENTRIES
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&root.bytes().unwrap()).unwrap()
+    };
+    let request = exported("wire-replay-request");
+    assert_eq!(
+        request["x-workbench-presentation-policy"],
+        json!({
+            "replay":["explain_fairness"],"replay_diagram":true,"shorten_loop":true
+        })
+    );
+    let replay = exported("wire-replay-reply");
+    assert_eq!(
+        replay["$defs"]["SelectionInfo"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        replay["$defs"]["Range_of_uint"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        exported("wire-replay-diagram-reply")["$defs"]["SelectionInfo"]["additionalProperties"],
+        false
+    );
+    assert!(
+        replay["$defs"]["SelectionInfo"]["properties"]["scope"]["additionalProperties"].is_object()
+    );
+    let variants = replay["$defs"]["ReplayReport"]["anyOf"].as_array().unwrap();
+    assert_eq!(variants.len(), 3);
+    let finite = &variants[1];
+    let looped = &variants[2];
+    assert_eq!(finite["properties"]["fairness"]["type"], "null");
+    assert_eq!(finite["properties"]["lasso"]["type"], "null");
+    assert_eq!(finite["additionalProperties"], false);
+    assert_eq!(looped["additionalProperties"], false);
+    for field in ["fairness", "disabling_edges", "lasso"] {
+        assert!(
+            looped["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == field)
+        );
+    }
+    assert!(
+        !looped["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == "guards")
+    );
+    assert_eq!(looped["properties"]["guards"]["$ref"], "#/$defs/Guards");
+    for (name, kind) in [
+        ("wire-replay-diagram-reply", "replay_diagram_v1"),
+        ("wire-shorten-loop-reply", "loop_shortening_v1"),
+    ] {
+        assert!(exported(name).to_string().contains(kind));
+    }
+}

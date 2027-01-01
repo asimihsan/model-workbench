@@ -50,8 +50,11 @@ wire-check-request
 wire-describe-reply
 wire-describe-request
 wire-ordinary-check-reply
+wire-replay-diagram-reply
+wire-replay-reply
 wire-replay-request
 wire-reply
+wire-shorten-loop-reply
 wire-study-safety-batch-request
 wire-study-safety-batch-v1
 wire-verified-check-reply

@@ -411,9 +411,30 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-replay-reply",
+        crate::wire::replay::reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-replay-diagram-reply",
+        crate::wire::replay::diagram_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-replay-request",
         crate::wire::replay::request_schema,
         Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-shorten-loop-reply",
+        crate::report_schema::for_serialize::<crate::wire::WireReply<crate::shortening::Report>>,
+        Serialize,
         Native,
         false
     ),

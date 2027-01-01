@@ -3,7 +3,9 @@ use std::io;
 
 use model_workbench_protocol::wire::{
     OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
+    replay::{REPLAY_DIAGRAM_PRESENTATION, ReplayReport, SHORTEN_LOOP_PRESENTATION},
 };
+use model_workbench_protocol::{diagram::Diagram, shortening};
 use serde::Serialize;
 
 use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
@@ -13,6 +15,9 @@ pub(super) enum EngineReport {
         report: Json,
         receipt: bool,
     },
+    Replay(ReplayReport),
+    ReplayDiagram(Diagram),
+    ShortenLoop(shortening::Report),
     #[cfg(feature = "shared-safety-study")]
     StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchReport<'static, Json>),
 }
@@ -23,6 +28,16 @@ impl Session {
         match execute(request, self) {
             Ok(EngineReport::Json { report, receipt }) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
+            }
+            Ok(EngineReport::Replay(report)) => {
+                let receipt = report.requires_presentation();
+                self.encode_canonical_replay(report, receipt)
+            }
+            Ok(EngineReport::ReplayDiagram(report)) => {
+                self.encode_canonical_replay(report, REPLAY_DIAGRAM_PRESENTATION)
+            }
+            Ok(EngineReport::ShortenLoop(report)) => {
+                self.encode_canonical_replay(report, SHORTEN_LOOP_PRESENTATION)
             }
             #[cfg(feature = "shared-safety-study")]
             Ok(EngineReport::StudySafetyBatch(report)) => {
@@ -80,8 +95,6 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
                 | "fairness_relaxation_v1"
                 | "invariant_coverage_v1"
                 | "pending_coverage_v1"
-                | "replay_diagram_v1"
-                | "loop_shortening_v1"
                 | "reduced_safety_v1"
         )
     ) || matches!(
@@ -92,10 +105,29 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
                 | "model-workbench/operation-recording-check/v1"
         )
     ) || report["kind"] == "contrast"
-        || (report["kind"] == "replay" && report.get("fairness").is_some())
 }
 
 impl Session {
+    fn encode_canonical_replay(&mut self, report: impl Serialize, receipt: bool) -> String {
+        // Existing native replay verification reconstructs the digest from sorted
+        // JSON report keys. Preserve that encoding as producers become typed.
+        match serde_json::to_value(report) {
+            Ok(report) => {
+                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
+            }
+            Err(error) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::<Json>::failure(
+                    WireFailure::from(Diagnostic::new(
+                        DiagnosticKind::Evaluation,
+                        format!("encode replay report: {error}"),
+                    ))
+                    .into_wire_error(),
+                ),
+                false,
+            ),
+        }
+    }
+
     pub(super) fn encode_response<const LIMIT: usize>(
         &mut self,
         result: &WireReply<impl Serialize>,

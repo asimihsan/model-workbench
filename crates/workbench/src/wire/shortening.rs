@@ -11,7 +11,7 @@ pub(super) fn execute(
     source: &str,
     trace: &str,
     work_limit: WorkUnits,
-) -> Result<serde_json::Value, Diagnostic> {
+) -> Result<Report, Diagnostic> {
     let options = ReplayOptions {
         storage: session.storage,
         work_limit: Some(work_limit.0),
@@ -41,12 +41,12 @@ pub(super) fn execute(
             },
         },
     };
-    Ok(serde_json::json!(Report {
+    Ok(Report {
         kind: Version::V1,
         source_sha256: document.source_sha256.clone(),
         trace_sha256: crate::lower_hex(&Sha256::digest(trace.as_bytes())),
         work_limit,
         work: WorkUnits(result.work),
         outcome,
-    }))
+    })
 }
