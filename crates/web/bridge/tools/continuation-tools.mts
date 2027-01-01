@@ -20,5 +20,5 @@ export function continuationCheckRequest(value: unknown): ContinuationRequest | 
   if (!input || !isCheck(input) || !validTextFields(input,checkLimits)) return;
   const {selected,...branch} = input;
   const request = {...branch,operation:"continuation",command:{kind:"check",selected:compactJson(selected)}};
-  if (isContinuation(request)) return request;
+  return isContinuation(request) ? request : undefined;
 }

@@ -25,13 +25,13 @@ export function compareFairnessRequest(value: unknown): FairnessRequest | undefi
   const fields = compareFairnessInputSchema.properties;
   const input = ownFields(value,fields);
   if (!input) return;
-  const scenarios = ownTextList(input.scenarios,fields.scenarios);
+  const scenarios = ownTextList(input["scenarios"],fields.scenarios);
   if (!scenarios) return;
-  input.scenarios = scenarios;
+  input["scenarios"] = scenarios;
   if (Object.hasOwn(input,"coordinates")) {
-    const coordinates = ownCoordinates(input.coordinates,scenarios);
+    const coordinates = ownCoordinates(input["coordinates"],scenarios);
     if (!coordinates) return;
-    input.coordinates = coordinates;
+    input["coordinates"] = coordinates;
   }
   if (!isCompare(input) || !validTextFields(input,compareLimits)) return;
   const coordinates = input.coordinates;

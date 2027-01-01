@@ -10,10 +10,10 @@ export function contrastRequest(value: unknown): ContrastRequest | undefined {
   const input = ownFields(value,fields);
   if (!input) return;
   if (Object.hasOwn(input,"observables")) {
-    if (input.mode !== "behavior") return;
-    const names = ownTextList(input.observables,fields.observables);
+    if (input["mode"] !== "behavior") return;
+    const names = ownTextList(input["observables"],fields.observables);
     if (!names) return;
-    input.observables = names;
+    input["observables"] = names;
   }
   if (!validate(input) || !validTextFields(input,textLimits)) return;
   return {operation:"contrast", ...input};
