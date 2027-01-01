@@ -1,8 +1,42 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {BrowserContext, Locator, Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {CheckRequest} from "@workbench/check-request";
+import {tracePayload} from "./browser-saved-artifacts.mts";
 
-export async function exploreRollbackWorkspace(page, expect) {
+type ReplyMutation = "frame" | "report";
+
+declare global {
+  interface Window {
+    rollbackReplyMutation?: ReplyMutation | undefined;
+    changedRollbackReply?: boolean;
+    staleWorkspaceHasTrace?: boolean;
+    sendStaleWorkspaceTrace?: (() => void) | undefined;
+    releaseWorkspaceDigest?: () => void;
+    releaseWorkspaceFile?: () => void;
+  }
+}
+
+function fields(value: unknown): Record<string, unknown> {
+  assert(value && typeof value === "object" && !Array.isArray(value), "Expected Rollback evidence");
+  return value as Record<string, unknown>;
+}
+
+async function workspaceReport(locator: Locator): Promise<Record<string, unknown>> {
+  const text = await locator.textContent();
+  assert(text, "Missing Rollback workspace evidence");
+  return fields(fields(JSON.parse(text))["report"]);
+}
+
+function traceText(report: Record<string, unknown>): string {
+  const trace = report["trace"];
+  assert(typeof trace === "string" && trace, "Missing Rollback trace");
+  return trace;
+}
+
+export async function exploreRollbackWorkspace(page: Page, expect: typeof playwright.expect) {
   await page.locator("#lesson-workspace > summary").click();
   const operation = page.locator("#workspace-operation");
   const command = page.locator("#workspace-command");
@@ -31,7 +65,7 @@ export async function exploreRollbackWorkspace(page, expect) {
   await expect(result).toContainText("violation");
   await expect(result).toContainText("Saved the execution.");
   await expect(page.locator("#workspace-download")).toBeVisible();
-  const original = JSON.parse(await evidence.textContent()).report;
+  const original = await workspaceReport(evidence);
   await expect(command).not.toHaveValue(/--trace/);
   await page.locator("#workspace-property").fill("Quiescent");
   await run.click();
@@ -41,13 +75,14 @@ export async function exploreRollbackWorkspace(page, expect) {
   await expect(command).toHaveValue("model-workbench replay rollback.model rollback.trace.json --work-limit " + ordinaryWork);
   await run.click();
   await expect(result).toContainText("Replay verified");
-  assert.deepEqual(JSON.parse(await evidence.textContent()).report.witness, original.witness);
+  assert.deepEqual((await workspaceReport(evidence))["witness"], original["witness"]);
   await operation.selectOption("contrast");
   await expect(command).toHaveValue(/--baseline reorderable --alternative fifo --property ConvergedWhenQuiescent/);
   await run.click();
   await expect(result).toContainText("Saved execution · blocked");
   await expect(result).toContainText("Independent fifo check · holds");
-  assert.equal(JSON.parse(await evidence.textContent()).report.baseline.replay.trace, original.trace);
+  const baseline = fields((await workspaceReport(evidence))["baseline"]);
+  assert.equal(traceText(fields(baseline["replay"])), traceText(original));
   if (await page.locator("#lesson-code").getAttribute("open") === null) {
     await page.locator("#lesson-code summary").click();
   }
@@ -59,17 +94,17 @@ export async function exploreRollbackWorkspace(page, expect) {
   await operation.selectOption("check");
   await run.click();
   await expect(result).toContainText("Saved the execution.");
-  const edited = JSON.parse(await evidence.textContent()).report;
-  assert.equal(JSON.parse(edited.trace).payload.source_sha256,
+  const edited = await workspaceReport(evidence);
+  assert.equal(tracePayload(traceText(edited))["source_sha256"],
     createHash("sha256").update(await editor.inputValue()).digest("hex"));
   await page.locator("#lesson-reset").click();
   await expect(operation).toHaveValue("check");
 }
 
-export async function rejectUnexpectedRollbackFields(context, url, expect) {
+export async function rejectUnexpectedRollbackFields(context: BrowserContext, url: string, expect: typeof playwright.expect) {
   const page = await context.newPage();
   try {
-    await page.addInitScript(() => {
+    await page.addInitScript(`(() => {
       const NativeWorker = window.Worker;
       window.Worker = class extends NativeWorker {
         constructor(...args) {
@@ -93,10 +128,10 @@ export async function rejectUnexpectedRollbackFields(context, url, expect) {
           });
         }
       };
-    });
+    })();`);
     await page.goto(url);
     const run = page.locator("#lesson-run");
-    for (const mutation of ["frame", "report"]) {
+    for (const mutation of ["frame", "report"] as const) {
       await page.evaluate(value => {
         window.rollbackReplyMutation = value;
         window.changedRollbackReply = false;
@@ -115,35 +150,44 @@ export async function rejectUnexpectedRollbackFields(context, url, expect) {
   }
 }
 
-export async function rejectStaleWorkspaceTrace(context, url, expect) {
+export async function rejectStaleWorkspaceTrace(context: BrowserContext, url: string, expect: typeof playwright.expect) {
   const page = await context.newPage();
   try {
     await page.addInitScript(() => {
+      function record(value: unknown): Record<string, unknown> | undefined {
+        if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+        return value as Record<string, unknown>;
+      }
+
       const NativeWorker = window.Worker;
       window.Worker = class extends NativeWorker {
-        constructor(...args) {
+        constructor(...args: ConstructorParameters<typeof Worker>) {
           super(...args);
-          this.addEventListener("message", event => {
-            if (!event.isTrusted) return;
-            const message = JSON.parse(event.data);
-            if (message.type !== "result") return;
+          this.addEventListener("message", (event: MessageEvent<unknown>) => {
+            if (!event.isTrusted || typeof event.data !== "string") return;
+            const message = record(JSON.parse(event.data));
+            if (message?.["type"] !== "result" || typeof message["response"] !== "string") return;
             event.stopImmediatePropagation();
-            const response = JSON.parse(message.response);
-            window.staleWorkspaceHasTrace = response.ok === true && typeof response.report.trace === "string";
-            window.sendStaleWorkspaceTrace = () => this.dispatchEvent(
-              new MessageEvent("message", {data: event.data})
-            );
+            const response = record(JSON.parse(message["response"]));
+            window.staleWorkspaceHasTrace = response?.["ok"] === true && typeof record(response["report"])?.["trace"] === "string";
+            window.sendStaleWorkspaceTrace = () => {
+              this.dispatchEvent(new MessageEvent("message", {data: event.data}));
+            };
           });
         }
 
-        postMessage(data) {
-          const envelope = JSON.parse(data);
-          const request = JSON.parse(envelope.request);
+        postMessage(data: unknown) {
+          if (typeof data !== "string") throw Error("Expected a serialized Rollback Worker request");
+          const envelope = record(JSON.parse(data));
+          const raw = envelope?.["request"];
+          if (typeof raw !== "string") throw Error("Missing Rollback Worker request");
+          const request = record(JSON.parse(raw));
+          if (!request || typeof request["source"] !== "string") throw Error("Missing Rollback Worker source");
           // Keep the current Worker identity. Compute a genuine trace for different source bytes.
-          request.source += "\n// another source revision\n";
+          const source: CheckRequest["source"] = request["source"] + "\n// another source revision\n";
           window.sendStaleWorkspaceTrace = undefined;
           window.staleWorkspaceHasTrace = false;
-          return super.postMessage(JSON.stringify({...envelope,request:JSON.stringify(request)}));
+          super.postMessage(JSON.stringify({...envelope,request:JSON.stringify({...request,source})}));
         }
       };
     });
@@ -159,7 +203,7 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
     await expect(page.locator("#workspace-cancel")).toBeVisible();
     await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
     assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
-    await page.evaluate(() => window.sendStaleWorkspaceTrace());
+    await page.evaluate(() => window.sendStaleWorkspaceTrace!());
     await expect(result).toContainText("Could not interpret");
     await expect(page.locator("#workspace-download")).toBeHidden();
     await page.locator("#workspace-run").click();
@@ -167,23 +211,23 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
     await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
     assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
     await page.locator("#workspace-cancel").click();
-    await page.evaluate(() => window.sendStaleWorkspaceTrace());
+    await page.evaluate(() => window.sendStaleWorkspaceTrace!());
     await expect(result).toContainText("Cancelled");
     await expect(page.locator("#workspace-evidence")).toBeEmpty();
     await page.evaluate(() => {
       const digest = crypto.subtle.digest.bind(crypto.subtle);
-      crypto.subtle.digest = async (...args) => {
-        await new Promise(resolve => { window.releaseWorkspaceDigest = resolve; });
+      crypto.subtle.digest = async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        await new Promise<void>(resolve => { window.releaseWorkspaceDigest = resolve; });
         return digest(...args);
       };
     });
     await page.locator("#workspace-run").click();
     await page.waitForFunction(() => typeof window.sendStaleWorkspaceTrace === "function");
     assert(await page.evaluate(() => window.staleWorkspaceHasTrace));
-    await page.evaluate(() => window.sendStaleWorkspaceTrace());
+    await page.evaluate(() => window.sendStaleWorkspaceTrace!());
     await expect(page.locator("#workspace-evidence")).not.toBeEmpty();
     await page.locator("#workspace-cancel").click();
-    await page.evaluate(() => window.releaseWorkspaceDigest());
+    await page.evaluate(() => window.releaseWorkspaceDigest!());
     await expect(result).toContainText("Cancelled");
     await expect(page.locator("#workspace-evidence")).toBeEmpty();
   } finally {
@@ -191,7 +235,7 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
   }
 }
 
-export async function openWorkspaceModel(context, url, expect) {
+export async function openWorkspaceModel(context: BrowserContext, url: string, expect: typeof playwright.expect) {
   const page = await context.newPage();
   try {
     await page.goto(url);
@@ -205,9 +249,10 @@ export async function openWorkspaceModel(context, url, expect) {
     await expect(page.locator("#workspace-command")).toHaveValue(/check other-device\.model/);
     await page.locator("#workspace-run").click();
     await expect(page.locator("#workspace-result")).toContainText("Saved the execution.");
-    const report = JSON.parse(await page.locator("#workspace-evidence").textContent()).report;
-    const payload = JSON.parse(report.trace).payload;
-    assert.equal(payload.source_sha256, createHash("sha256").update(bytes).digest("hex"));
+    const report = await workspaceReport(page.locator("#workspace-evidence"));
+    const savedTrace = traceText(report);
+    const payload = tracePayload(savedTrace);
+    assert.equal(payload["source_sha256"], createHash("sha256").update(bytes).digest("hex"));
 
     const ownModel = page.waitForEvent("download");
     await page.locator("#workspace-download-model").click();
@@ -218,7 +263,7 @@ export async function openWorkspaceModel(context, url, expect) {
     await page.locator("#workspace-download").click();
     const trace = await ownTrace;
     assert.equal(trace.suggestedFilename(), "other-device.trace.json");
-    assert.equal(await fs.readFile(await trace.path(), "utf8"), report.trace);
+    assert.equal(await fs.readFile(await trace.path(), "utf8"), savedTrace);
 
     await picker.setInputFiles({name: "bad.model", mimeType: "text/plain", buffer: Buffer.from([255])});
     await expect(status).toContainText("Could not read the model as UTF-8");
@@ -229,14 +274,14 @@ export async function openWorkspaceModel(context, url, expect) {
     await page.evaluate(() => {
       const read = File.prototype.arrayBuffer;
       File.prototype.arrayBuffer = async function () {
-        await new Promise(resolve => { window.releaseWorkspaceFile = resolve; });
+        await new Promise<void>(resolve => { window.releaseWorkspaceFile = resolve; });
         return read.call(this);
       };
     });
     await picker.setInputFiles({name: "late.model", mimeType: "text/plain", buffer: bytes});
     await page.locator("#lesson-code summary").click();
     await editor.fill("// Edited before the file was read\n" + await editor.inputValue());
-    await page.evaluate(() => window.releaseWorkspaceFile());
+    await page.evaluate(() => window.releaseWorkspaceFile!());
     await expect(editor).toHaveValue(/^\/\/ Edited before the file was read/);
     await expect(status).toHaveText("Model edited.");
     await expect(page.locator("#workspace-download")).toBeHidden();
@@ -245,7 +290,7 @@ export async function openWorkspaceModel(context, url, expect) {
   }
 }
 
-export async function discoverWorkspaceChecks(context, url, expect) {
+export async function discoverWorkspaceChecks(context: BrowserContext, url: string, expect: typeof playwright.expect) {
   const page = await context.newPage();
   const model = `
 model Notifications {
@@ -305,12 +350,12 @@ model Notifications {
 }
 
 // Follow the learner's link and compare the lesson's labels with real results.
-export async function runRollbackDeclarations(page, expect) {
+export async function runRollbackDeclarations(page: Page, expect: typeof playwright.expect) {
   const instructions = page.locator("#run-a-check-from-the-source");
   const policies = [
     ["reorderable", "violation", "Violation found"],
     ["fifo", "holds", "Holds in this finite scope"],
-  ];
+  ] as const;
   for (const [, , label] of policies) {
     await expect(instructions.getByText(label, {exact: true})).toBeVisible();
   }
@@ -330,12 +375,14 @@ export async function runRollbackDeclarations(page, expect) {
     const position = await declaration.evaluate((row, name) => {
       const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
       for (let node = text.nextNode(); node; node = text.nextNode()) {
-        const start = node.data.indexOf(name);
+        const start = node.textContent?.indexOf(name) ?? -1;
         if (start < 0) continue;
         const token = document.createRange();
         token.setStart(node, start);
         token.setEnd(node, start + name.length);
-        const rect = token.getClientRects()[0], line = row.getBoundingClientRect();
+        const rect = token.getClientRects()[0];
+        if (!rect) throw Error("Missing rendered scenario range");
+        const line = row.getBoundingClientRect();
         return {x: rect.left - line.left + rect.width / 2, y: rect.top - line.top + rect.height / 2};
       }
       throw new Error("Missing scenario in declaration: " + name);

@@ -12,7 +12,7 @@ import { investigateGarden } from "./site-garden-exercise.mts";
 import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
-import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace, rejectUnexpectedRollbackFields } from "./site-rollback-workspace.mjs";
+import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace, rejectUnexpectedRollbackFields } from "./site-rollback-workspace.mts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
