@@ -1,6 +1,20 @@
 import { readFileSync } from "node:fs";
 
-export function registerReductionCases({test, expect, ready, run}) {
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {ReductionRequest} from "@workbench/reduction-request";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page, route: string): Promise<void>;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+const alternateBudget = "4999999" satisfies ReductionRequest["request"]["work_limit"];
+const otherClasses: ReductionRequest["request"]["classes"] = [];
+
+export function registerReductionCases({test, expect, ready, run}: Hooks) {
   test("reduced safety pages long groups without losing earlier choices",async ({page})=>{
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=rollback");
@@ -44,7 +58,7 @@ export function registerReductionCases({test, expect, ready, run}) {
         if(input.source?.startsWith("model Peers")){
           if(input.operation==="describe" && ++reads>1) input.source=input.source.replace("A, B, C","A, X, Y");
           if(input.operation==="inspect_reduction" || input.operation==="check_reduced_safety")
-            input.request.classes=[];
+            input.request.classes=${JSON.stringify(otherClasses)};
         }
         const response=session.execute(JSON.stringify(input));`);
       expect(body).toContain("++reads");
@@ -72,7 +86,7 @@ export function registerReductionCases({test, expect, ready, run}) {
     await expect(page.locator("#property")).toHaveValue("RecordedMatchesEndorsement");
     const report=page.locator("#reduction-report");
     const groups=page.locator("#identity-groups");
-    const choose=name=>groups.getByRole("checkbox",{name,exact:true}).check();
+    const choose=(name: string)=>groups.getByRole("checkbox",{name,exact:true}).check();
     const plan=page.locator("#plan-reduction");
     const check=page.locator("#run-reduction");
     await check.click();
@@ -110,7 +124,7 @@ export function registerReductionCases({test, expect, ready, run}) {
     await page.keyboard.insertText("model Peers { enum Peer { A, B, C } var p: Peer init { p == A } action pick(x: Peer) when true { p := x } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }");
     await expect(page.locator("#property")).toHaveValue("Same");
     const groups=page.locator("#identity-groups");
-    const box=name=>groups.getByRole("checkbox",{name,exact:true});
+    const box=(name: string)=>groups.getByRole("checkbox",{name,exact:true});
     const report=page.locator("#reduction-report");
     const plan=page.locator("#plan-reduction");
     const check=page.locator("#run-reduction");
@@ -165,7 +179,9 @@ export function registerReductionCases({test, expect, ready, run}) {
     const result=page.locator("#reduction-report");
     await button.click();
     await expect(result).toContainText("4 steps");
-    const used=Number((await result.innerText()).match(/Used (\d+) of/)[1]);
+    const paidWork = (await result.innerText()).match(/Used (\d+) of/)?.[1];
+    if (paidWork === undefined) throw Error("Missing paid work for reduced replay");
+    const used = Number(paidWork);
     await page.locator("#replay-reduced").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
     await page.locator(".advanced summary").click();
@@ -235,7 +251,7 @@ export function registerReductionCases({test, expect, ready, run}) {
         if(input.operation==="check_reduced_safety"){
           let replacement=response;
           if(++attempt===1){
-            input.request.work_limit="4999999";
+            input.request.work_limit=${JSON.stringify(alternateBudget)};
             replacement=session.execute(JSON.stringify(input));
           }else{
             const changed=JSON.parse(response);
@@ -309,7 +325,7 @@ export function registerReductionCases({test, expect, ready, run}) {
       await route.fulfill({response,body:"let plans=0;\n"+text.replace(marker,`
         const input=JSON.parse(request.request);
         if (input.operation==="inspect_reduction" && ++plans===3) {
-          input.request.work_limit="4999999";
+          input.request.work_limit=${JSON.stringify(alternateBudget)};
           const other=session.execute(JSON.stringify(input));
           send({type:"result",id,revision,response:other,presentation_sha256:session.presentation_sha256()});
           return;

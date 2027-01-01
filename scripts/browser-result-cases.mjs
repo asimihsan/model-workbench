@@ -1,4 +1,4 @@
-import { registerReductionCases } from "./browser-reduction-cases.mjs";
+import { registerReductionCases } from "./browser-reduction-cases.mts";
 import { registerRelaxationCases } from "./browser-relaxation.mjs";
 import { registerFairnessCases } from "./browser-replay-fairness.mjs";
 import { registerPolicyCases } from "./browser-policy-cases.mjs";
