@@ -36,14 +36,20 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
   assert.equal(check.inputSchema.properties.include_trace?.type,"boolean");
   assert.equal(check.inputSchema.properties.include_instance?.type,"boolean");
+  const workersBeforeOrdinary = workers.length;
   for (const options of [{include_instance:"true"},{include_instance:null},{include_trace:"true"},{include_trace:null},{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",...options})).status,"invalid_input");
+  }
+  for (const key of ["generation","execution","include_trace","include_instance"]) {
+    const result = await check.execute({...request,scenario:"A",property:"B",work_limit:"5",[key]:undefined});
+    assert.equal(result.status,"invalid_input");
   }
   assert.equal(check.inputSchema.properties.canonical_keys.uniqueItems,true);
   for (const canonical_keys of [null,"name",[],[" "],["name","name"],["name",1],
       Array.from({length:33},(_,i)=>"K"+i)]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",canonical_keys})).status,"invalid_input");
   }
+  assert.equal(workers.length, workersBeforeOrdinary);
   const plan = tools.find(t=>t.name==="model_workbench_inspect_reduction");
   const peers = {sort:"Peer",members:["A","B"]};
   for (const classes of [null,[null],[peers,peers],[{...peers,extra:0}],[{...peers,members:["A","A"]}],

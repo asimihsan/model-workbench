@@ -54,46 +54,88 @@ await writeFile(join(output, "describe-registration.mts"),
 
 // The description advertises string lengths in characters. Admission enforces
 // the stricter UTF-8 byte budget and a nonblank source in the tool adapter.
-await standaloneTool("describe", name, "DescribeToolArguments", definition, ["source"]);
+await standaloneTool("describe", name, "DescribeToolArguments", definition, [["source"]]);
 
-const verifiedName = "verified-check-tool-arguments";
-const verified = await schema(verifiedName);
-await types(verifiedName, "VerifiedCheckToolArguments", verified);
+const scalarKeywords = new Set([...schemaKeywords, "enum", "pattern"]);
+const arrayKeywords = new Set(["type", "description", "items", "minItems", "maxItems", "uniqueItems"]);
+
 await types("check-request", "CheckRequest", await schema("check-request"));
-
-const verifiedKeywords = new Set([...schemaKeywords, "enum", "pattern"]);
-const {properties: verifiedProperties, required: verifiedRequired} = verified;
-assert.equal(verified.type, "object");
-assert.equal(verified.additionalProperties, false);
-assert.ok(Array.isArray(verifiedRequired) &&
-  verifiedRequired.every(key => Object.hasOwn(verifiedProperties,key)));
-for (const [key, property] of Object.entries(verifiedProperties)) {
-  assert.ok(Object.keys(property).every(keyword => verifiedKeywords.has(keyword)),
-    `Verified check registration cannot represent ${key}`);
-  assert.equal(property.type, "string");
+for (const [tool, type] of [
+  ["verified-check", "VerifiedCheckToolArguments"],
+  ["ordinary-check", "OrdinaryCheckToolArguments"],
+]) {
+  const root = `${tool}-tool-arguments`;
+  const schemaDefinition = await schema(root);
+  await types(root, type, schemaDefinition);
+  const registration = registrationFor(tool, schemaDefinition);
+  await writeFile(join(output, `${tool}-registration.mts`),
+    `export const inputSchema = ${JSON.stringify(registration.inputSchema)};\n` +
+    `export const textLimits = ${JSON.stringify(registration.textLimits)};\n`,
+    {flag: "wx"});
+  await standaloneTool(tool, root, type, schemaDefinition, registration.boundedText);
 }
-const boundedText = Object.fromEntries(Object.entries(verifiedProperties)
-  .filter(([, property]) => Object.hasOwn(property, "maxLength"))
-  .map(([key, property]) => {
-    assert.ok(Number.isSafeInteger(property.maxLength) && property.minLength === 1);
-    return [key, property.maxLength];
-  }));
-await writeFile(join(output, "verified-check-registration.mts"),
-  `export const verifiedCheckInputSchema = ${JSON.stringify({
-    type: verified.type, properties: verifiedProperties, required: verifiedRequired,
-    additionalProperties: verified.additionalProperties,
-  })};\n` +
-  `export const verifiedTextLimits = ${JSON.stringify(boundedText)};\n`,
-  {flag: "wx"});
-await standaloneTool("verified-check", verifiedName, "VerifiedCheckToolArguments",
-  verified, Object.keys(boundedText));
+
+
+function registrationFor(tool, definition) {
+  const {type, properties, required, additionalProperties} = definition;
+  assert.equal(type, "object");
+  assert.equal(additionalProperties, false);
+  assert.ok(Array.isArray(required) && required.every(key => Object.hasOwn(properties,key)));
+  const fields = Object.fromEntries(Object.entries(properties).map(([key, property]) =>
+    [key, property.oneOf ? stringChoices(property) : property]));
+  const textLimits = {};
+  const boundedText = [];
+  for (const [key, field] of Object.entries(fields)) {
+    if (field.type === "array") {
+      assert.ok(Object.keys(field).every(keyword => arrayKeywords.has(keyword)),
+        `${tool} registration cannot represent ${key}`);
+      assert.ok(Number.isSafeInteger(field.minItems) && Number.isSafeInteger(field.maxItems));
+      assert.ok(field.minItems > 0 && field.minItems <= field.maxItems);
+      assert.equal(typeof field.uniqueItems, "boolean");
+      assert.equal(field.items.type, "string");
+      assert.ok(Object.keys(field.items).every(keyword => schemaKeywords.has(keyword)));
+      assert.ok(Number.isSafeInteger(field.items.maxLength) && field.items.minLength === 1);
+      boundedText.push([key, "items"]);
+      continue;
+    }
+    assert.ok(Object.keys(field).every(keyword => scalarKeywords.has(keyword)),
+      `${tool} registration cannot represent ${key}`);
+    assert.ok(["boolean", "string"].includes(field.type));
+    if (Object.hasOwn(field, "maxLength")) {
+      assert.ok(Number.isSafeInteger(field.maxLength) && field.minLength === 1);
+      textLimits[key] = field.maxLength;
+      boundedText.push([key]);
+    }
+  }
+  return {
+    inputSchema: {type, properties:fields, required, additionalProperties},
+    textLimits,
+    boundedText,
+  };
+}
+
+function stringChoices({oneOf, description, ...rest}) {
+  assert.deepEqual(rest, {});
+  const alternatives = oneOf.flatMap(branch => {
+    const {type, enum: allowed, const: only, description: comment, ...other} = branch;
+    assert.deepEqual(other, {});
+    assert.equal(type, "string");
+    assert.ok((allowed === undefined) !== (only === undefined));
+    return allowed ?? [only];
+  });
+  assert.ok(alternatives.every(value => typeof value === "string") &&
+    new Set(alternatives).size === alternatives.length, "expected disjoint string choices");
+  return {type:"string", enum:alternatives, ...(description === undefined ? {} : {description})};
+}
 
 async function standaloneTool(tool, root, type, schema, boundedText) {
   const structural = structuredClone(schema);
-  for (const field of boundedText) {
+  for (const [field, child] of boundedText) {
     // The adapter makes the stricter UTF-8 byte and nonblank checks.
-    delete structural.properties[field].minLength;
-    delete structural.properties[field].maxLength;
+    const parent = structural.properties[field];
+    const text = child ? parent[child] : parent;
+    delete text.minLength;
+    delete text.maxLength;
   }
   const compiler = strictCompiler({code: {source:true, esm:true}});
   const validator = standalone(compiler, compiler.compile(structural));

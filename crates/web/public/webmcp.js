@@ -1,5 +1,6 @@
 import {describeInputSchema, describeRequest} from "./describe-tool.js";
 import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-tool.js";
+import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-tool.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -44,7 +45,6 @@ const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:t
 const optional = {
   replay:["explain_fairness","guard_work_limit"],
   replay_diagram:["detail"],
-  check:["generation","execution","canonical_keys","include_trace","include_instance"],
   check_all:["scenarios","properties","share_safety"],
   inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
@@ -60,14 +60,7 @@ const reduction = {source,scenario:name,property:name,work_limit,analysis_work_l
         minItems:2,maxItems:17,uniqueItems:true}}}}};
 const fields = {
   describe: describeInputSchema.properties,
-  check: {source, scenario:name, property:name, work_limit,
-    include_instance:{type:"boolean",description:"Return instance_artifact as exact JSON text when this check selected a configuration, otherwise null. Pass unchanged as instance to check_verified."},
-    include_trace:{type:"boolean",description:"Return the exact trace for a witnessed execution, otherwise null. Replay separately. Omit for a compact summary."},
-    canonical_keys:{...batchNames,description:"Ordered names of 1–32 distinct maps that uniquely identify anonymous rows. Do not combine with projected generation."},
-    generation:{type:"string",enum:["auto","generic","structured","projected"],
-      description:"Configuration generation. Defaults to auto. Projected represents unread structural constants."},
-    execution:{type:"string",enum:["auto","enumerate"],
-      description:"Defaults to auto. Enumerate disables direct initialization and shortcuts for relational actions."}},
+  check: ordinaryCheckInputSchema.properties,
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
     instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
     baseline_trace:trace,
@@ -139,6 +132,7 @@ const descriptions = {
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
   describe: describeInputSchema,
+  check: ordinaryCheckInputSchema,
   check_verified: verifiedCheckInputSchema,
 });
 
@@ -146,6 +140,7 @@ export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_work
 
 function request(operation, args) {
   if (operation === "describe") return describeRequest(args);
+  if (operation === "check") return ordinaryCheckRequest(args);
   if (operation === "check_verified") return verifiedCheckRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
@@ -229,20 +224,6 @@ function request(operation, args) {
       input.command = {kind:"check",selected:step};
       delete input.selected;
     } catch { return; }
-  }
-  if (operation === "check") {
-    input.options = {
-      work_limit:input.work_limit,
-      generation:input.generation ?? "auto",
-      execution:input.execution ?? "auto",
-    };
-    if (input.canonical_keys) {
-      input.options.symmetry = {keys:input.canonical_keys};
-      delete input.canonical_keys;
-    }
-    delete input.generation;
-    delete input.execution;
-    delete input.work_limit;
   }
   return input;
 }
