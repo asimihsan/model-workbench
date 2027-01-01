@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -7,13 +6,10 @@ import { join } from "node:path";
 import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {RecordingRequest} from "@workbench/recording-request";
 import type {ReplayRequest} from "@workbench/replay-request";
+import {fixtureList, fixtureObject, readFixtureJson, recordedGrounding} from "./browser-recording-fixtures.mts";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect }: typeof playwright = require("@playwright/test");
-
-type ResponseRequest = Extract<RecordingRequest, {operation: "recording_response"}>;
-type GroundingBinding = NonNullable<ResponseRequest["grounding"]>[number];
-type RequestAtom = Extract<GroundingBinding["value"], {kind: "atom"}>;
 
 const checkRecording = "check_recording" satisfies RecordingRequest["operation"];
 const recordingResponse = "recording_response" satisfies RecordingRequest["operation"];
@@ -25,27 +21,6 @@ declare global {
     delayRecording?: boolean;
     releaseRecording: () => void;
   }
-}
-
-function object(value: unknown): Record<string, unknown> {
-  assert(value && typeof value === "object" && !Array.isArray(value), "Expected a fixture object");
-  return value as Record<string, unknown>;
-}
-
-function list(value: unknown): unknown[] {
-  assert(Array.isArray(value), "Expected a fixture list");
-  return value;
-}
-
-function assertRequestAtom(value: unknown): asserts value is RequestAtom {
-  const request = object(value);
-  const atom = object(request["value"]);
-  assert(request["kind"] === "atom" && typeof atom["sort"] === "string" && typeof atom["name"] === "string",
-    "Expected the recorded delivery request atom");
-}
-
-async function readJson(path: string | URL): Promise<unknown> {
-  return JSON.parse(await readFile(path, "utf8"));
 }
 
 test("inspect the model actions within one recorded SQLite delivery", async ({ page }) => {
@@ -82,8 +57,8 @@ test("inspect the model actions within one recorded SQLite delivery", async ({ p
   ]);
   await expect(next).toBeDisabled();
 
-  const stored = object(await readJson(fixture("complete", "check.json")));
-  object(stored["result"])["command_ends"] = [1, 2, 3];
+  const stored = fixtureObject(await readFixtureJson(fixture("complete", "check.json")));
+  fixtureObject(stored["result"])["command_ends"] = [1, 2, 3];
   await report.setInputFiles({
     name: "bad-boundaries.check.json",
     mimeType: "application/json",
@@ -155,7 +130,7 @@ test("replay an obligation that starts between writes in one recorded command", 
   expect(source).not.toBe(original);
   const sourceFile = info.outputPath("response.model");
   const recordingFile = info.outputPath("response.recording.json");
-  const recording = object(await readJson(join(complete, "recording.json")));
+  const recording = fixtureObject(await readFixtureJson(join(complete, "recording.json")));
   recording["source_sha256"] = createHash("sha256").update(source).digest("hex");
   await writeFile(sourceFile, source);
   await writeFile(recordingFile, JSON.stringify(recording));
@@ -185,11 +160,7 @@ test("replay an obligation that starts between writes in one recorded command", 
   const fairResult = panel.locator("#recording-fair-result");
   await page.getByText("Advanced search options", { exact: true }).click();
   await property.selectOption("MarkerAfterEffect");
-  const delivery = object(list(recording["steps"])[1]);
-  const request = list(delivery["arguments"]).map(object).find(argument => argument["name"] === "request");
-  const requestValue = request?.["value"];
-  assertRequestAtom(requestValue);
-  const grounding = [{name: "r", value: requestValue}] satisfies ResponseRequest["grounding"];
+  const grounding = recordedGrounding(fixtureList(recording["steps"])[1]);
   await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify(grounding));
 
   // Fixture-specific work boundaries separate a truncated observation from a completed one.
@@ -279,8 +250,8 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await button("Save recording check").click();
   const saved = testInfo.outputPath("checked.json");
   await (await pending).saveAs(saved);
-  const historical = await readJson(new URL("../site/docs/inbox-sample/a.check.json",import.meta.url));
-  expect(await readJson(saved)).toEqual(historical);
+  const historical = await readFixtureJson(new URL("../site/docs/inbox-sample/a.check.json",import.meta.url));
+  expect(await readFixtureJson(saved)).toEqual(historical);
   await button("Check B · Safe").click();
   await expect(panel).toContainText("Browser check matched 7 commands");
   await expect(panel).toContainText("Reproduced saved report B");
