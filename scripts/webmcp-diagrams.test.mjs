@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {stagedModule} from "./staged-web-runtime.mjs";
-const {diagramMatches,receiptResult,usesReceipt} = await stagedModule("tool-evidence.js", {wire: true});
+const {diagramMatches,receiptResult,replayMatches,usesReceipt} = await stagedModule("tool-evidence.js", {wire: true});
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
   const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
@@ -26,6 +26,23 @@ test("diagram transport preserves complete steps, closing note and loop groundin
     prefix+step.replace("1.","2.")+end]) assert.equal(accepts({mermaid}),false);
   for (const grounding of [undefined,[],[{name:"c",value:{kind:"bool",value:false}}]]) {
     assert.equal(accepts({lasso:{...lasso,grounding}}),false);
+  }
+});
+
+test("replay identity requires actual witness steps and keeps positional trace support", () => {
+  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
+  const steps = [{action:"leave"}];
+  const witness = {initial:[],steps};
+  const report = {kind:"replay",trace_sha256:"t",selection,work:"3",witness};
+  const payload = {...selection,source_sha256:"s",witness};
+  for (const trace of [
+    JSON.stringify({payload}),
+    JSON.stringify([1,"hash",["s","Queue","Idle","Service",[],[[],steps]]]),
+  ]) assert(replayMatches(report,trace,"s","t","3"));
+
+  for (const steps of ["x",{length:1}]) {
+    const trace = JSON.stringify({payload:{...payload,witness:{...witness,steps}}});
+    assert.equal(replayMatches(report,trace,"s","t","3"),false);
   }
 });
 
