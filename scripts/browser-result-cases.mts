@@ -1,5 +1,6 @@
 import { registerReductionCases } from "./browser-reduction-cases.mts";
 import { registerRelaxationCases } from "./browser-relaxation.mts";
+import { registerFairnessCases } from "./browser-replay-fairness.mts";
 import { registerPolicyCases } from "./browser-policy-cases.mts";
 import { registerChoiceCases } from "./browser-choice-cases.mts";
 import { readFileSync } from "node:fs";
@@ -22,7 +23,6 @@ interface ExampleHooks extends ResultHooks {
 
 interface Hooks extends ExampleHooks {
   registerWitnessCases(hooks: ResultHooks): void;
-  registerFairnessCases(hooks: ExampleHooks): void;
 }
 
 type CheckReport = Extract<OrdinaryCheckReply, {ok: true}>["report"];
@@ -31,7 +31,7 @@ const ordinaryCheck = "check" satisfies CheckRequest["operation"];
 const verifiedCheck = "check_verified" satisfies CheckRequest["operation"];
 const inspectProperty = "inspect_property" satisfies ObservationRequest["operation"];
 
-export function registerResultCases({test, expect, ready, example, run, registerWitnessCases, registerFairnessCases}: Hooks) {
+export function registerResultCases({test, expect, ready, example, run, registerWitnessCases}: Hooks) {
   registerWitnessCases({test, expect, ready, run});
 
   registerChoiceCases({test, expect, run});

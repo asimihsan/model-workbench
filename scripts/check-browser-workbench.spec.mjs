@@ -10,7 +10,6 @@ import { registerContrastCases } from "./browser-contrast-cases.mts";
 import { registerEditorCases } from "./browser-editor-cases.mjs";
 import { registerResultCases } from "./browser-result-cases.mts";
 import { registerWitnessCases } from "./browser-witness-cases.mjs";
-import { registerFairnessCases } from "./browser-replay-fairness.mjs";
 import { registerGroupCases } from "./browser-group-cases.mts";
 import { checkBatch } from "./check-webmcp-batch.mts";
 import { registerWorkerBatchCases } from "./browser-worker-batch-cases.mts";
@@ -58,7 +57,7 @@ async function startHeavy(page) {
 
 registerContrastCases({test, expect, ready, example, openSource, source, registerEditorCases});
 registerContinuationCases({test, expect, ready, example, openSource, source, run});
-registerResultCases({test, expect, ready, example, run, registerWitnessCases, registerFairnessCases});
+registerResultCases({test, expect, ready, example, run, registerWitnessCases});
 registerGroupCases({test, expect, ready, example, advance, source, openSource, run, checkBatch});
 registerWorkerBatchCases({test, expect, ready});
 registerNativeParityCases({test, expect, ready});
