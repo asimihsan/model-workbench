@@ -8,5 +8,6 @@ fi
 cd "${MISE_PROJECT_ROOT:?}"
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
+node --test crates/web/bridge/contracts/check-wire-package.test.mjs
 mise run contracts:wire-inventory > "$temporary/compiled.json"
 node crates/web/bridge/contracts/check-wire-package.mjs "$1" "$temporary/compiled.json" "$2" "$3"
