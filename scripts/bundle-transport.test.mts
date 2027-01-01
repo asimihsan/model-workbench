@@ -4,6 +4,9 @@ import test from "node:test";
 import {bundleReply} from "./bundle-transport.mjs";
 import type {WireOperationMap} from "./wire-operation-map.mjs";
 
+// @ts-expect-error This staged Node suite must not get ambient browser globals.
+type BrowserDocument = typeof document;
+
 type BundleOperation = WireOperationMap["resolve_bundle"];
 type TestEngine = Parameters<typeof bundleReply>[0] & {sent: string | null};
 

@@ -66,7 +66,7 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
 # Keep Node types out of the separate browser transport source check above.
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
-  --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
+  --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
   --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
