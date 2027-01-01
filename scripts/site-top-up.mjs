@@ -1,4 +1,5 @@
 import {rejectUnboundLesson} from "./site-lesson-receipts.mts";
+import {rejectPinnedTopUp} from "./site-top-up-pin.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
@@ -65,39 +66,7 @@ export async function investigateTopUp(page, expect, origin, mount) {
   await expect(status).toContainText("Replay verified");
   await query.fill("OneFare");
   await run("OneFare · violation");
-  // Supply the genuine passing configuration to a worker behind the
-  // lesson's back. It must never label this as full-scenario safety.
-  await page.evaluate(async source=>{
-    const {executeTool} = await import(new URL("../../workbench/webmcp.js",location.href));
-    const paid = await executeTool("check_verified",{source,scenario:"Kiosk",
-      property:"Paid",solver:"auto",work_limit:"5000000"});
-    if (!paid.report.instance_artifact) throw Error("Missing paid configuration");
-    window.pinTest = {post:Worker.prototype.postMessage};
-    Worker.prototype.postMessage = function(input,...args) {
-      if (input?.operation === "check_verified") {
-        // Keep the original question for the test digest. The lesson
-        // must independently reject the real pinned result.
-        this.question = JSON.stringify(input);
-        this.substitution = window.pinTest;
-        input = {...input,instance:paid.report.instance_artifact};
-        this.addEventListener("message",({data})=>{
-          window.pinTest.verdict = data.report?.result.verdict;
-          window.pinTest.reason = data.report?.result.solver.reason;
-        });
-      }
-      return window.pinTest.post.call(this,input,...args);
-    };
-  },choices);
-  try {
-    await run("Could not verify");
-    assert.equal(await page.evaluate(()=>window.pinTest.refreshed),true);
-    assert.deepEqual(await page.evaluate(()=>[window.pinTest.verdict,window.pinTest.reason]),
-      ["holds","pinned_configuration"]);
-    await expect(trace).toBeHidden();
-    await expect(preview).toBeHidden();
-  } finally {
-    await page.evaluate(()=>{Worker.prototype.postMessage=window.pinTest.post;delete window.pinTest;});
-  }
+  await rejectPinnedTopUp(page,expect,run,trace,preview,choices);
   await editor.fill("model Incomplete {");
   await run("Could not check this model");
   const operation = "credit := if credit == NoneYet then Once else Twice";
