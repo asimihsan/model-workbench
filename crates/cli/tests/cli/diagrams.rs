@@ -122,7 +122,10 @@ fn drawing_flags_are_validated_and_misses_are_reported() {
         ]
         .concat(),
         2,
-        &["--diagram-detail requires explained or full"],
+        &[
+            "invalid value 'verbose' for '--diagram-detail <DETAIL>'",
+            "possible values: explained, full",
+        ],
     );
     assert_run(
         &[&base[..], &["--mermaid", out, "--lane", "nosuch=A:B"][..]].concat(),

@@ -243,10 +243,7 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
     assert!(invalid.get("result").is_none());
 
     for (args, diagnostic) in [
-        (
-            ["--json-v2", "--json"].as_slice(),
-            "unexpected or repeated argument",
-        ),
+        (["--json-v2", "--json"].as_slice(), "cannot be used with"),
         (
             &["--json-v2", "--all", "--scenario", "S"],
             "batch filters require --json or text output",

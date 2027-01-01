@@ -57,7 +57,7 @@ fn nested_and_model_help_resolve_before_file_access() {
         for (args, usage) in [
             (
                 ["check", "absent.model", flag],
-                "model-workbench check MODEL",
+                "Usage: model-workbench check [OPTIONS] <MODEL>",
             ),
             (
                 ["review", "verify", flag],
@@ -114,7 +114,7 @@ fn sharing_visibility_matches_the_build() {
         cfg!(feature = "shared-safety-study")
     );
     assert_eq!(
-        scoped.contains("|owned"),
+        scoped.contains("possible values: auto, exhaustive, owned"),
         cfg!(feature = "owned-structural-solver")
     );
     if !cfg!(feature = "shared-safety-study") {

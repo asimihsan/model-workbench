@@ -309,17 +309,6 @@ fn core_empty_cache(limits: wire::EmptyCacheLimits) -> EmptyGroupCacheLimits {
         .expect("parsed empty-cache limits")
 }
 
-pub(crate) fn binding_strategy(value: &str) -> Result<Option<wire::BindingStrategy>, Diagnostic> {
-    match value {
-        "enumerate" => Ok(None),
-        "prefix" => Ok(Some(wire::BindingStrategy::Prefix)),
-        "membership" => Ok(Some(wire::BindingStrategy::Membership)),
-        _ => Err(input(
-            "--binding-strategy requires enumerate, prefix or membership",
-        )),
-    }
-}
-
 fn core_binding_strategy(strategy: Option<wire::BindingStrategy>) -> BindingStrategy {
     match strategy {
         None => BindingStrategy::Enumerate,

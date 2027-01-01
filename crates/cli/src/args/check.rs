@@ -2,61 +2,113 @@
 
 mod syntax;
 
-use std::{ffi::OsString, num::NonZeroUsize, path::PathBuf};
+use std::num::NonZeroUsize;
 
 use model_workbench::{CheckOptions, Diagnostic, SolverMode};
+use model_workbench_protocol::check::v2::BatchFilters;
 
 use super::{Command, input, versioned};
 use crate::check::{BatchOutput, Output};
-use syntax::{Syntax, VersionedJson};
 
-pub(super) fn parse(
-    model: PathBuf,
-    args: impl Iterator<Item = OsString>,
-) -> Result<Command, Diagnostic> {
-    select(model, syntax::parse(args)?)
+pub(crate) use syntax::Arguments;
+use syntax::{Artifacts, Report, Search};
+
+impl TryFrom<Arguments> for Command {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: Arguments) -> Result<Self, Diagnostic> {
+        select(arguments)
+    }
 }
 
-fn select(model: PathBuf, syntax: Syntax) -> Result<Command, Diagnostic> {
-    let Syntax {
-        mut filters,
-        work_limit,
-        solver,
-        proof_out,
-        proof_work_limit,
-        trace,
-        replace_trace,
-        instance,
-        instance_out,
-        generation,
-        symmetry,
-        execution,
-        drawing,
+pub(crate) fn disabled_option(error: &clap::Error) -> Option<Diagnostic> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    if error.kind() != ErrorKind::UnknownArgument {
+        return None;
+    }
+    let ContextValue::String(argument) = error.get(ContextKind::InvalidArg)? else {
+        return None;
+    };
+    let name = argument.split('=').next()?;
+    match name {
+        #[cfg(not(feature = "shared-safety-study"))]
+        "--share-safety" => Some(input(
+            "--share-safety requires a CLI build with the shared-safety-study feature",
+        )),
+        #[cfg(not(feature = "behavioral-reduction-study"))]
+        "--reduce-safety"
+        | "--symmetry-class"
+        | "--analysis-work-limit"
+        | "--binding-strategy"
+        | "--empty-cache-limits" => Some(input(
+            "this CLI was built without certified safety reduction support",
+        )),
+        _ => None,
+    }
+}
+
+fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
+    let Arguments {
+        model,
+        scenarios,
+        properties,
         all,
+        #[cfg(feature = "shared-safety-study")]
         share_safety,
         jobs,
-        #[cfg(feature = "behavioral-reduction-study")]
-        reduce_safety,
-        #[cfg(feature = "behavioral-reduction-study")]
-        classes,
-        #[cfg(feature = "behavioral-reduction-study")]
-        analysis_work_limit,
-        #[cfg(feature = "behavioral-reduction-study")]
-        binding_strategy,
-        #[cfg(feature = "behavioral-reduction-study")]
-        empty_cache_limits,
-        progress,
-        json,
-        versioned_json,
-        verdict_words,
-        quality,
         ad_hoc,
         declared_or_ad_hoc,
         derived_model,
-        trace_dir,
-    } = syntax;
-    let json_v2 = versioned_json.is_some();
-    let pinned_v2 = matches!(versioned_json, Some(VersionedJson::PinnedV2));
+        search:
+            Search {
+                work_limit,
+                solver,
+                generation,
+                execution,
+                symmetry,
+            },
+        artifacts:
+            Artifacts {
+                instance,
+                instance_out,
+                trace,
+                replace_trace,
+                trace_dir,
+                proof_out,
+                proof_work_limit,
+            },
+        report:
+            Report {
+                progress,
+                json: automatic_json,
+                json_v1: json,
+                json_v2: pinned_v2,
+                verdict_words,
+                quality,
+            },
+        #[cfg(feature = "behavioral-reduction-study")]
+            reduction:
+            syntax::Reduction {
+                reduce_safety,
+                classes,
+                analysis_work_limit,
+                binding_strategy,
+                empty_cache_limits,
+            },
+        drawing,
+    } = arguments;
+    let mut filters = BatchFilters {
+        scenarios,
+        properties,
+    };
+    let solver = solver.map(Into::into);
+    let generation = generation.map(Into::into);
+    let execution = execution.map(Into::into);
+    let drawing = super::diagram::DiagramFlags::try_from(drawing)?;
+    #[cfg(not(feature = "shared-safety-study"))]
+    let share_safety = false;
+    let json_v2 = automatic_json || pinned_v2;
     if declared_or_ad_hoc && (ad_hoc || all) {
         return Err(input(
             "--declared-or-ad-hoc requires one check and cannot be combined with --ad-hoc",
@@ -153,7 +205,7 @@ fn select(model: PathBuf, syntax: Syntax) -> Result<Command, Diagnostic> {
         }
         // In reduced v1 reports an absent binding strategy denotes enumeration.
         // Resolve omission only after parsing all flags, including the classes.
-        let binding_strategy = binding_strategy.unwrap_or_else(|| {
+        let binding_strategy = binding_strategy.map(Into::into).unwrap_or_else(|| {
             (!classes.is_empty())
                 .then_some(model_workbench_protocol::reduced_safety::BindingStrategy::Membership)
         });

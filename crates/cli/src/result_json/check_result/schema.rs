@@ -1,5 +1,6 @@
 use std::{ffi::OsString, path::Path};
 
+use clap::Parser;
 use schemars::generate::SchemaSettings;
 use serde_json::{Value, json};
 
@@ -34,7 +35,8 @@ fn command_report(model: &Path, args: &[&str], status: u8) -> Value {
         .into_iter()
         .chain(args.iter().copied().map(OsString::from));
     let mut out = Vec::new();
-    let exit = match args::parse(command).unwrap() {
+    let arguments = args::check::Arguments::try_parse_from(command).unwrap();
+    let exit = match args::Command::try_from(arguments).unwrap() {
         args::Command::Check(request) => check::run(&mut out, request),
         args::Command::CheckAll(request) => check::run_batch(&mut out, request),
         _ => panic!("expected a check command"),

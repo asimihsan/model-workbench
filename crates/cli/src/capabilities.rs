@@ -1,11 +1,10 @@
 //! Build-specific CLI metadata consumed by the cross-runtime inventory check.
 use std::{collections::BTreeSet, io::Write};
 
-use clap::CommandFactory;
 use model_workbench::Diagnostic;
 use serde::Serialize;
 
-use crate::{args, help, output_error, scenario_compare};
+use crate::{args, help, output_error};
 
 pub(crate) const FLAG: &str = "--capabilities-json";
 
@@ -48,17 +47,19 @@ pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
         });
     }
 
-    let compare = scenario_compare::Arguments::command();
-    leaves.push(Leaf {
-        path: compare.get_name().to_owned(),
-        available: true,
-        options: compare
-            .get_arguments()
-            .filter_map(clap::Arg::get_long)
-            .filter(|option| *option != "help")
-            .map(|option| format!("--{option}"))
-            .collect(),
-    });
+    for command in help::library_commands() {
+        leaves.push(Leaf {
+            path: command.get_name().to_owned(),
+            available: true,
+            options: command
+                .get_arguments()
+                .filter(|argument| !argument.is_hide_set())
+                .filter_map(clap::Arg::get_long)
+                .filter(|option| *option != "help")
+                .map(|option| format!("--{option}"))
+                .collect(),
+        });
+    }
 
     let report = Inventory {
         schema: "model-workbench/cli-capabilities/v1",

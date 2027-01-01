@@ -133,7 +133,7 @@ fn jobs_reject_invalid_counts_and_incompatible_requests() {
         ),
         (
             &["--all", "--jobs", "2", "--jobs", "2"],
-            "repeated argument",
+            "cannot be used multiple times",
         ),
     ] {
         let result = command()

@@ -54,3 +54,25 @@ fn help_advertises_reduction_only_when_built_in() {
         }
     }
 }
+
+#[cfg(feature = "behavioral-reduction-study")]
+#[test]
+fn binding_strategy_reports_a_missing_value_before_reading_the_model() {
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .args([
+            "check",
+            "absent.model",
+            "--reduce-safety",
+            "--binding-strategy",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let diagnostic = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        diagnostic.contains("a value is required for '--binding-strategy <METHOD>'"),
+        "{diagnostic}"
+    );
+}

@@ -54,21 +54,26 @@ fn main() -> ExitCode {
             Err(error) => exit_with_error(error),
         };
     }
-    let request = if arguments.first().is_some_and(|name| name == "compare") {
-        match scenario_compare::Arguments::try_parse_from(arguments) {
-            Ok(request) => request.try_into().map(Command::Compare),
-            Err(error) => {
-                let code = if error.use_stderr() { 2 } else { 0 };
-                return match error.print() {
-                    Ok(()) => ExitCode::from(code),
-                    Err(error) => exit_with_error(output_error(error)),
-                };
+    let name = arguments.first().and_then(|name| name.to_str());
+    let checking = name == Some("check");
+    let parsed = match name {
+        Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
+        Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
+            .map(|input| input.try_into().map(Command::Compare)),
+        _ => Ok(help::select(&arguments).map_or_else(|| args::parse(arguments.into_iter()), Ok)),
+    };
+    let request = match parsed {
+        Ok(request) => request,
+        Err(error) => {
+            if checking && let Some(diagnostic) = args::check::disabled_option(&error) {
+                return exit_with_error(diagnostic);
             }
+            let code = if error.use_stderr() { 2 } else { 0 };
+            return match error.print() {
+                Ok(()) => ExitCode::from(code),
+                Err(error) => exit_with_error(output_error(error)),
+            };
         }
-    } else if let Some(help) = help::select(&arguments) {
-        Ok(help)
-    } else {
-        args::parse(arguments.into_iter())
     };
     match request.and_then(run) {
         Ok(code) => ExitCode::from(code),

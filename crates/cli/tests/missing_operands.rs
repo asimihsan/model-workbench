@@ -20,7 +20,9 @@ fn missing_trace_path_does_not_consume_json_flag_or_write_a_file() {
         let output = check(dir.path(), property, &["--trace", "--json"]);
         assert_eq!(output.status.code(), Some(2), "{property}: {output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("missing value for --trace"));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("a value is required for '--trace ")
+        );
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }
     let output = check(
@@ -107,14 +109,18 @@ proptest::proptest! {
         let good = check(dir.path(), "MutualExclusion", &[flag, value, "--json"]);
         // An instance value can pass parsing and then fail when the file is absent.
         if flag == "--instance" {
-            proptest::prop_assert!(!String::from_utf8_lossy(&good.stderr).contains("missing value"));
+            proptest::prop_assert!(!String::from_utf8_lossy(&good.stderr).contains("a value is required"));
         } else {
             proptest::prop_assert!(serde_json::from_slice::<serde_json::Value>(&good.stdout).is_ok());
         }
         let output = check(dir.path(), "MutualExclusion", &[flag, following]);
         proptest::prop_assert_eq!(output.status.code(), Some(2));
         proptest::prop_assert!(output.stdout.is_empty());
-        let diagnostic = format!("missing value for {flag}");
+        let diagnostic = if following == "--unknown" {
+            "unexpected argument '--unknown'".to_owned()
+        } else {
+            format!("a value is required for '{flag} ")
+        };
         proptest::prop_assert!(String::from_utf8_lossy(&output.stderr).contains(&diagnostic));
         proptest::prop_assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }

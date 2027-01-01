@@ -1,4 +1,4 @@
-mod check;
+pub(crate) mod check;
 mod command;
 mod diagram;
 mod fairness;
@@ -52,7 +52,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("check-recording") => {
             return crate::recording::parse(args).map(Command::CheckRecording);
         }
-        Some(command @ ("check" | "replay" | "fairness")) => command,
+        Some(command @ ("replay" | "fairness")) => command,
         _ => {
             return Err(input(
                 "expected a command. Run model-workbench --help for usage.",
@@ -60,13 +60,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
     };
     let model = required(&mut args, "MODEL")?.into();
-    if command == "fairness" {
-        return fairness::parse(model, args).map(Command::Fairness);
+    match command {
+        "replay" => replay::parse(model, args).map(Command::Replay),
+        _ => fairness::parse(model, args).map(Command::Fairness),
     }
-    if command == "replay" {
-        return replay::parse(model, args).map(Command::Replay);
-    }
-    check::parse(model, args)
 }
 
 pub(crate) fn required(

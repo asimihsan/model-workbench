@@ -84,7 +84,7 @@ fn explicit_exhaustive_uses_the_ordinary_check_contract() {
     for (arguments, message) in [
         (
             ["--solver", "exhaustive", "--solver", "owned"],
-            "unexpected or repeated argument",
+            "cannot be used multiple times",
         ),
         (
             ["--solver", "exhaustive", "--proof-out", "proof.json"],

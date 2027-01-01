@@ -31,40 +31,6 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
-        name: "check",
-        available: true,
-        about: "Check model properties and save witnesses",
-        forms: &[
-            "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc | --declared-or-ad-hoc] [--derived-model PATH]",
-            "model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]",
-        ],
-        notes: &[
-            "Use --json for the latest output schema. Use --json-v1 or --json-v2 to pin a version.",
-            "--all checks selected queries in declaration order and judges them against their expect clauses.",
-            "Filtered batches support text and --json. Pinned reports require an unfiltered batch.",
-            #[cfg(feature = "shared-safety-study")]
-            "--share-safety shares traversal across compatible batch queries. Check with --all and automatic or exhaustive solving. Exhaustive sharing requires --json.",
-            #[cfg(not(feature = "owned-structural-solver"))]
-            "This build does not include the owned solver.",
-            "Batch quality checks accept --jobs and report observations and traces in declaration order.",
-            "--declared-or-ad-hoc keeps an exact declared query, or synthesizes one without an expectation.",
-            "Batch text accepts --verdict-words. Declared text and v2 checks use automatic solver selection by default.",
-            "--execution auto|enumerate controls finite-check execution.",
-            "Exhaustive single checks in text or v1 format accept --progress and diagram options.",
-            #[cfg(feature = "owned-structural-solver")]
-            "A single owned check in text or v1 format accepts --proof-out PATH and --proof-work-limit N.",
-            #[cfg(feature = "owned-structural-solver")]
-            "Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.",
-            #[cfg(feature = "behavioral-reduction-study")]
-            "--reduce-safety with --symmetry-class uses --binding-strategy membership by default (also prefix|enumerate).",
-            #[cfg(feature = "behavioral-reduction-study")]
-            "Membership indexing accepts --empty-cache-limits KEYS,ORDINALS for bounded reuse.",
-            "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
-            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title. Use --caption=TEXT for a flag-like title.",
-            "--diagram-detail explained|full selects state detail.",
-        ],
-    },
-    Topic {
         name: "contrast",
         available: true,
         about: "Find differences between scenarios",
@@ -228,7 +194,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "check" | "replay" | "contrast" | "enumerate" | "fairness" | "inspect-property"
+                "replay" | "contrast" | "enumerate" | "fairness" | "inspect-property"
                 | "sensitivity" | "check-recording" | "replay-proof"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
@@ -297,20 +263,28 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     writeln!(out, "Usage: model-workbench <COMMAND> [OPTIONS]")?;
     writeln!(out, "       model-workbench --version")?;
     writeln!(out, "\nCommands:")?;
-    let compare = crate::scenario_compare::Arguments::command();
     for topic in TOPICS {
         writeln!(out, "  {:<19} {}", topic.name, topic.about)?;
     }
-    writeln!(
-        out,
-        "  {:<19} {}",
-        compare.get_name(),
-        compare.get_about().unwrap()
-    )?;
+    for command in library_commands() {
+        writeln!(
+            out,
+            "  {:<19} {}",
+            command.get_name(),
+            command.get_about().unwrap()
+        )?;
+    }
     writeln!(
         out,
         "\nUse model-workbench COMMAND --help for scoped options."
     )
+}
+
+pub(crate) fn library_commands() -> [clap::Command; 2] {
+    [
+        crate::args::check::Arguments::command(),
+        crate::scenario_compare::Arguments::command(),
+    ]
 }
 
 pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> {
@@ -323,22 +297,11 @@ pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> 
         }
     }
     #[cfg(feature = "behavioral-reduction-study")]
-    match topic.name {
-        "check" => {
-            writeln!(
-                out,
-                "model-workbench check MODEL --scenario S --property P --reduce-safety [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json] [--trace PATH [--replace-trace]]"
-            )?;
-            writeln!(
-                out,
-                "model-workbench check MODEL --all --reduce-safety [--scenario S ...] [--property P ...] [--analysis-work-limit N] [--work-limit N] [--trace-dir DIR] [--json]"
-            )?;
-        }
-        "inspect-property" => writeln!(
+    if topic.name == "inspect-property" {
+        writeln!(
             out,
             "model-workbench inspect-property MODEL --scenario S --property P --explain-search [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json]"
-        )?,
-        _ => {}
+        )?;
     }
     for note in topic.notes {
         writeln!(out, "  {note}")?;
@@ -354,22 +317,8 @@ pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> 
             "  Use verify --json to record the reproduced inventory identity and citation coverage."
         )?;
     }
-    match topic.name {
-        "check" => writeln!(
-            out,
-            r#"
-From the repository root, choose a fresh trace destination.
-The second command shows a failed check (1). The third shows a cutoff (3).
-
-Examples:
-  model-workbench check examples/fair-lock/fair_lock.model \
-    --scenario Weak --property BothWaiting --trace "waiting trace.json"
-  model-workbench check examples/rollback/rollback.model \
-    --scenario reorderable --property ConvergedWhenQuiescent
-  model-workbench check examples/fair-lock/fair_lock.model \
-    --scenario Weak --property BothWaiting --work-limit 0"#
-        )?,
-        "replay" => writeln!(
+    if topic.name == "replay" {
+        writeln!(
             out,
             r#"
 Run the first example in check --help to create the trace.
@@ -377,8 +326,7 @@ Run the first example in check --help to create the trace.
 Examples:
   model-workbench replay examples/fair-lock/fair_lock.model \
     "waiting trace.json""#
-        )?,
-        _ => {}
+        )?;
     }
     Ok(())
 }
