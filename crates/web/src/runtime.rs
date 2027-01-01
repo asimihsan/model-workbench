@@ -14,9 +14,10 @@ pub(crate) use recording_response::{
 
 use crate::{
     bridge,
-    state::{AppState, Description, Inputs, WorkerRequest, WorkerResponse},
+    state::{AppState, Description, Inputs},
 };
 use leptos::prelude::*;
+use model_workbench_protocol::worker::WorkerRequest;
 use std::cell::RefCell;
 use wasm_bindgen::{JsCast, prelude::*};
 use web_sys::{ErrorEvent, Event, MessageEvent, Worker, WorkerOptions, WorkerType};

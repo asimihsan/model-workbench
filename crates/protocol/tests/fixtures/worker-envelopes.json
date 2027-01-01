@@ -1,0 +1,31 @@
+{
+  "requests": {
+    "valid": [
+      {"id":"12","revision":"9007199254740993","request":"{\"operation\":\"describe\"}"}
+    ],
+    "invalid": [
+      {"id":"12","revision":"1"},
+      {"id":12,"revision":"1","request":"{}"},
+      {"id":"12","revision":"1","request":"{}","type":"result"}
+    ]
+  },
+  "responses": {
+    "valid": [
+      {"type":"ready"},
+      {"type":"started","id":"12","revision":"1"},
+      {"type":"result","id":"12","revision":"1","response":"{\"ok\":true}"},
+      {"type":"result","id":"12","revision":"1","response":"{\"ok\":true}","presentation_sha256":null},
+      {"type":"result","id":"12","revision":"1","response":"{\"ok\":true}","presentation_sha256":"0123"},
+      {"type":"error","message":"WASM initialization failed"},
+      {"type":"error","id":"12","revision":"1","message":"Worker operation failed"}
+    ],
+    "invalid": [
+      {"type":"unknown"},
+      {"type":"ready","response":"{}"},
+      {"type":"started","id":"12"},
+      {"type":"result","id":"12","revision":"1"},
+      {"type":"result","id":"12","revision":"1","response":{}},
+      {"type":"error","id":"12","revision":"1"}
+    ]
+  }
+}

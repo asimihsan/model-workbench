@@ -36,6 +36,7 @@ pub mod strict_json;
 mod values;
 pub mod wire;
 mod work_units;
+pub mod worker;
 
 pub use values::{
     Atom, Binding, GroundedAction, Instance, Lasso, STUTTER_ACTION, Scope, SelectionInfo, State,

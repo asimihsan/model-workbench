@@ -1,6 +1,8 @@
 //! Validate request/revision identity before accepting engine output.
+
 use super::*;
-use model_workbench_protocol::WorkUnits;
+use crate::worker_envelope::{Presentation, decode};
+use model_workbench_protocol::{WorkUnits, worker::WorkerResponse};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -10,25 +12,20 @@ struct ReplayReceipt<'a> {
     work: WorkUnits,
 }
 
-fn matches_presentation(message: &WorkerResponse) -> bool {
-    matches!((&message.response, &message.presentation_sha256),
-        (Some(raw), Some(digest)) if *digest == crate::artifact_digest::sha256(raw.as_bytes()))
-}
-
 fn validate_replay_receipt(
     response: &serde_json::Value,
     trace_sha256: &str,
     allowance: &str,
     explain_fairness: bool,
     reveal_loop: bool,
-    message: &WorkerResponse,
+    presentation: &Presentation,
 ) -> Result<(), &'static str> {
     let invalid = "The Worker returned invalid replay evidence.";
     if response["ok"] != true {
         return Err(invalid);
     }
     let report = &response["report"];
-    if explain_fairness && (report.get("fairness").is_none() || !matches_presentation(message)) {
+    if explain_fairness && (report.get("fairness").is_none() || !presentation.matches()) {
         return Err(invalid);
     }
     let expected = reveal_loop && !report["lasso"].is_null();
@@ -92,61 +89,71 @@ fn read_description(response: &serde_json::Value) -> Result<Option<Description>,
     }
 }
 
+fn changed_inputs(pending: &Pending, current: &AppState) -> bool {
+    current.revision != pending.revision || current.inputs != pending.inputs
+}
+
 pub(super) fn receive(text: &str) {
     with(|runtime| {
-        let message: WorkerResponse = match serde_json::from_str(text) {
+        let message = match decode(text) {
             Ok(message) => message,
-            Err(_) => {
+            Err(identity) => {
+                if let Some(identity) = identity {
+                    let Some(pending) = runtime.pending.as_ref() else {
+                        return;
+                    };
+                    let current = runtime.state.get_untracked();
+                    if !identity.could_match(&pending.id, &pending.revision.to_string())
+                        || changed_inputs(pending, &current)
+                    {
+                        return;
+                    }
+                }
                 runtime.fail("Malformed Worker response.");
                 return;
             }
         };
-        if message.kind == "ready" {
-            return;
-        }
-        if message.kind == "error" && message.id.is_none() {
-            runtime.fail(
-                message
-                    .message
-                    .as_deref()
-                    .unwrap_or("Worker initialization failed."),
-            );
-            return;
-        }
+        let (id, revision) = match &message {
+            WorkerResponse::Ready {} => return,
+            WorkerResponse::Error {
+                id: None, message, ..
+            } => {
+                runtime.fail(message);
+                return;
+            }
+            WorkerResponse::Started { id, revision }
+            | WorkerResponse::Result { id, revision, .. } => (id.as_str(), Some(revision.as_str())),
+            WorkerResponse::Error {
+                id: Some(id),
+                revision,
+                ..
+            } => (id.as_str(), revision.as_deref()),
+        };
         let Some(pending) = runtime.pending.as_ref() else {
             return;
         };
         let current = runtime.state.get_untracked();
-        if message.id.as_deref() != Some(&pending.id)
-            || message.revision.as_deref() != Some(pending.revision.to_string().as_str())
-            || current.revision != pending.revision
-            || current.inputs != pending.inputs
+        if id != pending.id
+            || revision != Some(pending.revision.to_string().as_str())
+            || changed_inputs(pending, &current)
         {
             return;
         }
-        if message.kind == "started" {
-            return;
-        }
-        if message.kind == "error" {
-            runtime.fail(
-                message
-                    .message
-                    .as_deref()
-                    .unwrap_or("Worker operation failed."),
-            );
-            return;
-        }
-        if message.kind != "result" {
-            runtime.fail("Unknown Worker response kind.");
-            return;
-        }
-        let mut response: serde_json::Value = match message
-            .response
-            .as_deref()
-            .and_then(|v| serde_json::from_str(v).ok())
-        {
-            Some(value) => value,
-            None => {
+        let presentation = match message {
+            WorkerResponse::Ready {} | WorkerResponse::Started { .. } => return,
+            WorkerResponse::Error { message, .. } => {
+                runtime.fail(&message);
+                return;
+            }
+            WorkerResponse::Result {
+                response: raw,
+                presentation_sha256: digest,
+                ..
+            } => Presentation { raw, digest },
+        };
+        let mut response: serde_json::Value = match serde_json::from_str(&presentation.raw) {
+            Ok(value) => value,
+            Err(_) => {
                 runtime.fail("Invalid engine response JSON.");
                 return;
             }
@@ -162,7 +169,7 @@ pub(super) fn receive(text: &str) {
                 &pending.inputs.work_limit,
                 pending.explain_fairness,
                 reveal_loop,
-                &message,
+                &presentation,
             )
         {
             response = serde_json::json!({
@@ -179,7 +186,7 @@ pub(super) fn receive(text: &str) {
             let step = (operation == "contrast_detail").then_some(current.selected_step);
             if !diagnostic
                 && (!successful
-                    || !matches_presentation(&message)
+                    || !presentation.matches()
                     || !pending
                         .inputs
                         .accepts_observations(&response["report"], step)
@@ -191,7 +198,7 @@ pub(super) fn receive(text: &str) {
         }
         if (operation == "group" || (operation == "check" && current.inputs.solver.is_some()))
             && response["ok"] == true
-            && !matches_presentation(&message)
+            && !presentation.matches()
         {
             runtime.fail("Verified check response changed in transit. Run the check again.");
             return;
@@ -253,7 +260,7 @@ pub(super) fn receive(text: &str) {
                 Ok(mut description) => {
                     if let Some(info) = &mut description
                         && !info.fairness_groups.is_empty()
-                        && !matches_presentation(&message)
+                        && !presentation.matches()
                     {
                         info.fairness_groups.clear();
                     }
@@ -278,7 +285,7 @@ pub(super) fn receive(text: &str) {
             .take()
             .and_then(|pending| pending.recording_receiver);
         if let Some(receiver) = recording_receiver {
-            let intact = operation != "check_recording" || matches_presentation(&message);
+            let intact = operation != "check_recording" || presentation.matches();
             recording_response::accept(runtime, receiver, &operation, response, intact);
             return;
         }
@@ -286,7 +293,7 @@ pub(super) fn receive(text: &str) {
             let results = crate::relaxation::read(
                 &response,
                 &current.inputs,
-                matches_presentation(&message),
+                presentation.matches(),
                 selected_edit,
             )
             .unwrap_or_else(|message| crate::relaxation::Results {
@@ -314,11 +321,8 @@ pub(super) fn receive(text: &str) {
             return;
         }
         if operation == "compare_fairness" {
-            let result = crate::progress_comparison::read(
-                &response,
-                &current,
-                matches_presentation(&message),
-            );
+            let result =
+                crate::progress_comparison::read(&response, &current, presentation.matches());
             runtime.state.update(|state| {
                 state.busy = false;
                 let lines = result
@@ -338,11 +342,8 @@ pub(super) fn receive(text: &str) {
             return;
         }
         if operation == "inspect_fairness" {
-            let result = crate::inspection::assumptions(
-                &response,
-                &current.inputs,
-                matches_presentation(&message),
-            );
+            let result =
+                crate::inspection::assumptions(&response, &current.inputs, presentation.matches());
             runtime.state.update(|state| {
                 state.busy = false;
                 state.status = match &result {
@@ -362,7 +363,7 @@ pub(super) fn receive(text: &str) {
                 &current.proposals,
                 &response,
                 &current.inputs,
-                matches_presentation(&message),
+                presentation.matches(),
             )
             .unwrap_or_else(|error| crate::inspection::Reduction {
                 lines: vec![error],
@@ -505,7 +506,7 @@ pub(super) fn receive(text: &str) {
                 if !indexed {
                     state.group = None;
                 }
-                let choices=(indexed && matches_presentation(&message)).then(||Deserialize::deserialize(&response["report"]["reduction_choices"]).ok()).flatten().unwrap_or_default();
+                let choices=(indexed && presentation.matches()).then(||Deserialize::deserialize(&response["report"]["reduction_choices"]).ok()).flatten().unwrap_or_default();
                 if *state.reduction_choices!=choices {
                     state.reduction_choices=std::sync::Arc::new(choices);
                     state.proposals.clear();

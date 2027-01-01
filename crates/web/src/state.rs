@@ -2,7 +2,7 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 use model_workbench_protocol::check::v2::SolverMode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -453,24 +453,6 @@ impl AppState {
         }
         response.get("report")?.get(field)?.as_str()
     }
-}
-
-#[derive(Serialize)]
-pub struct WorkerRequest {
-    pub id: String,
-    pub revision: String,
-    pub request: String,
-}
-
-#[derive(Deserialize)]
-pub struct WorkerResponse {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub id: Option<String>,
-    pub revision: Option<String>,
-    pub response: Option<String>,
-    pub presentation_sha256: Option<String>,
-    pub message: Option<String>,
 }
 
 pub fn format_value(value: &Value) -> String {

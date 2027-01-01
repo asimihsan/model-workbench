@@ -80,6 +80,20 @@ macro_rules! root {
 
 pub const ENTRIES: &[Entry] = &[
     root!(
+        "worker-request",
+        for_deserialize::<crate::worker::WorkerRequest>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "worker-response",
+        for_deserialize::<crate::worker::WorkerResponse>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "check-v2",
         crate::check::v2::single_schema,
         Serialize,

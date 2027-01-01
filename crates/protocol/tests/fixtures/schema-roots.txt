@@ -44,3 +44,5 @@ rule-removals-v4
 rule-subsets-v3
 skill-manifest-v1
 wire-reply
+worker-request
+worker-response

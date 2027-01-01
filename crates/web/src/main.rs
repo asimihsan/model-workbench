@@ -15,6 +15,8 @@ mod shared_group;
 mod state;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod verified_report;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod worker_envelope;
 
 #[cfg(target_arch = "wasm32")]
 mod app;
