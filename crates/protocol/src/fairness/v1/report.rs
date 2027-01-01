@@ -115,13 +115,14 @@ pub struct Setting<'a> {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct Row<'a> {
+#[cfg_attr(feature = "report-schema", schemars(rename = "Row"))]
+pub struct Row<'a, T = Value> {
     #[serde(flatten)]
     pub identity: Scenario<'a>,
     pub status: RowStatus,
     pub work: Option<WorkUnits>,
     /// Embedded legacy check/v1 result. Its producer owns that contract.
-    pub result: Option<Value>,
+    pub result: Option<T>,
     pub diagnostic: Option<DiagnosticReport<'a>>,
     pub trigger_coverage: Option<TriggerCoverage>,
     pub setting: Option<Setting<'a>>,
@@ -148,10 +149,11 @@ pub struct Summary<'a> {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct Report<'a> {
+#[cfg_attr(feature = "report-schema", schemars(rename = "Report"))]
+pub struct Report<'a, T = Value> {
     #[serde(flatten)]
     pub header: Header<'a>,
-    pub rows: Vec<Row<'a>>,
+    pub rows: Vec<Row<'a, T>>,
     pub summary: Option<Summary<'a>>,
 }
 

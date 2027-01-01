@@ -89,14 +89,7 @@ impl WireFailure {
 pub(super) fn requires_presentation(report: &Json) -> bool {
     matches!(
         report["kind"].as_str(),
-        Some(
-            "fairness_assumptions_v1"
-                | "fairness_comparison_v1"
-                | "fairness_relaxation_v1"
-                | "invariant_coverage_v1"
-                | "pending_coverage_v1"
-                | "reduced_safety_v1"
-        )
+        Some("invariant_coverage_v1" | "pending_coverage_v1" | "reduced_safety_v1")
     ) || matches!(
         report["schema"].as_str(),
         Some(
@@ -107,22 +100,26 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
     )
 }
 
+pub(super) fn canonical_report(report: impl Serialize) -> Result<Json, Diagnostic> {
+    // Existing consumers bind presentation receipts to the sorted report keys.
+    serde_json::to_value(report).map_err(|error| {
+        Diagnostic::new(
+            DiagnosticKind::Evaluation,
+            format!("encode wire report: {error}"),
+        )
+    })
+}
+
 impl Session {
     fn encode_canonical_replay(&mut self, report: impl Serialize, receipt: bool) -> String {
         // Existing native replay verification reconstructs the digest from sorted
         // JSON report keys. Preserve that encoding as producers become typed.
-        match serde_json::to_value(report) {
+        match canonical_report(report) {
             Ok(report) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
             }
             Err(error) => self.encode_response::<WIRE_BYTE_LIMIT>(
-                &WireReply::<Json>::failure(
-                    WireFailure::from(Diagnostic::new(
-                        DiagnosticKind::Evaluation,
-                        format!("encode replay report: {error}"),
-                    ))
-                    .into_wire_error(),
-                ),
+                &WireReply::<Json>::failure(WireFailure::from(error).into_wire_error()),
                 false,
             ),
         }

@@ -5,8 +5,9 @@ use model_workbench_protocol::{
     check::v2::{DiagnosticReport, Engine, Span},
     fairness::v1::{self as wire, Completion, ReplayEvidence, TracePublication},
     quality::v3::{ResponseCoverage, TriggerCoverage},
+    wire::fairness::Comparison,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 
@@ -168,7 +169,7 @@ pub(super) fn execute(
             }
             Some(Ok(report)) => {
                 row.status = wire::RowStatus::Checked;
-                row.result = Some(json!(super::legacy_result(report, None)));
+                row.result = Some(super::legacy_result(report, None));
                 match report.outcome {
                     Outcome::Holds => {
                         sufficient.get_or_insert_with(|| scenario(ordinal, name));
@@ -241,7 +242,10 @@ pub(super) fn execute(
         }),
     };
     let pin_sha256 = artifact.map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes())));
-    Ok(json!({"kind":"fairness_comparison_v1","pin_sha256":pin_sha256,"comparison":report}))
+    super::response::canonical_report(Comparison::Scenarios {
+        pin_sha256,
+        comparison: report,
+    })
 }
 
 struct RowSpace(usize);
@@ -276,7 +280,7 @@ mod tests {
 
     #[test]
     fn repeated_rows_share_a_utf8_byte_limit() {
-        let row = json!({"scenario":"à\n","ordinal":1});
+        let row = serde_json::json!({"scenario":"à\n","ordinal":1});
         let size = serde_json::to_vec(&row).unwrap().len();
         for available in [2 * size - 1, 2 * size, 2 * size + 1] {
             let mut space = RowSpace(available);

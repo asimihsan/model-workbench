@@ -5,7 +5,8 @@ use crate::{
     RelaxationReplay, RelaxationResult, WorkUnits, visit_fairness_relaxations,
 };
 use model_workbench_protocol::fairness::{relaxation::*, v1::Completion};
-use serde_json::{Value, json};
+use model_workbench_protocol::wire::fairness::Relaxation;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 fn digest(input: impl AsRef<[u8]>) -> String {
@@ -192,11 +193,10 @@ pub(super) fn execute(
         remaining: WorkUnits(summary.remaining),
     };
     report.validate().map_err(bad)?;
-    let mut reply = json!({"kind":"fairness_relaxation_v1","relaxation":report});
-    if let Some(selected) = evidence {
-        reply["selected_evidence"] = json!(selected);
-    }
-    Ok(reply)
+    super::response::canonical_report(Relaxation::SingleEdits {
+        relaxation: report,
+        selected_evidence: evidence,
+    })
 }
 
 #[cfg(test)]

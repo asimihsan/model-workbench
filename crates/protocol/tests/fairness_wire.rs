@@ -142,3 +142,68 @@ fn exported_fairness_schema_models_omission_defaults_and_bounds() {
         63
     );
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn fairness_wire_replies_distinguish_families_and_type_comparison_checks() {
+    use model_workbench_protocol::schema_catalog::ENTRIES;
+
+    let schema = |name: &str| -> Value {
+        let entry = ENTRIES.iter().find(|entry| entry.name == name).unwrap();
+        serde_json::from_slice(&entry.bytes().unwrap()).unwrap()
+    };
+    let request = schema("wire-fairness-request");
+    assert_eq!(
+        request["x-workbench-presentation-policy"],
+        json!({"compare_fairness": true, "inspect_fairness": true, "relax_fairness": true})
+    );
+    let comparison = schema("wire-fairness-comparison-reply");
+    let defs = &comparison["$defs"];
+    assert_eq!(defs["Row"]["additionalProperties"], false);
+    assert_eq!(defs["CheckResult"]["additionalProperties"], false);
+    assert_eq!(
+        defs["CheckResult"]["properties"]["verdict"]["$ref"],
+        "#/$defs/Verdict"
+    );
+    assert!(
+        defs["Row"]["properties"]["result"]
+            .to_string()
+            .contains("#/$defs/CheckResult")
+    );
+    let scenario = &defs["RequestedScenario"];
+    assert_eq!(scenario["properties"]["coordinates"]["type"], "array");
+    assert!(
+        !scenario["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("coordinates"))
+    );
+    let relax = schema("wire-fairness-relaxation-reply");
+    let report = &relax["$defs"]["Relaxation"]["oneOf"][0];
+    assert_eq!(
+        report["properties"]["kind"]["const"],
+        "fairness_relaxation_v1"
+    );
+    assert!(
+        !report["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("selected_evidence"))
+    );
+    assert_eq!(
+        report["properties"]["selected_evidence"]["$ref"],
+        "#/$defs/SelectedEvidence"
+    );
+    let inspection = schema("wire-fairness-inspection-reply");
+    assert_eq!(
+        inspection["$defs"]["Assumptions"]["additionalProperties"],
+        false
+    );
+    assert!(
+        inspection["$defs"]["Instance"]["properties"]["scope"]["additionalProperties"].is_object()
+    );
+    assert_eq!(
+        inspection["$defs"]["Inspection"]["oneOf"][0]["properties"]["kind"]["const"],
+        "fairness_assumptions_v1"
+    );
+}

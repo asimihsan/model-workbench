@@ -6,7 +6,8 @@ use model_workbench_protocol::wire::check::{
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
 use model_workbench_protocol::wire::fairness::{
-    CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
+    CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
+    RelaxFairnessArguments,
 };
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
@@ -76,19 +77,25 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             instance,
             work_limit,
             reuse_graph,
-        }) => comparison::execute(
-            session.document(&source)?,
-            &scenarios,
-            coordinates.as_deref(),
-            &property,
-            instance.as_deref(),
-            CheckOptions {
-                work_limit: Some(work_limit.0),
-                storage,
-                ..Default::default()
-            },
-            reuse_graph,
-        ),
+        }) => {
+            let report = comparison::execute(
+                session.document(&source)?,
+                &scenarios,
+                coordinates.as_deref(),
+                &property,
+                instance.as_deref(),
+                CheckOptions {
+                    work_limit: Some(work_limit.0),
+                    storage,
+                    ..Default::default()
+                },
+                reuse_graph,
+            )?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: FAIRNESS_PRESENTATION,
+            });
+        }
         Request::RelaxFairness(RelaxFairnessArguments {
             evidence_row,
             source,
@@ -96,14 +103,20 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             property,
             instance,
             work_limit,
-        }) => relaxation::execute(
-            session.document(&source)?,
-            &scenario,
-            &property,
-            instance.as_deref(),
-            work_limit.0,
-            evidence_row,
-        ),
+        }) => {
+            let report = relaxation::execute(
+                session.document(&source)?,
+                &scenario,
+                &property,
+                instance.as_deref(),
+                work_limit.0,
+                evidence_row,
+            )?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: FAIRNESS_PRESENTATION,
+            });
+        }
         Request::InspectFairness(InspectFairnessArguments {
             source,
             scenario,
@@ -124,7 +137,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 pin.as_ref(),
                 Some(work_limit.0),
             )?;
-            Ok(json!(
+            let report = response::canonical_report(
                 model_workbench_protocol::fairness::v1::Inspection::Assumptions {
                     source_sha256: inspection.source_sha256.as_str().into(),
                     pin_sha256: instance
@@ -134,8 +147,12 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     property,
                     work_limit,
                     assumptions: contrast_assumptions(&inspection),
-                }
-            ))
+                },
+            )?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: FAIRNESS_PRESENTATION,
+            });
         }
         #[cfg(feature = "behavioral-reduction-study")]
         Request::CheckReducedSafety { source, request } => {

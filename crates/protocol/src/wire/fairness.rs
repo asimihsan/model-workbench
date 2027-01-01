@@ -6,6 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{WorkUnits, fairness::relaxation::EvidenceOrdinal, strict_json::Strict};
 
+mod reply;
+pub use reply::*;
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -111,4 +114,18 @@ fn supplied<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Opti
 
 fn reuse_by_default() -> bool {
     true
+}
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn request_schema() -> schemars::Schema {
+    let mut schema = crate::report_schema::for_deserialize::<FairnessRequest<'static>>();
+    schema.insert(
+        "x-workbench-presentation-policy".into(),
+        serde_json::json!({
+            "compare_fairness": FAIRNESS_PRESENTATION,
+            "inspect_fairness": FAIRNESS_PRESENTATION,
+            "relax_fairness": FAIRNESS_PRESENTATION,
+        }),
+    );
+    schema
 }
