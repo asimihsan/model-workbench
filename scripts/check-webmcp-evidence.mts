@@ -121,7 +121,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
       return answer;
     };
     // Reuse only checked text in a new request. Keep artifact bytes as received.
-    function reportText(report: unknown, ...path: string[]): string {
+    function reportField(report: unknown, path: string[]): unknown {
       let value = report;
       for (const key of path) {
         if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) {
@@ -129,6 +129,11 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
         }
         value = (value as Record<string, unknown>)[key];
       }
+      return value;
+    }
+
+    function reportText(report: unknown, ...path: string[]): string {
+      const value = reportField(report, path);
       if (typeof value !== "string" || value.length === 0) {
         throw Error("Expected report text at " + path.join("."));
       }
@@ -205,7 +210,11 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
       property:"BedIsWatered",work_limit:"100000"};
     const interrupted = await invoke("contrast",hail);
     if (interrupted.report.assessment.path.blocked_step.action !== "hailFalls") throw Error("Missing storm");
-    const blockedCall = repaired.report.assessment.path.blocked_step.call;
+    const blockedCall = reportField(repaired.report, ["assessment","path","blocked_step","call"]);
+    if (typeof blockedCall !== "number" || !Number.isInteger(blockedCall) ||
+        blockedCall < 1 || blockedCall > 0xffff_ffff) {
+      throw Error("Expected a positive u32 blocked call index");
+    }
     for (const state of [blockedCall-1,blockedCall]) {
       const step = await invoke("contrast",{...supplied,baseline_trace:trace,state});
       if (step.report.selected_state.alternative_reached !== (state < blockedCall)) throw Error("Rollback guide lost the blocked call");
