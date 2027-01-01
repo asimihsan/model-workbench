@@ -35,10 +35,10 @@ pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
 mod request;
-use request::Request;
 pub use request::{OPERATIONS, Operation};
+use request::{Request, decode_request, limit};
 mod response;
-use response::WireFailure;
+use response::{EngineReport, WireFailure};
 mod session;
 mod shortening;
 #[cfg(feature = "shared-safety-study")]
@@ -53,104 +53,9 @@ pub use session::Session;
 
 pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
 
-fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
-    value
-        .map(|value| {
-            let parsed = value
-                .parse::<u64>()
-                .map_err(|_| bad("work_limit requires a decimal u64 string"))?;
-            if parsed.to_string() != value {
-                return Err(bad("work_limit requires a canonical decimal u64 string"));
-            }
-            Ok(parsed)
-        })
-        .transpose()
-}
-
-enum EngineReport {
-    Json {
-        report: Json,
-        receipt: bool,
-    },
-    #[cfg(feature = "shared-safety-study")]
-    StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchReport<'static, Json>),
-}
-
 /// Execute a bounded JSON request. Failures are returned as JSON diagnostics.
 pub fn execute_json(request: &str) -> String {
     Session::default().execute_json(request)
-}
-
-impl Session {
-    /// Execute a request, reusing at most one successfully prepared source document.
-    pub fn execute_json(&mut self, request: &str) -> String {
-        use model_workbench_protocol::wire::WireReply;
-
-        match execute(request, self) {
-            Ok(EngineReport::Json { report, receipt }) => {
-                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
-            }
-            #[cfg(feature = "shared-safety-study")]
-            Ok(EngineReport::StudySafetyBatch(report)) => {
-                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), true)
-            }
-            Err(failure) => self.encode_response::<WIRE_BYTE_LIMIT>(
-                &WireReply::<Json>::failure(failure.into_wire_error()),
-                false,
-            ),
-        }
-    }
-}
-fn decode_request(request: &str) -> Result<Request, Diagnostic> {
-    if request.len() > WIRE_BYTE_LIMIT {
-        return Err(Diagnostic::new(
-            DiagnosticKind::Cutoff,
-            "wire request exceeds size limit",
-        ));
-    }
-    let crate::strict_json::Strict(json) =
-        serde_json::from_str(request).map_err(|e| bad(format!("invalid request JSON: {e}")))?;
-    if !json.is_object()
-        || json
-            .get("filters")
-            .is_some_and(|filters| !filters.is_object())
-    {
-        return Err(bad("request records must be JSON objects"));
-    }
-    if json["operation"] == "replay_diagram" && json.get("detail").is_some_and(|v| !v.is_string()) {
-        return Err(bad("diagram detail must be the string explained or full"));
-    }
-    if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
-        return Err(bad(
-            "continuation command and selected step must use JSON records",
-        ));
-    }
-    if matches!(
-        json["operation"].as_str(),
-        Some("inspect_fairness" | "compare_fairness" | "relax_fairness")
-    ) && json.get("instance").is_some_and(|v| !v.is_string())
-    {
-        return Err(bad(
-            "a supplied fairness instance must be an artifact string",
-        ));
-    }
-    #[cfg(feature = "behavioral-reduction-study")]
-    if matches!(
-        json["operation"].as_str(),
-        Some("inspect_reduction" | "check_reduced_safety")
-    ) && (!json["request"].is_object()
-        || json["request"]["classes"]
-            .as_array()
-            .is_none_or(|items| items.iter().any(|item| !item.is_object()))
-        || json["request"]
-            .get("analysis_work_limit")
-            .is_some_and(|limit| !limit.is_string()))
-    {
-        return Err(bad(
-            "expected a reduction request with class records and decimal limits",
-        ));
-    }
-    serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
 }
 
 fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFailure> {

@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 
 #[cfg(feature = "model-session-study")]
 use super::recording_check;
-use super::{continuation, contrast};
+use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad, continuation, contrast};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Operation {
@@ -165,6 +165,72 @@ requests! {
         trace: String,
         work_limit: Option<String>,
     },
+}
+
+pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
+    if request.len() > WIRE_BYTE_LIMIT {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            "wire request exceeds size limit",
+        ));
+    }
+    let crate::strict_json::Strict(json) =
+        serde_json::from_str(request).map_err(|e| bad(format!("invalid request JSON: {e}")))?;
+    if !json.is_object()
+        || json
+            .get("filters")
+            .is_some_and(|filters| !filters.is_object())
+    {
+        return Err(bad("request records must be JSON objects"));
+    }
+    if json["operation"] == "replay_diagram" && json.get("detail").is_some_and(|v| !v.is_string()) {
+        return Err(bad("diagram detail must be the string explained or full"));
+    }
+    if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
+        return Err(bad(
+            "continuation command and selected step must use JSON records",
+        ));
+    }
+    if matches!(
+        json["operation"].as_str(),
+        Some("inspect_fairness" | "compare_fairness" | "relax_fairness")
+    ) && json.get("instance").is_some_and(|v| !v.is_string())
+    {
+        return Err(bad(
+            "a supplied fairness instance must be an artifact string",
+        ));
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if matches!(
+        json["operation"].as_str(),
+        Some("inspect_reduction" | "check_reduced_safety")
+    ) && (!json["request"].is_object()
+        || json["request"]["classes"]
+            .as_array()
+            .is_none_or(|items| items.iter().any(|item| !item.is_object()))
+        || json["request"]
+            .get("analysis_work_limit")
+            .is_some_and(|limit| !limit.is_string()))
+    {
+        return Err(bad(
+            "expected a reduction request with class records and decimal limits",
+        ));
+    }
+    serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
+}
+
+pub(super) fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
+    value
+        .map(|value| {
+            let parsed = value
+                .parse::<u64>()
+                .map_err(|_| bad("work_limit requires a decimal u64 string"))?;
+            if parsed.to_string() != value {
+                return Err(bad("work_limit requires a canonical decimal u64 string"));
+            }
+            Ok(parsed)
+        })
+        .transpose()
 }
 
 fn reuse_by_default() -> bool {

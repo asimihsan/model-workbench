@@ -6,7 +6,35 @@ use model_workbench_protocol::wire::{
 };
 use serde::Serialize;
 
-use super::{Capped, Diagnostic, DiagnosticKind, Json, Session};
+use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
+
+pub(super) enum EngineReport {
+    Json {
+        report: Json,
+        receipt: bool,
+    },
+    #[cfg(feature = "shared-safety-study")]
+    StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchReport<'static, Json>),
+}
+
+impl Session {
+    /// Execute a request, reusing at most one successfully prepared source document.
+    pub fn execute_json(&mut self, request: &str) -> String {
+        match execute(request, self) {
+            Ok(EngineReport::Json { report, receipt }) => {
+                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
+            }
+            #[cfg(feature = "shared-safety-study")]
+            Ok(EngineReport::StudySafetyBatch(report)) => {
+                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), true)
+            }
+            Err(failure) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::<Json>::failure(failure.into_wire_error()),
+                false,
+            ),
+        }
+    }
+}
 
 // Keep transport failures separate from query diagnostics. Callers can
 // distinguish a missing report from a report containing incomplete checks.
