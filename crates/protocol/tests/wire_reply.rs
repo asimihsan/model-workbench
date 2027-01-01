@@ -72,3 +72,63 @@ fn wire_reply_schema_keeps_boolean_discriminants() {
     assert_eq!(branches[0]["additionalProperties"], false);
     assert_eq!(branches[1]["additionalProperties"], false);
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn shared_safety_reply_schema_uses_the_concrete_bounded_rows() {
+    let entry = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-study-safety-batch-v1")
+        .unwrap();
+    let schema: Value = serde_json::from_slice(&entry.bytes().unwrap()).unwrap();
+    fn resolve<'a>(schema: &'a Value, node: &'a Value) -> &'a Value {
+        node["$ref"].as_str().map_or(node, |reference| {
+            schema
+                .pointer(reference.strip_prefix('#').unwrap())
+                .unwrap()
+        })
+    }
+    let success = &schema["anyOf"][0];
+    let report = resolve(&schema, &success["properties"]["report"]);
+    let rows = &report["properties"]["rows"];
+    assert_eq!(rows["minItems"], 1);
+    assert_eq!(rows["maxItems"], 8);
+    let row = resolve(&schema, &rows["items"]);
+    assert_eq!(row["additionalProperties"], false);
+    let required = row["required"].as_array().unwrap();
+    for field in ["query", "check", "trace"] {
+        assert!(
+            required.contains(&json!(field)),
+            "missing required row field {field}"
+        );
+    }
+    assert!(row["properties"].get("instance_artifact").is_some());
+    assert!(!required.contains(&json!("instance_artifact")));
+}
+
+#[test]
+fn shared_batch_requests_require_record_filters_and_a_string_solver() {
+    use model_workbench_protocol::check::v2::{SolverMode, StudyBatchRequest};
+
+    let valid = json!({"operation":"study_safety_batch","source":"m","filters":{
+        "scenarios":[],"properties":[]},"share_safety":true});
+    let StudyBatchRequest::StudySafetyBatch(request) =
+        serde_json::from_value(valid.clone()).unwrap();
+    assert_eq!(request.solver, SolverMode::Exhaustive);
+    assert!(!request.include_instances);
+    assert!(request.work_limit.is_none());
+    for (key, value) in [
+        ("filters", json!([[], []])),
+        ("solver", json!({"auto":null})),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[key] = value;
+        assert!(
+            serde_json::from_value::<StudyBatchRequest>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(
+        serde_json::from_value::<StudyBatchRequest>(json!(["study_safety_batch", "m", {"scenarios":[],"properties":[]}, true, false, "auto", "0"])).is_err()
+    );
+}

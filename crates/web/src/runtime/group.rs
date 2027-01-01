@@ -1,6 +1,7 @@
 //! Run one bounded request at a time. Publish only a complete set of summaries.
 use super::*;
 use crate::state::{GroupRow as Row, Query};
+use model_workbench_protocol::wire::WireReply;
 use std::sync::Arc;
 
 pub(super) struct Run {
@@ -123,7 +124,13 @@ impl Run {
         }
         let snapshot = runtime.state.get_untracked();
         let inputs = self.inputs(&snapshot);
-        let request = match inputs.request("check", None) {
+        let chunk = self.chunk(&inputs);
+        let request = if chunk.len() > 1 {
+            crate::shared_group::request(chunk, &inputs).map_err(str::to_owned)
+        } else {
+            inputs.request("check", None)
+        };
+        let request = match request {
             Ok(request) => request,
             Err(error) => {
                 runtime.state.update(|s| {
@@ -132,12 +139,6 @@ impl Run {
                 });
                 return;
             }
-        };
-        let chunk = self.chunk(&inputs);
-        let request = if chunk.len() > 1 {
-            crate::shared_group::request(chunk, &inputs)
-        } else {
-            request
         };
         let status = if chunk.len() > 1 {
             format!(
@@ -213,27 +214,34 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
     let chunk = run.chunk(&snapshot.inputs);
     let summary = chunk.len() > 1;
     let replies = if summary {
-        if response["ok"] == false
-            && response.get("report").is_none()
-            && let Some(reason) = response["error"]["message"].as_str()
-            && let Some(kind) = response["error"]["kind"].as_str()
-        {
-            let reason: String = reason.chars().take(512).collect();
-            let kind: String = kind.chars().take(32).collect();
-            runtime.state.update(|s| {
-                s.busy = false;
-                s.status = format!("Group unresolved ({kind}). {reason} No results published. Turn off sharing to run checks individually.");
-            });
-            return;
-        }
-        let Some(replies) = crate::shared_group::replies(&response, chunk, &snapshot.inputs) else {
+        let Some(reply) = crate::shared_group::decode(&response) else {
             runtime.fail("Invalid or incomplete safety group. Discarded all group results.");
             return;
         };
-        if response["report"]["shared_groups"] == "1" {
-            run.shared_groups += 1;
+        match reply {
+            WireReply::Failure { error, .. } => {
+                let reason: String = error.message().chars().take(512).collect();
+                let kind =
+                    serde_json::to_value(error.kind()).expect("diagnostic kind is a JSON tag");
+                let kind = kind.as_str().expect("diagnostic kind is a string tag");
+                runtime.state.update(|s| {
+                    s.busy = false;
+                    s.status = format!("Group unresolved ({kind}). {reason} No results published. Turn off sharing to run checks individually.");
+                });
+                return;
+            }
+            WireReply::Success { report, .. } => {
+                let shared = report.shared_groups.0 == 1;
+                let Some(replies) = crate::shared_group::replies(report, chunk, &snapshot.inputs)
+                else {
+                    runtime
+                        .fail("Invalid or incomplete safety group. Discarded all group results.");
+                    return;
+                };
+                run.shared_groups += usize::from(shared);
+                replies
+            }
         }
-        replies
     } else {
         vec![response]
     };

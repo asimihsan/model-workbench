@@ -21,11 +21,6 @@ const MAX_WORK_PER_QUERY: u64 = 500_000_000;
 const MAX_BATCH_WORK: u64 = 1_000_000_000;
 const MAX_BATCH_ROW_BYTES: usize = 8 * 1024 * 1024;
 
-// Preserve the original study protocol for callers that omit the solver.
-pub(super) fn default_solver() -> RequestedSolver {
-    RequestedSolver::Exhaustive
-}
-
 pub(super) fn execute(
     document: &Document,
     options: CheckOptions,

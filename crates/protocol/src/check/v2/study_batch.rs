@@ -1,12 +1,79 @@
 //! Bounded wire reports for comparing independent and shared safety traversal.
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{Error as _, IntoDeserializer},
+};
 use std::borrow::Cow;
 
-use super::{Check, DiagnosticReport, QueryDescription};
-use crate::WorkUnits;
+use super::{BatchFilters, Check, DiagnosticReport, QueryDescription, SolverMode};
+use crate::{WorkUnits, strict_json::Strict};
 
 pub const STUDY_BATCH_MAX_ROWS: usize = 8;
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum StudyBatchRequest {
+    StudySafetyBatch(StudyBatchArguments),
+}
+
+impl<'de> Deserialize<'de> for StudyBatchRequest {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let Strict(mut request) = Strict::deserialize(deserializer)?;
+        let map = request
+            .as_object_mut()
+            .ok_or_else(|| D::Error::custom("expected a study request object"))?;
+        if map
+            .remove("operation")
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            != Some("study_safety_batch")
+        {
+            return Err(D::Error::custom(
+                "expected the study_safety_batch operation",
+            ));
+        }
+        StudyBatchArguments::deserialize(&request)
+            .map(Self::StudySafetyBatch)
+            .map_err(D::Error::custom)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct StudyBatchArguments {
+    pub source: String,
+    #[serde(deserialize_with = "deserialize_filters")]
+    pub filters: BatchFilters,
+    pub share_safety: bool,
+    #[serde(default)]
+    pub include_instances: bool,
+    #[serde(default = "default_solver", deserialize_with = "deserialize_solver")]
+    pub solver: SolverMode,
+    pub work_limit: Option<WorkUnits>,
+}
+
+fn deserialize_filters<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BatchFilters, D::Error> {
+    let Strict(filters) = Strict::deserialize(deserializer)?;
+    if !filters.is_object() {
+        return Err(D::Error::custom(
+            "safety batch filters must be a JSON record",
+        ));
+    }
+    BatchFilters::deserialize(&filters).map_err(D::Error::custom)
+}
+
+fn deserialize_solver<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SolverMode, D::Error> {
+    SolverMode::deserialize(String::deserialize(deserializer)?.into_deserializer())
+}
+
+fn default_solver() -> SolverMode {
+    SolverMode::Exhaustive
+}
 
 #[cfg(feature = "report-schema")]
 pub fn study_batch_schema() -> schemars::Schema {

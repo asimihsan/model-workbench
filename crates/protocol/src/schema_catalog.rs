@@ -421,4 +421,11 @@ pub const ENTRIES: &[Entry] = &[
         Native,
         false
     ),
+    root!(
+        "wire-study-safety-batch-request",
+        for_deserialize::<crate::check::v2::StudyBatchRequest>,
+        Deserialize,
+        Native,
+        false
+    ),
 ];

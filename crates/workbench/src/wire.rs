@@ -138,16 +138,7 @@ enum Request {
         options: Options,
     },
     #[cfg(feature = "shared-safety-study")]
-    StudySafetyBatch {
-        source: String,
-        filters: model_workbench_protocol::check::v2::BatchFilters,
-        share_safety: bool,
-        #[serde(default)]
-        include_instances: bool,
-        #[serde(default = "study_batch::default_solver")]
-        solver: model_workbench_protocol::check::v2::SolverMode,
-        work_limit: Option<String>,
-    },
+    StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchArguments),
     CheckPinned {
         source: String,
         scenario: String,
@@ -359,15 +350,6 @@ fn decode_request(request: &str) -> Result<Request, Diagnostic> {
         return Err(bad(
             "a supplied verified-check instance must be an artifact string",
         ));
-    }
-    #[cfg(feature = "shared-safety-study")]
-    if json["operation"] == "study_safety_batch" {
-        if !json["filters"].is_object() {
-            return Err(bad("safety batch filters must be a JSON record"));
-        }
-        if json.get("solver").is_some_and(|solver| !solver.is_string()) {
-            return Err(bad("safety batch solver must be a string"));
-        }
     }
     #[cfg(feature = "behavioral-reduction-study")]
     if matches!(
@@ -581,27 +563,20 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             Ok(with_canonical_keys(response, &options))
         }
         #[cfg(feature = "shared-safety-study")]
-        Request::StudySafetyBatch {
-            source,
-            filters,
-            share_safety,
-            include_instances,
-            solver,
-            work_limit,
-        } => {
-            let document = session.document(&source)?;
+        Request::StudySafetyBatch(batch) => {
+            let document = session.document(&batch.source)?;
             let options = CheckOptions {
                 storage,
-                work_limit: limit(work_limit)?,
+                work_limit: batch.work_limit.map(|limit| limit.0),
                 ..CheckOptions::default()
             };
             return study_batch::execute(
                 document,
                 options,
-                filters,
-                share_safety,
-                solver,
-                include_instances,
+                batch.filters,
+                batch.share_safety,
+                batch.solver,
+                batch.include_instances,
             )
             .map(EngineReport::StudySafetyBatch);
         }

@@ -1,8 +1,10 @@
 //! Adapt a bounded safety group to the existing per-query presentation checks.
 use crate::state::{Inputs, Query};
 use model_workbench_protocol::check::v2::{
-    Check, STUDY_BATCH_MAX_ROWS, SolverMode, StudyBatchReport, StudyBatchTrace,
+    BatchFilters, Check, STUDY_BATCH_MAX_ROWS, SolverMode, StudyBatchArguments, StudyBatchReport,
+    StudyBatchRequest, StudyBatchTrace,
 };
+use model_workbench_protocol::{WorkUnits, strict_json::Strict, wire::WireReply};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,21 +36,49 @@ pub(crate) fn prefix(queries: &[Query], position: usize, inputs: &Inputs) -> usi
     count.max(1)
 }
 
-pub(crate) fn request(queries: &[Query], inputs: &Inputs) -> Value {
-    json!({"operation":"study_safety_batch","source":inputs.source,"solver":inputs.solver,
-        "work_limit":inputs.work_limit,"share_safety":true,
-        "filters":{"scenarios":[queries[0].scenario],"properties":queries.iter().map(|q|&q.property).collect::<Vec<_>>()}})
+pub(crate) fn request(queries: &[Query], inputs: &Inputs) -> Result<Value, &'static str> {
+    let work = inputs
+        .work_limit
+        .parse::<u64>()
+        .ok()
+        .filter(|work| work.to_string() == inputs.work_limit)
+        .ok_or("Set a canonical unsigned work limit for grouped checks.")?;
+    let solver = inputs
+        .solver
+        .ok_or("Choose a verification engine for grouped checks.")?;
+    let filters = BatchFilters {
+        scenarios: vec![queries[0].scenario.clone()],
+        properties: queries.iter().map(|query| query.property.clone()).collect(),
+    };
+    Ok(
+        serde_json::to_value(StudyBatchRequest::StudySafetyBatch(StudyBatchArguments {
+            source: inputs.source.clone(),
+            filters,
+            share_safety: true,
+            include_instances: false,
+            solver,
+            work_limit: Some(WorkUnits(work)),
+        }))
+        .expect("study batch request is JSON"),
+    )
 }
 
-pub(crate) fn replies(response: &Value, queries: &[Query], inputs: &Inputs) -> Option<Vec<Value>> {
-    if response["ok"] != true || response.as_object()?.len() != 2 {
-        return None;
-    }
-    let report: StudyBatchReport = StudyBatchReport::deserialize(&response["report"]).ok()?;
-    // Serde also accepts positional structs and may ignore extra fields.
-    // Do not let decoding repair malformed evidence before per-row review.
-    if serde_json::to_value(&report).ok()? != response["report"]
-        || report.rows.len() != queries.len()
+pub(crate) fn parse_reply(raw: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(raw).map(|Strict(value)| value)
+}
+
+pub(crate) fn decode(response: &Value) -> Option<WireReply<StudyBatchReport<'_>>> {
+    let reply = WireReply::deserialize(response).ok()?;
+    // Disallow positional structs and any normalization before reviewing rows.
+    (serde_json::to_value(&reply).ok()? == *response).then_some(reply)
+}
+
+pub(crate) fn replies(
+    report: StudyBatchReport<'_>,
+    queries: &[Query],
+    inputs: &Inputs,
+) -> Option<Vec<Value>> {
+    if report.rows.len() != queries.len()
         || !report.share_safety_requested
         || report.shared_groups.0 > 1
         || report.work_limit_per_query.0.to_string() != inputs.work_limit
@@ -93,6 +123,13 @@ pub(crate) fn replies(response: &Value, queries: &[Query], inputs: &Inputs) -> O
 mod tests {
     use super::*;
 
+    fn project(response: &Value, queries: &[Query], inputs: &Inputs) -> Option<Vec<Value>> {
+        let WireReply::Success { report, .. } = decode(response)? else {
+            return None;
+        };
+        replies(report, queries, inputs)
+    }
+
     fn queries(count: usize) -> Vec<Query> {
         (0..count)
             .map(|index| Query {
@@ -102,6 +139,18 @@ mod tests {
                 expectation: None,
             })
             .collect()
+    }
+
+    #[test]
+    fn grouped_replies_reject_duplicate_keys_before_decoding() {
+        assert!(parse_reply(r#"{"ok":false,"ok":true,"report":{}}"#).is_err());
+        assert!(parse_reply(r#"{"ok":true,"report":{"rows":[],"rows":[]}}"#).is_err());
+        assert!(
+            parse_reply(
+                r#"{"ok":false,"error":{"kind":"cutoff","message":"finished","span":null}}"#
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -124,7 +173,7 @@ mod tests {
         assert_eq!(prefix(&qs, 0, &inputs), 2);
         assert_eq!(prefix(&qs, 2, &inputs), 1);
         assert_eq!(prefix(&qs, 3, &inputs), 1);
-        let wire = request(&qs[..2], &inputs);
+        let wire = request(&qs[..2], &inputs).unwrap();
         assert_eq!(wire["filters"]["properties"], json!(["Q0", "Q1"]));
         assert_eq!(wire["solver"], "auto");
         inputs.solver = Some(SolverMode::Owned);
@@ -150,7 +199,7 @@ mod tests {
         })).collect::<Vec<_>>();
         let mut valid = json!({"ok":true,"report":{"kind":"study_safety_batch_v1","rows":rows,
             "source_sha256":digest,"work_limit_per_query":"5000000","share_safety_requested":true,"shared_groups":"1"}});
-        let replies_ok = replies(&valid, &qs, &inputs).unwrap();
+        let replies_ok = project(&valid, &qs, &inputs).unwrap();
         let selected = Inputs {
             scenario: "Safe".into(),
             property: "Q0".into(),
@@ -164,18 +213,18 @@ mod tests {
         invalid["report"]["rows"][0]["check"]["result"]["solver"] =
             json!(["auto", "exhaustive", "behavioral_query"]);
         assert!(
-            replies(&invalid, &qs, &inputs).is_none(),
+            project(&invalid, &qs, &inputs).is_none(),
             "positional solver"
         );
         let diagnostic = json!({"kind":"cutoff","message":"trace too large","span":null});
         invalid = valid.clone();
         invalid["report"]["rows"][0]["check"]["diagnostic"] = diagnostic.clone();
         assert!(
-            replies(&invalid, &qs, &inputs).is_none(),
+            project(&invalid, &qs, &inputs).is_none(),
             "unexpected diagnostic"
         );
         valid["report"]["rows"][0]["trace"] = json!({"status":"error","diagnostic":diagnostic});
-        let rows = replies(&valid, &qs, &inputs).unwrap();
+        let rows = project(&valid, &qs, &inputs).unwrap();
         assert_eq!(rows[0]["ok"], false);
         assert_eq!(rows[1]["ok"], true);
     }
@@ -192,7 +241,7 @@ mod tests {
         let valid = json!({"ok":true,"report":{"kind":"study_safety_batch_v1","rows":rows,
             "source_sha256":crate::artifact_digest::sha256(b""),"work_limit_per_query":"5000000",
             "share_safety_requested":true,"shared_groups":"0"}});
-        let result = replies(&valid, &qs, &inputs).unwrap();
+        let result = project(&valid, &qs, &inputs).unwrap();
         assert!(result.iter().all(|r| r["ok"] == false));
         for (key, value) in [
             ("source_sha256", json!("stale")),
@@ -204,7 +253,7 @@ mod tests {
         ] {
             let mut invalid = valid.clone();
             invalid["report"][key] = value;
-            assert!(replies(&invalid, &qs, &inputs).is_none(), "{key}");
+            assert!(project(&invalid, &qs, &inputs).is_none(), "{key}");
         }
     }
 }

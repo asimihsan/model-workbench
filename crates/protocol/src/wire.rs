@@ -67,6 +67,22 @@ pub enum WireError {
     OutputBytes(OutputBytesCutoff),
 }
 
+impl WireError {
+    pub fn kind(&self) -> DiagnosticKind {
+        match self {
+            Self::Diagnostic(diagnostic) => diagnostic.kind,
+            Self::OutputBytes(_) => DiagnosticKind::Cutoff,
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Diagnostic(diagnostic) => &diagnostic.message,
+            Self::OutputBytes(cutoff) => &cutoff.message,
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for WireError {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Strict(value) = Strict::deserialize(deserializer)?;

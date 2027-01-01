@@ -151,7 +151,12 @@ pub(super) fn receive(text: &str) {
                 ..
             } => Presentation { raw, digest },
         };
-        let mut response: serde_json::Value = match serde_json::from_str(&presentation.raw) {
+        let parsed = if pending.operation == "group" {
+            crate::shared_group::parse_reply(&presentation.raw)
+        } else {
+            serde_json::from_str(&presentation.raw)
+        };
+        let mut response = match parsed {
             Ok(value) => value,
             Err(_) => {
                 runtime.fail("Invalid engine response JSON.");
