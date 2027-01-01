@@ -1,6 +1,9 @@
 //! Explicit solver selection with the portable v2 result contract.
 
-use model_workbench_protocol::check::v2::{CheckResultV2, SolverMode as RequestedSolver};
+use model_workbench_protocol::{
+    check::v2::{CheckResultV2, SolverMode as RequestedSolver},
+    wire::check::{VerifiedCheckKind, VerifiedCheckReport},
+};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
@@ -44,17 +47,16 @@ pub(super) fn execute(
         }
         _ => None,
     };
-    let mut response = json!({
-        "kind": "verified_check",
-        "result": CheckResultV2::from(&report),
-        "instance_artifact": instance_artifact,
-        "trace": trace,
-    });
-    // A successful pinned safety check may carry no witness or assignment.
-    if let Some(text) = instance {
-        response["pin_sha256"] = json!(crate::lower_hex(&Sha256::digest(text.as_bytes())));
-    }
-    Ok(super::with_canonical_keys(response, options))
+    Ok(json!(VerifiedCheckReport {
+        kind: VerifiedCheckKind::VerifiedCheck,
+        result: CheckResultV2::from(&report),
+        instance_artifact,
+        trace,
+        // A successful pinned safety check may carry no witness or assignment.
+        pin_sha256: instance.map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
+        // User order affects the first witness and cutoffs even before certification.
+        canonical_keys: options.symmetry.as_ref().map(|rows| rows.keys.as_slice()),
+    }))
 }
 
 fn json_text(bytes: Vec<u8>) -> String {

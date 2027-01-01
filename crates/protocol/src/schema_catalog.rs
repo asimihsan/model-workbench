@@ -436,6 +436,15 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-verified-check-reply",
+        crate::report_schema::for_serialize::<
+            crate::wire::WireReply<crate::wire::check::VerifiedCheckReport<'static>>,
+        >,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-study-safety-batch-v1",
         crate::report_schema::for_serialize::<
             crate::wire::WireReply<crate::check::v2::StudyBatchReport<'static>>,

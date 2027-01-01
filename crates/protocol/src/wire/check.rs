@@ -125,3 +125,27 @@ fn supplied_instance<'de, 'a, D: Deserializer<'de>>(
 ) -> Result<Option<Cow<'a, str>>, D::Error> {
     String::deserialize(d).map(|text| Some(Cow::Owned(text)))
 }
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum VerifiedCheckKind {
+    VerifiedCheck,
+}
+
+/// A solver report with the exact portable artifacts needed for replay.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedCheckReport<'a> {
+    pub kind: VerifiedCheckKind,
+    pub result: crate::check::v2::CheckResultV2<'a>,
+    pub instance_artifact: Option<String>,
+    pub trace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "report-schema", schemars(with = "String"))]
+    pub pin_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "report-schema", schemars(with = "Vec<String>"))]
+    pub canonical_keys: Option<&'a [String]>,
+}

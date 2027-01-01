@@ -322,3 +322,40 @@ fn check_request_schema_keeps_branch_specific_options_and_canonical_work() {
         }
     }
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn verified_reply_schema_requires_report_artifact_fields_and_names_the_result() {
+    let root = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-verified-check-reply")
+        .unwrap();
+    let schema: Value = serde_json::from_slice(&root.bytes().unwrap()).unwrap();
+    let success = &schema["anyOf"][0]["properties"];
+    assert_eq!(success["ok"]["const"], true);
+    let reference = success["report"]["$ref"].as_str().unwrap();
+    let report = schema
+        .pointer(reference.strip_prefix('#').unwrap())
+        .unwrap();
+    let required = report["required"].as_array().unwrap();
+    assert_eq!(report["additionalProperties"], false);
+    for key in ["kind", "result", "instance_artifact", "trace"] {
+        assert!(required.contains(&json!(key)), "missing {key}");
+    }
+    for key in ["pin_sha256", "canonical_keys"] {
+        assert!(report["properties"].get(key).is_some());
+        assert!(
+            !required.contains(&json!(key)),
+            "unexpected mandatory {key}"
+        );
+    }
+    assert_eq!(report["properties"]["pin_sha256"]["type"], "string");
+    assert_eq!(report["properties"]["canonical_keys"]["type"], "array");
+    for key in ["instance_artifact", "trace"] {
+        assert_eq!(report["properties"][key]["type"], json!(["string", "null"]));
+    }
+    assert_eq!(
+        report["properties"]["result"]["$ref"],
+        "#/$defs/CheckResultV2"
+    );
+}

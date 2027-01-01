@@ -49,5 +49,6 @@ wire-describe-request
 wire-reply
 wire-study-safety-batch-request
 wire-study-safety-batch-v1
+wire-verified-check-reply
 worker-request
 worker-response

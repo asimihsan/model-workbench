@@ -345,14 +345,18 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             options,
         }) => {
             let document = session.document(&source)?;
-            verified_check::execute(
+            let report = verified_check::execute(
                 document,
                 &scenario,
                 &property,
                 solver,
                 instance.as_deref(),
                 &check_options(options, storage),
-            )
+            )?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: true,
+            });
         }
         Request::Contrast {
             source,
