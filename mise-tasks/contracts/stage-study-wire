@@ -26,57 +26,50 @@ for root in continuation-request continuation-reply fairness-request fairness-co
   "${exporter[@]}" write "wire-$root" "$working/$root.json"
 done
 node "$bridge/contracts/generate-wire-transport.mjs" "$working"
-cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
-  "$bridge/describe/"{describe-transport.mts,describe-types.mts} \
-  "$bridge/check/"{check-transport.mts,check-types.mts} \
-  "$bridge/replay/"{replay-transport.mts,replay-types.mts} \
-  "$bridge/contrast/"{contrast-transport.mts,contrast-types.mts} \
-  "$bridge/fairness/"{fairness-transport.mts,fairness-types.mts} \
-  "$bridge/continuation/"{continuation-transport.mts,continuation-types.mts} \
-  "$bridge/reduction/"{reduction-transport.mts,reduction-types.mts} \
-  "$bridge/observation/"{observation-transport.mts,observation-types.mts} \
-  "$bridge/contracts/parse-wire-json.mts" "$working/"
-node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts,contrast-transport.mts,contrast-types.mts,fairness-transport.mts,fairness-types.mts,continuation-transport.mts,continuation-types.mts,reduction-transport.mts,reduction-types.mts,observation-transport.mts,observation-types.mts}
-(
-  cd -- "$working"
-  for family in study describe; do
-    bun build "$family-transport.mts" --outfile "$family-transport.mjs" --format esm --target browser
-  done
-  bun build check-transport.mts --outfile check-transport.mjs --format esm --target browser \
-    --external ./validate-ordinary-check-reply.mjs --external ./validate-verified-check-reply.mjs
-  bun build contrast-transport.mts --outfile contrast-transport.mjs --format esm --target browser \
-    --external ./validate-contrast-reply.mjs
-  bun build continuation-transport.mts --outfile continuation-transport.mjs --format esm --target browser \
-    --external ./validate-continuation-reply.mjs
-  bun build fairness-transport.mts --outfile fairness-transport.mjs --format esm --target browser \
-    --external ./validate-fairness-comparison-reply.mjs --external ./validate-fairness-inspection-reply.mjs \
-    --external ./validate-fairness-relaxation-reply.mjs
-  bun build reduction-transport.mts --outfile reduction-transport.mjs --format esm --target browser \
-    --external ./validate-reduction-plan-reply.mjs --external ./validate-reduced-check-reply.mjs
-  bun build observation-transport.mts --outfile observation-transport.mjs --format esm --target browser \
-    --external ./validate-invariant-coverage-reply.mjs --external ./validate-pending-coverage-reply.mjs \
-    --external ./validate-property-influence-reply.mjs
-  bun build replay-transport.mts --outfile replay-transport.mjs --format esm --target browser \
-    --external ./validate-replay-reply.mjs --external ./validate-replay-diagram-reply.mjs \
-    --external ./validate-shorten-loop-reply.mjs
+# Family, environment suffix, and reply validators loaded lazily at runtime.
+families=(
+  "study STUDY"
+  "describe DESCRIBE"
+  "check CHECK ordinary-check verified-check"
+  "replay REPLAY replay replay-diagram shorten-loop"
+  "contrast CONTRAST contrast"
+  "fairness FAIRNESS fairness-comparison fairness-inspection fairness-relaxation"
+  "continuation CONTINUATION continuation"
+  "reduction REDUCTION reduction-plan reduced-check"
+  "observation OBSERVATION invariant-coverage pending-coverage property-influence"
 )
-WORKBENCH_STUDY_WIRE="$working/study-transport.mjs" node --test scripts/study-transport.test.mjs
-WORKBENCH_DESCRIBE_WIRE="$working/describe-transport.mjs" node --test scripts/describe-transport.test.mjs
-WORKBENCH_CHECK_WIRE="$working/check-transport.mjs" node --test scripts/check-transport.test.mjs
-WORKBENCH_REPLAY_WIRE="$working/replay-transport.mjs" node --test scripts/replay-transport.test.mjs
-WORKBENCH_CONTRAST_WIRE="$working/contrast-transport.mjs" node --test scripts/contrast-transport.test.mjs
-WORKBENCH_FAIRNESS_WIRE="$working/fairness-transport.mjs" node --test scripts/fairness-transport.test.mjs
-WORKBENCH_CONTINUATION_WIRE="$working/continuation-transport.mjs" node --test scripts/continuation-transport.test.mjs
-WORKBENCH_REDUCTION_WIRE="$working/reduction-transport.mjs" node --test scripts/reduction-transport.test.mjs
-WORKBENCH_OBSERVATION_WIRE="$working/observation-transport.mjs" node --test scripts/observation-transport.test.mjs
-if [[ $# -eq 1 ]]; then
-  for family in study describe check replay contrast fairness continuation reduction observation; do
-    cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
+sources=()
+cp -- "$bridge/contracts/parse-wire-json.mts" "$working/"
+for row in "${families[@]}"; do
+  read -r -a family <<< "$row"
+  name=${family[0]}
+  for module in "$name-transport.mts" "$name-types.mts"; do
+    cp -- "$bridge/$name/$module" "$working/"
+    sources+=("$working/$module")
   done
-  cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs \
-    "$working/"validate-{replay,replay-diagram,shorten-loop,contrast,continuation}-reply.mjs \
-    "$working/"validate-fairness-{comparison,inspection,relaxation}-reply.mjs \
-    "$working/"validate-{reduction-plan,reduced-check}-reply.mjs \
-    "$working/"validate-{invariant-coverage,pending-coverage,property-influence}-reply.mjs "$1/"
+done
+node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "${sources[@]}"
+for row in "${families[@]}"; do
+  read -r -a family <<< "$row"
+  name=${family[0]}
+  build=(bun build "$name-transport.mts" --outfile "$name-transport.mjs" --format esm --target browser)
+  for ((index=2; index<${#family[@]}; index++)); do
+    build+=(--external "./validate-${family[index]}-reply.mjs")
+  done
+  (
+    cd -- "$working"
+    "${build[@]}"
+  )
+  env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "scripts/$name-transport.test.mjs"
+done
+if [[ $# -eq 1 ]]; then
+  for row in "${families[@]}"; do
+    read -r -a family <<< "$row"
+    name=${family[0]}
+    cp -- "$working/$name-transport.mjs" "$1/$name-transport.js"
+    for ((index=2; index<${#family[@]}; index++)); do
+      cp -- "$working/validate-${family[index]}-reply.mjs" "$1/"
+    done
+  done
 fi
