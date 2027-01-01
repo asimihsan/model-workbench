@@ -413,7 +413,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "wire-contrast-request",
-        for_deserialize::<crate::wire::contrast::ContrastRequest<'static>>,
+        crate::wire::contrast::request_schema,
         Deserialize,
         Native,
         false

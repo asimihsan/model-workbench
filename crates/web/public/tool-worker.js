@@ -109,6 +109,11 @@ async function engineReply(session,request) {
     const result = await checkReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (request.operation === "contrast") {
+    const {contrastReply} = await import("./contrast-transport.js");
+    const result = await contrastReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   if (["replay","replay_diagram","shorten_loop"].includes(request.operation)) {
     const {replayReply} = await import("./replay-transport.js");
     const result = await replayReply(session,request,digest);
@@ -117,8 +122,7 @@ async function engineReply(session,request) {
   const raw = session.execute(JSON.stringify(request));
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);
-  const requiresDigest = reply.ok && (request.operation === "inspect_fairness" ||
-      request.operation === "contrast" || receipt);
+  const requiresDigest = reply.ok && (request.operation === "inspect_fairness" || receipt);
   const presentationSha256 = requiresDigest ? session.presentation_sha256() : undefined;
   if (requiresDigest && presentationSha256 !== await digest(raw)) throw Error();
   return {raw,reply,receipt,presentationSha256};

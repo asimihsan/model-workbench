@@ -63,3 +63,13 @@ pub struct ContrastArguments<'a> {
 pub(crate) fn reply_schema() -> schemars::Schema {
     super::closed_reply_schema::<ContrastReport<'static>>(&["SelectionInfo", "CheckStatistics"])
 }
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn request_schema() -> schemars::Schema {
+    let mut schema = crate::report_schema::for_deserialize::<ContrastRequest<'static>>();
+    schema.insert(
+        "x-workbench-presentation-policy".into(),
+        serde_json::json!({ "contrast": CONTRAST_PRESENTATION }),
+    );
+    schema
+}

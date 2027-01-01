@@ -14,6 +14,8 @@ const roots = [
   {root: "check-request", type: "CheckRequest", validator: "validate-check-request"},
   {root: "ordinary-check-reply", type: "OrdinaryCheckReply", native: "WireReply", validator: "validate-ordinary-check-reply"},
   {root: "verified-check-reply", type: "VerifiedCheckReply", native: "WireReply", validator: "validate-verified-check-reply"},
+  {root: "contrast-request", type: "ContrastRequest", validator: "validate-contrast-request"},
+  {root: "contrast-reply", type: "ContrastReply", native: "WireReply", validator: "validate-contrast-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
   {root: "replay-request", type: "ReplayRequest", validator: "validate-replay-request"},
@@ -54,6 +56,15 @@ for (const {root, type, validator, native = type} of roots) {
       `export const checkPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<CheckRequest["operation"], boolean | readonly Flags[]>>;
 `,
       {flag: "wx"});
+  }
+  if (root === "contrast-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}), ["contrast"]);
+    assert.equal(typeof policy.contrast, "boolean");
+    delete raw[field];
+    await writeFile(join(output, "contrast-policy.mts"),
+      `export const contrastPresentation = ${JSON.stringify(policy.contrast)};\n`, {flag: "wx"});
   }
   if (root === "replay-request") {
     const field = "x-workbench-presentation-policy";
