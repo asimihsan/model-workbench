@@ -6,16 +6,11 @@ use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
-use model_workbench_protocol::wire::continuation::CONTINUATION_PRESENTATION;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
     RelaxFairnessArguments,
 };
-#[cfg(feature = "branch-observation-study")]
-use model_workbench_protocol::wire::observation::COVERAGE_PRESENTATION;
-use model_workbench_protocol::wire::observation::{
-    INSPECT_PROPERTY_PRESENTATION, ObservationArguments,
-};
+use model_workbench_protocol::wire::observation::ObservationArguments;
 #[cfg(feature = "model-session-study")]
 use model_workbench_protocol::wire::recording::{
     CheckRecordingArguments, RECORDING_CHECK_PRESENTATION, RECORDING_RESPONSE_PRESENTATION,
@@ -198,10 +193,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &property,
                 work_limit.0,
             )?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: INSPECT_PROPERTY_PRESENTATION,
-            })
+            Ok(EngineReport::InspectProperty(report))
         }
         Request::Describe(request) => {
             let receipt = request.requires_presentation();
@@ -222,10 +214,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit,
                 storage,
             )?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: COVERAGE_PRESENTATION,
-            })
+            Ok(EngineReport::InvariantCoverage(report))
         }
         #[cfg(feature = "branch-observation-study")]
         Request::PendingCoverage(ObservationArguments {
@@ -241,10 +230,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit,
                 storage,
             )?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: COVERAGE_PRESENTATION,
-            })
+            Ok(EngineReport::PendingCoverage(report))
         }
         Request::Check(request) => {
             let receipt = request.requires_presentation();
@@ -334,10 +320,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
         }
         Request::Continuation(request) => {
             let report = continuation::execute(session, request)?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: CONTINUATION_PRESENTATION,
-            })
+            Ok(EngineReport::Continuation(report))
         }
         #[cfg(feature = "model-session-study")]
         Request::CheckRecording(CheckRecordingArguments {

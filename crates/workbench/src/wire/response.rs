@@ -4,10 +4,14 @@ use std::io;
 use model_workbench_protocol::wire::{
     OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
     bundle::{BUNDLE_PRESENTATION, BundleReport},
+    continuation::{CONTINUATION_PRESENTATION, ContinuationReport},
     describe::DescribeReport,
+    observation::INSPECT_PROPERTY_PRESENTATION,
     replay::{REPLAY_DIAGRAM_PRESENTATION, ReplayReport, SHORTEN_LOOP_PRESENTATION},
 };
-use model_workbench_protocol::{diagram::Diagram, shortening};
+use model_workbench_protocol::{diagram::Diagram, property_influence, shortening};
+#[cfg(feature = "branch-observation-study")]
+use model_workbench_protocol::{quality::live, wire::observation::COVERAGE_PRESENTATION};
 use serde::Serialize;
 
 use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
@@ -22,6 +26,12 @@ pub(super) enum EngineReport {
         report: DescribeReport<'static>,
         receipt: bool,
     },
+    InspectProperty(property_influence::Report),
+    Continuation(ContinuationReport),
+    #[cfg(feature = "branch-observation-study")]
+    InvariantCoverage(live::Report),
+    #[cfg(feature = "branch-observation-study")]
+    PendingCoverage(live::PendingReport),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
     ShortenLoop(shortening::Report),
@@ -41,6 +51,20 @@ impl Session {
             }
             Ok(EngineReport::Describe { report, receipt }) => {
                 self.encode_canonical_report(report, receipt)
+            }
+            Ok(EngineReport::InspectProperty(report)) => {
+                self.encode_canonical_report(report, INSPECT_PROPERTY_PRESENTATION)
+            }
+            Ok(EngineReport::Continuation(report)) => {
+                self.encode_canonical_report(report, CONTINUATION_PRESENTATION)
+            }
+            #[cfg(feature = "branch-observation-study")]
+            Ok(EngineReport::InvariantCoverage(report)) => {
+                self.encode_canonical_report(report, COVERAGE_PRESENTATION)
+            }
+            #[cfg(feature = "branch-observation-study")]
+            Ok(EngineReport::PendingCoverage(report)) => {
+                self.encode_canonical_report(report, COVERAGE_PRESENTATION)
             }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();
