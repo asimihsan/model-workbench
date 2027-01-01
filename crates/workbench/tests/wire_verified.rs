@@ -476,10 +476,9 @@ fn verified_presentations_bind_even_witnessless_selections_and_reset_on_error() 
         let mut query = request(source, scenario, "ConvergedWhenQuiescent", "auto");
         query["options"] = json!({"work_limit":limit});
         let raw = session.execute_json(&query.to_string());
-        assert_eq!(
-            result(&serde_json::from_str(&raw).unwrap()).verdict,
-            expected
-        );
+        let reply: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(raw, reply.to_string());
+        assert_eq!(result(&reply).verdict, expected);
         use std::fmt::Write;
         let mut hash = String::new();
         for byte in Sha256::digest(raw) {

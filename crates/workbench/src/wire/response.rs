@@ -6,6 +6,7 @@ use super::recording_check::ValidatedRecordingCheck;
 use model_workbench_protocol::wire::{
     OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
     bundle::{BUNDLE_PRESENTATION, BundleReport},
+    check::VERIFIED_CHECK_PRESENTATION,
     continuation::{CONTINUATION_PRESENTATION, ContinuationReport},
     describe::DescribeReport,
     fairness::{FAIRNESS_PRESENTATION, Relaxation},
@@ -29,7 +30,10 @@ use model_workbench_protocol::{
 };
 use serde::Serialize;
 
-use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
+use super::{
+    Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute,
+    verified_check::VerifiedResult,
+};
 
 pub(super) enum EngineReport {
     Json {
@@ -65,6 +69,7 @@ pub(super) enum EngineReport {
         work_limit: WorkUnits,
     },
     RelaxFairness(Relaxation),
+    VerifiedCheck(VerifiedResult),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
     ShortenLoop(shortening::Report),
@@ -140,6 +145,9 @@ impl Session {
             }
             Ok(EngineReport::RelaxFairness(report)) => {
                 self.encode_canonical_report(report, FAIRNESS_PRESENTATION)
+            }
+            Ok(EngineReport::VerifiedCheck(report)) => {
+                self.encode_canonical_result(report.canonical(), VERIFIED_CHECK_PRESENTATION)
             }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();

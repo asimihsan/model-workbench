@@ -4,7 +4,7 @@ use crate::{CheckOptions, Diagnostic, DiagnosticKind};
 use model_workbench_protocol::wire::bundle::{BundleArguments, BundleReport};
 use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
-    PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
+    PinnedCheckArguments, VerifiedCheckArguments,
 };
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
@@ -287,12 +287,9 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &property,
                 solver,
                 instance.as_deref(),
-                &check_options(options, storage),
+                check_options(options, storage),
             )?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: VERIFIED_CHECK_PRESENTATION,
-            })
+            Ok(EngineReport::VerifiedCheck(report))
         }
         Request::Contrast(request) => {
             let report = contrast::execute(session, request)?;

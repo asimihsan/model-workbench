@@ -8,9 +8,31 @@ use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    CheckOptions, Diagnostic, Document, SolverEvidence, SolverMode, check_pinned_with_solver,
-    check_with_verified_solver, decode_instance, encode_solver_instance, encode_trace,
+    CheckOptions, Diagnostic, Document, SolverCheckReport, SolverEvidence, SolverMode,
+    check_pinned_with_solver, check_with_verified_solver, decode_instance, encode_solver_instance,
+    encode_trace,
 };
+
+pub(super) struct VerifiedResult {
+    report: SolverCheckReport,
+    instance_artifact: Option<String>,
+    trace: Option<String>,
+    pin_sha256: Option<String>,
+    canonical_keys: Option<Vec<String>>,
+}
+
+impl VerifiedResult {
+    pub(super) fn canonical(self) -> Result<Json, Diagnostic> {
+        super::response::canonical_report(VerifiedCheckReport {
+            kind: VerifiedCheckKind::VerifiedCheck,
+            result: CheckResultV2::from(&self.report),
+            instance_artifact: self.instance_artifact,
+            trace: self.trace,
+            pin_sha256: self.pin_sha256,
+            canonical_keys: self.canonical_keys.as_deref(),
+        })
+    }
+}
 
 pub(super) fn execute(
     document: &Document,
@@ -18,8 +40,8 @@ pub(super) fn execute(
     property: &str,
     requested: RequestedSolver,
     instance: Option<&str>,
-    options: &CheckOptions,
-) -> Result<Json, Diagnostic> {
+    options: CheckOptions,
+) -> Result<VerifiedResult, Diagnostic> {
     let solver = Some(match requested {
         RequestedSolver::Auto => SolverMode::Auto,
         RequestedSolver::Exhaustive => SolverMode::Exhaustive,
@@ -31,11 +53,11 @@ pub(super) fn execute(
             scenario,
             property,
             &decode_instance(document, instance.as_bytes())?,
-            options,
+            &options,
             solver,
         )?
     } else {
-        check_with_verified_solver(document, scenario, property, options, solver)?
+        check_with_verified_solver(document, scenario, property, &options, solver)?
     };
     let instance_artifact = report
         .instance()
@@ -47,16 +69,15 @@ pub(super) fn execute(
         }
         _ => None,
     };
-    Ok(json!(VerifiedCheckReport {
-        kind: VerifiedCheckKind::VerifiedCheck,
-        result: CheckResultV2::from(&report),
+    Ok(VerifiedResult {
+        report,
         instance_artifact,
         trace,
         // A successful pinned safety check may carry no witness or assignment.
         pin_sha256: instance.map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
         // User order affects the first witness and cutoffs even before certification.
-        canonical_keys: options.symmetry.as_ref().map(|rows| rows.keys.as_slice()),
-    }))
+        canonical_keys: options.symmetry.map(|rows| rows.keys),
+    })
 }
 
 fn json_text(bytes: Vec<u8>) -> String {
