@@ -1,3 +1,4 @@
+import {describeInputSchema, describeRequest} from "./describe-tool.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -44,7 +45,6 @@ const optional = {
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys","include_trace","include_instance"],
   check_all:["scenarios","properties","share_safety"],
-  describe:["include_action_locations","include_fairness_groups","include_reduction_choices"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
@@ -59,12 +59,7 @@ const reduction = {source,scenario:name,property:name,work_limit,analysis_work_l
       required:["sort","members"],properties:{sort:name,members:{type:"array",items:name,
         minItems:2,maxItems:17,uniqueItems:true}}}}};
 const fields = {
-  describe: {source, include_reduction_choices:{type:"boolean",
-    description:"List enums with at least two payload-free variants, in declaration order within each enum. Use inspect_reduction to check a proposed group."},
-    include_fairness_groups:{type:"boolean",
-    description:"Suggest fairness comparison candidates by matching fixed scope and binding expressions. Compare IDs only for the same property in one reply."},
-    include_action_locations:{type:"boolean",
-    description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
+  describe: describeInputSchema.properties,
   check: {source, scenario:name, property:name, work_limit,
     include_instance:{type:"boolean",description:"Return instance_artifact as exact JSON text when this check selected a configuration, otherwise null. Pass unchanged as instance to check_verified."},
     include_trace:{type:"boolean",description:"Return the exact trace for a witnessed execution, otherwise null. Replay separately. Omit for a compact summary."},
@@ -145,6 +140,7 @@ const descriptions = {
 export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_workbench_"+name));
 
 function request(operation, args) {
+  if (operation === "describe") return describeRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
@@ -204,7 +200,6 @@ function request(operation, args) {
     const {source,operation:op,classes=[],...selection} = input;
     return {operation:op,source,request:{...selection,classes}};
   }
-  if (operation === "describe") input.include_variables = true;
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
   if (operation === "recording_response" || operation === "recording_continuation") {
     try {
@@ -311,7 +306,8 @@ async function register(context, controller) {
       await context.registerTool({
         name:"model_workbench_" + operation,
         description:descriptions[operation],
-        inputSchema:{type:"object",properties,required:Object.keys(properties).filter(key => required(operation,key)),additionalProperties:false},
+        inputSchema:operation === "describe" ? describeInputSchema :
+          {type:"object",properties,required:Object.keys(properties).filter(key => required(operation,key)),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {
           if (!ready || controller.signal.aborted) return {status:"unavailable"};

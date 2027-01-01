@@ -18,6 +18,17 @@ test("producer widths intersect existing bounds and preserve null", () => {
   assert.throws(() => projectSchema(schema({type: "integer"}), {}), /explicit wasm32/);
 });
 
+test("string registration lengths remain bounded and count Unicode scalars", () => {
+  const validate = strictCompiler().compile(project({type:"string",minLength:1,maxLength:2}));
+  assert.equal(validate(""),false);
+  assert.equal(validate("🙂"),true);
+  assert.equal(validate("🙂🙂"),true);
+  assert.equal(validate("🙂🙂🙂"),false);
+  assert.throws(() => project({type:"string",maxLength:-1}), /invalid string maxLength/);
+  assert.throws(() => project({type:"object",minLength:1}), /invalid string minLength/);
+  assert.throws(() => project({type:"string",minLength:2,maxLength:1}), /empty string length range/);
+});
+
 test("approved conditions retain keyword applicability to other instance types", () => {
   const root = project({not: {required: ["result"]}}, {"/not": ["required", "object"]});
   const validate = strictCompiler().compile(root);

@@ -5,7 +5,7 @@ const maps = ["$defs", "properties"];
 const branches = ["allOf", "anyOf", "oneOf", "prefixItems"];
 const children = ["additionalProperties", "else", "if", "items", "not", "then"];
 const scalars = ["$schema", "$ref", "title", "description", "enum", "const", "format", "type",
-  "minimum", "maximum", "minItems", "maxItems", "pattern", "required", "default"];
+  "minimum", "maximum", "minItems", "maxItems", "minLength", "maxLength", "pattern", "required", "default"];
 const keywords = new Set([...maps, ...branches, ...children, ...scalars]);
 const widths = new Map([["uint8", 255], ["uint32", 4294967295], ["uint", 4294967295]]);
 const approvedActions = new Set(["object", "array", "required,object"]);
@@ -48,6 +48,12 @@ export function projectSchema(original, {target, rewrites = {}}) {
       if (!safeLiteral(node[key])) fail(`unsafe numeric literal in ${key}`);
     }
     const types = Array.isArray(node.type) ? node.type : [node.type];
+    for (const bound of ["minLength", "maxLength"]) {
+      if (bound in node && (!types.includes("string") || !Number.isSafeInteger(node[bound]) || node[bound] < 0)) {
+        fail(`invalid string ${bound}`);
+      }
+    }
+    if (node.minLength > node.maxLength) fail("empty string length range");
     if (types.includes("number")) fail("unsupported floating-point schema");
     if ("format" in node) {
       const cap = widths.get(node.format);

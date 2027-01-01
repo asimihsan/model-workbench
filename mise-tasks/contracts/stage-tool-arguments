@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+#MISE description="Generate tool registration schemas and typed argument admission"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if (( $# > 1 )) || [[ $# -eq 1 && -z $1 ]]; then
+  echo 'Usage: mise run contracts:stage-tool-arguments -- [PACKAGE_DIRECTORY]' >&2
+  exit 2
+fi
+bridge="$PWD/crates/web/bridge"
+mkdir -p -- target
+working=$(mktemp -d "$PWD/target/tool-arguments.XXXXXX")
+trap 'rm -rf -- "$working"' EXIT
+exporter=(cargo run --quiet --locked -p model-workbench-protocol --features report-schema --example schema_export --)
+"${exporter[@]}" write tool-describe-arguments "$working/describe-tool-arguments.json"
+"${exporter[@]}" write wire-describe-request "$working/describe-request.json"
+node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
+cp -- "$bridge/tools/describe-tool.mts" "$working/"
+node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/describe-tool.mts"
+(
+  cd -- "$working"
+  bun build describe-tool.mts --outfile describe-tool.mjs --format esm --target browser
+)
+WORKBENCH_DESCRIBE_TOOL="$working/describe-tool.mjs" node --test scripts/describe-tool-arguments.test.mjs
+if [[ $# -eq 1 ]]; then
+  cp -- "$working/describe-tool.mjs" "$1/describe-tool.js"
+fi

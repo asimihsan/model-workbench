@@ -15,3 +15,5 @@ for asset in "${assets[@]}"; do
 done
 bun build crates/web/bridge/runtime/tool-summary.ts --outdir "$output" \
   --entry-naming '[name].[ext]' --format esm --target browser
+
+bash mise-tasks/contracts/stage-tool-arguments "$output"
