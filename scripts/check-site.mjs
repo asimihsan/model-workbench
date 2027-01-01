@@ -6,7 +6,7 @@ import { checkMarkdown } from "./site-markdown.mjs";
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
 import { investigateBackup } from "./site-backup-exercise.mjs";
 import { investigateDelivery } from "./site-delivery-exercise.mjs";
-import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
+import { investigateFence, investigateInvitations } from "./site-identity-exercise.mts";
 import { compareRustWorkers, inspectInbox } from "./site-inbox-exercise.mts";
 import { investigateGarden } from "./site-garden-exercise.mts";
 import { investigatePrintShop } from "./site-print-shop.mjs";

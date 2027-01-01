@@ -2,9 +2,26 @@ import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import { checkReading } from "./site-reading.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page, Route} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {OrdinaryCheckReply} from "@workbench/ordinary-check-reply";
+import type {ReplayReply} from "@workbench/replay-reply";
+import type {ReplayRequest} from "@workbench/replay-request";
+
+type CheckReport = Extract<OrdinaryCheckReply, {ok: true}>["report"];
+type ReplayReport = Extract<ReplayReply, {ok: true}>["report"];
+type InvitationProbe = {post: Worker["postMessage"]; count: number; other?: unknown};
+
+declare global {
+  interface Window {
+    nativeFenceWorker?: typeof Worker;
+    alteredFenceReply?: boolean;
+    invitationReceipt?: InvitationProbe;
+  }
+}
 
 // Inspect the transition itself. The same final state can hide an earlier write.
-export async function investigateFence(page, expect) {
+export async function investigateFence(page: Page, expect: typeof playwright.expect) {
   await checkReading(page, expect, "fencing");
   for (const id of ["investigate-the-handoff", "run-safety-positive-examples-and-broken-controls"]) {
     await expect(page.locator("#" + id)).toHaveCount(1);
@@ -14,17 +31,20 @@ export async function investigateFence(page, expect) {
   const start = lab.locator("#fence-run");
   await expect(start).toBeVisible();
   await start.evaluate(button => {
-    button.click();
-    document.querySelector("#fence-stop").click();
+    (button as HTMLButtonElement).click();
+    document.querySelector<HTMLButtonElement>("#fence-stop")!.click();
   });
   await expect(lab.getByRole("status")).toHaveText("Cancelled.");
   await expect(detail).toBeHidden();
   const validatorPath = "**/validate-worker-response.mjs";
-  let resumeValidator, signalFetching, signalHandled, intercepted = false;
-  const held = new Promise(resolve => { resumeValidator = resolve; });
-  const fetching = new Promise(resolve => { signalFetching = resolve; });
-  const handled = new Promise(resolve => { signalHandled = resolve; });
-  const holdValidator = async route => {
+  let resumeValidator!: () => void;
+  let signalFetching!: () => void;
+  let signalHandled!: () => void;
+  let intercepted = false;
+  const held = new Promise<void>(resolve => { resumeValidator = resolve; });
+  const fetching = new Promise<void>(resolve => { signalFetching = resolve; });
+  const handled = new Promise<void>(resolve => { signalHandled = resolve; });
+  const holdValidator = async (route: Route) => {
     intercepted = true;
     signalFetching();
     await held;
@@ -36,7 +56,7 @@ export async function investigateFence(page, expect) {
     await start.click();
     await Promise.race([
       fetching,
-      page.waitForFunction(() => document.querySelector("#fence-run").getAttribute("aria-disabled") !== "true")
+      page.waitForFunction(() => document.querySelector("#fence-run")!.getAttribute("aria-disabled") !== "true")
         .then(() => { throw Error("The cold run ended without requesting the Worker validator"); }),
     ]);
     await lab.locator("#fence-stop").click();
@@ -77,37 +97,50 @@ export async function investigateFence(page, expect) {
   await expect(preview.locator("pre")).toContainText("VolatileFence / NoStaleWrites");
   await expect(preview.locator("pre")).toContainText("State 4 → 5 · restart() · stored Two → Zero");
   try {
-    for (const field of ["stale", "envelope", "revision", "identity", "selection", "replay"]) {
+    for (const field of ["stale", "envelope", "revision", "identity", "selection", "replay"] as const) {
       await page.evaluate(field => {
-        const Worker = globalThis.nativeFenceWorker ??= globalThis.Worker;
-        globalThis.alteredFenceReply = false;
-        globalThis.Worker = class extends Worker {
-          constructor(...args) {
+        function record(value: unknown): Record<string, unknown> | undefined {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+          return value as Record<string, unknown>;
+        }
+
+        const check = "check" satisfies CheckReport["kind"];
+        const replay = "replay" satisfies ReplayReport["kind"];
+        const NativeWorker = window.nativeFenceWorker ??= window.Worker;
+        window.alteredFenceReply = false;
+        window.Worker = class extends NativeWorker {
+          constructor(...args: ConstructorParameters<typeof Worker>) {
             super(...args);
-            this.addEventListener("message", event => {
-              if (!event.isTrusted || globalThis.alteredFenceReply) return;
-              const envelope = JSON.parse(event.data);
-              if (envelope.type !== "result") return;
+            this.addEventListener("message", (event: MessageEvent<unknown>) => {
+              if (!event.isTrusted || window.alteredFenceReply || typeof event.data !== "string") return;
+              const envelope = record(JSON.parse(event.data));
+              if (envelope?.["type"] !== "result") return;
               if (field === "stale") {
-                globalThis.alteredFenceReply = true;
+                window.alteredFenceReply = true;
                 const stale = {...envelope,id:"previous",unexpected:true};
                 this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(stale)}));
                 return;
               }
               if (field === "envelope") {
-                envelope.unexpected = true;
+                envelope["unexpected"] = true;
               } else if (field === "revision") {
-                envelope.revision = 0;
+                envelope["revision"] = 0;
               } else if (field === "identity") {
-                envelope.id = null;
+                envelope["id"] = null;
               } else {
-                const reply = JSON.parse(envelope.response);
-                if (!reply.ok || reply.report.kind !== (field === "replay" ? "replay" : "check")) return;
-                if (field === "replay") reply.report.unexpected = true;
-                else reply.report.selection.unexpected = true;
-                envelope.response = JSON.stringify(reply);
+                if (typeof envelope["response"] !== "string") throw Error("Missing Fencing reply");
+                const reply = record(JSON.parse(envelope["response"]));
+                const report = record(reply?.["report"]);
+                if (!reply?.["ok"] || report?.["kind"] !== (field === "replay" ? replay : check)) return;
+                if (field === "replay") report["unexpected"] = true;
+                else {
+                  const selection = record(report["selection"]);
+                  if (!selection) throw Error("Missing Fencing selection");
+                  selection["unexpected"] = true;
+                }
+                envelope["response"] = JSON.stringify(reply);
               }
-              globalThis.alteredFenceReply = true;
+              window.alteredFenceReply = true;
               event.stopImmediatePropagation();
               this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(envelope)}));
             });
@@ -116,18 +149,22 @@ export async function investigateFence(page, expect) {
       }, field);
       await start.click();
       await expect(lab.getByRole("status")).toContainText(field === "stale" ? "Five traces replayed" : "Could not verify");
-      assert(await page.evaluate(() => globalThis.alteredFenceReply), field);
+      assert(await page.evaluate(() => window.alteredFenceReply), field);
       if (field !== "stale") await expect(detail).toBeHidden();
     }
   } finally {
     await page.evaluate(() => {
-      globalThis.Worker = globalThis.nativeFenceWorker;
-      delete globalThis.nativeFenceWorker;
-      delete globalThis.alteredFenceReply;
+      if (!window.nativeFenceWorker) return;
+      window.Worker = window.nativeFenceWorker;
+      delete window.nativeFenceWorker;
+      delete window.alteredFenceReply;
     });
   }
   await page.locator("#fence-data").evaluate(data => {
-    const input = JSON.parse(data.textContent);
+    const input: unknown = JSON.parse(data.textContent ?? "");
+    if (!input || typeof input !== "object" || !("source" in input) || typeof input.source !== "string") {
+      throw Error("Missing Fencing source fixture");
+    }
     input.source += " ";
     data.textContent = JSON.stringify(input);
   });
@@ -154,18 +191,18 @@ export async function investigateFence(page, expect) {
   await replay(page, expect);
 }
 
-async function run(page, expect, property, expected) {
+async function run(page: Page, expect: typeof playwright.expect, property: string, expected: string) {
   await page.locator("#property").selectOption(property);
   await page.locator("#run").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", expected);
 }
 
-async function replay(page, expect) {
+async function replay(page: Page, expect: typeof playwright.expect) {
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
 }
 
-export async function investigateInvitations(page, expect, origin, mount) {
+export async function investigateInvitations(page: Page, expect: typeof playwright.expect, origin: string, mount: string) {
   const article = page.locator("article");
   await page.goto(origin + mount + "docs/");
   await article.getByRole("link", {name: "Can a revoked invitation work again?"}).click();
@@ -174,7 +211,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
   const lab = article.locator("#invitation-lab");
   const start = lab.getByRole("button",{name:"Run all eight checks"});
   const detail = lab.locator("#invitation-detail");
-  await start.evaluate(button=>{button.click(); document.querySelector("#invitation-stop").click();});
+  await start.evaluate(button=>{(button as HTMLButtonElement).click(); document.querySelector<HTMLButtonElement>("#invitation-stop")!.click();});
   await expect(start).toBeFocused();
   await expect(lab.getByRole("status")).toHaveText("Cancelled.");
   await start.press("Enter");
@@ -201,52 +238,73 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await expect(preview.locator("pre")).toContainText("presentOld()");
   await page.evaluate(refreshLessonSummaries);
   // Keep the genuine witness but swap its receipt after it leaves the worker.
-  for (const field of ["trace_sha256","work","work_limit","policy","check_work","both_witnesses"]) {
+  for (const field of ["trace_sha256","work","work_limit","policy","check_work","both_witnesses"] as const) {
     await page.evaluate(field=>{
-      const post = Worker.prototype.postMessage;
-      window.receipt = {post,count:0};
-      Worker.prototype.postMessage = function(input,...args) {
+      function fields(value: unknown): Record<string, unknown> {
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Expected an invitation receipt");
+        return value as Record<string, unknown>;
+      }
+
+      function resultAt(rows: unknown, index: number) {
+        if (!Array.isArray(rows)) throw Error("Missing invitation receipt rows");
+        return fields(fields(fields(rows[index])["report"])["result"]);
+      }
+
+      const replay = "replay" satisfies ReplayRequest["operation"];
+      const probe: InvitationProbe = {post:Worker.prototype.postMessage,count:0};
+      window.invitationReceipt = probe;
+      Worker.prototype.postMessage = function(input: unknown,...args: unknown[]) {
+        const operation = input && typeof input === "object" && "operation" in input ? input.operation : undefined;
         const check = field === "policy" || field === "check_work";
-        if (field === "both_witnesses" && ["check_all","replay"].includes(input?.operation)) {
+        if (field === "both_witnesses" && (operation === "check_all" || operation === replay)) {
           const receive = this.onmessage;
-          this.onmessage = event=>{
-            if (input.operation === "check_all") {
-              const rows = event.data.rows;
-              window.receipt.other = rows[6].report.result.evidence.witness;
-              rows[1].report.result.evidence.witness = window.receipt.other;
-              window.receipt.count++;
-            } else if (window.receipt.count === 1) {
-              event.data.report.witness = window.receipt.other;
-              window.receipt.count++;
+          if (!receive) throw Error("Missing invitation Worker handler");
+          this.onmessage = (event: MessageEvent<unknown>)=>{
+            const data = fields(event.data);
+            if (operation === "check_all") {
+              probe.other = fields(resultAt(data["rows"],6)["evidence"])["witness"];
+              fields(resultAt(data["rows"],1)["evidence"])["witness"] = probe.other;
+              probe.count++;
+            } else if (probe.count === 1) {
+              fields(data["report"])["witness"] = probe.other;
+              probe.count++;
             }
             receive.call(this,event);
           };
-        } else if (input?.operation === (check ? "check_all" : "replay")) {
+        } else if (operation === (check ? "check_all" : replay)) {
           const receive = this.onmessage;
-          this.onmessage = event=>{
+          if (!receive) throw Error("Missing invitation Worker handler");
+          this.onmessage = (event: MessageEvent<unknown>)=>{
+            const data = fields(event.data);
             if (check) {
-              const [exact,match] = event.data.rows.map(row=>row.report.result);
-              if (field === "policy") match.selection.bindings = exact.selection.bindings;
-              else match.evidence.stats.work = "500001";
-            } else if (field === "work_limit") event.data.work_limit = "500001";
-            else event.data.report[field] = field === "work" ? "500001" : "0".repeat(64);
-            window.receipt.count++;
+              const match = resultAt(data["rows"],1);
+              if (field === "policy") {
+                const exact = resultAt(data["rows"],0);
+                fields(match["selection"])["bindings"] = fields(exact["selection"])["bindings"];
+              } else fields(fields(match["evidence"])["stats"])["work"] = "500001";
+            } else if (field === "work_limit") data["work_limit"] = "500001";
+            else fields(data["report"])[field] = field === "work" ? "500001" : "0".repeat(64);
+            probe.count++;
             receive.call(this,event);
           };
         }
-        return post.call(this,input,...args);
+        Reflect.apply(probe.post,this,[input,...args]);
       };
     },field);
     try {
       await start.click();
       await expect(lab.getByRole("status")).toContainText("Unresolved");
-      assert.equal(await page.evaluate(()=>window.receipt.count),field === "both_witnesses" ? 2 : 1);
+      assert.equal(await page.evaluate(()=>window.invitationReceipt?.count),field === "both_witnesses" ? 2 : 1);
       await expect(detail).toBeHidden();
       await expect(preview).toBeHidden();
       await expect(share).toBeHidden();
       await expect(preview.locator("pre")).toHaveText("");
     } finally {
-      await page.evaluate(()=>{Worker.prototype.postMessage = window.receipt.post;});
+      await page.evaluate(()=>{
+        if (!window.invitationReceipt) return;
+        Worker.prototype.postMessage = window.invitationReceipt.post;
+        delete window.invitationReceipt;
+      });
     }
   }
   const path = "**/workbench/examples/invitation-reissue.model";
@@ -275,13 +333,13 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await inspectState(page, expect, "4", {oldToken: "Accepted", newToken: "Pending"});
   await expect(page.locator("#selected-step")).toContainText("presentOld()");
   await page.getByRole("button", {name: "Show guard for presentOld", exact: true}).click();
-  await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toContain("policy == AnyPending");
+  await expect.poll(()=>page.evaluate(()=>window.getSelection()!.toString())).toContain("policy == AnyPending");
   const back = page.getByRole("button", {name: "Back to step 4", exact: true});
   await expect(back).toBeInViewport({ratio: 1});
   await expect.poll(()=>page.evaluate(()=>{
-    const guard = window.getSelection().getRangeAt(0).getBoundingClientRect();
-    const editor = document.querySelector(".cm-scroller").getBoundingClientRect();
-    const nav = document.querySelector(".investigation-links").getBoundingClientRect();
+    const guard = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const editor = document.querySelector(".cm-scroller")!.getBoundingClientRect();
+    const nav = document.querySelector(".investigation-links")!.getBoundingClientRect();
     return guard.top >= Math.max(nav.bottom, 0, editor.top) && guard.bottom <= Math.min(innerHeight, editor.bottom);
   })).toBe(true);
   await back.click();
@@ -292,7 +350,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await inspectState(page, expect, "2", {oldToken: "Revoked", newToken: "Unissued"});
   await inspectState(page, expect, "3", {oldToken: "Accepted", newToken: "Unissued"});
   await replay(page, expect);
-  for (const [policy, result] of [["AccountBlock", "unreachable"], ["Exact", "found"]]) {
+  for (const [policy, result] of [["AccountBlock", "unreachable"], ["Exact", "found"]] as const) {
     await scenario.selectOption(policy);
     await run(page, expect, "OnlyPresentedPending", "holds");
     await run(page, expect, "FreshApprovalAfterRevocation", result);
@@ -305,7 +363,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await expect(page).toHaveURL(origin + mount + "docs/fencing/");
 }
 
-async function inspectState(page, expect, index, fields) {
+async function inspectState(page: Page, expect: typeof playwright.expect, index: string, fields: Record<string, string>) {
   const step = page.locator("#step-index");
   await step.fill(index);
   await step.press("Tab");
