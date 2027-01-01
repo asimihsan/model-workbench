@@ -1,7 +1,7 @@
 import {sealSummary} from "./tool-summary.js";
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 
@@ -86,15 +86,13 @@ async function summarize(request, response, sourceHash, session, local = false) 
 
 async function resolveBundle({entry,bundle}, session) {
   const {bundleReply} = await import("./bundle-transport.js");
-  const result = await bundleReply(session,entry,bundle,digest);
-  if (!result) return {status:"invalid_input"};
-  const {manifest,reply:response} = result;
+  const response = await bundleReply(session,entry,bundle,digest);
+  if (!response) return {status:"invalid_input"};
   const bundle_sha256 = await digest(bundle);
   if (response.ok === false) {
     return {...await summarize({operation:"resolve_bundle"},response),entry,bundle_sha256};
   }
   const report = response.report;
-  if (response.ok !== true || !await bundleMatches(entry,manifest,report,digest)) throw Error();
   return {status:"resolved",entry,bundle_sha256,source_sha256:await digest(report.source),report};
 }
 

@@ -56,32 +56,6 @@ export function lessonWitnessMatches(trace, check, replay) {
     Array.isArray(check.selection.bindings) && sameJson(check.selection.bindings,replay.selection.bindings);
 }
 
-// Recompute the v1 identity of a successfully resolved graph. Only reachable
-// sources participate. Their ASCII IDs make JS and Rust sibling ordering agree.
-export async function bundleMatches(entry, manifest, report, digest) {
-  if (report?.kind !== "resolved_bundle" || typeof report.source !== "string" ||
-      manifest?.schema !== "model-workbench/source-bundle/v1" ||
-      !Array.isArray(manifest.sources) || manifest.sources.length > 32) return false;
-  const parts = new Map(manifest.sources.map(part=>[part.id,part]));
-  if (parts.size !== manifest.sources.length) return false;
-  const active = new Set(), done = new Set(), identity = [];
-  async function visit(id) {
-    if (done.has(id)) return true;
-    const part = parts.get(id);
-    if (!part || active.has(id) || !Array.isArray(part.requires) || typeof part.source !== "string") return false;
-    active.add(id);
-    const dependencies = [...part.requires].sort();
-    for (const dep of dependencies) if (!await visit(dep)) return false;
-    identity.push([id,dependencies,await digest(part.source)]);
-    active.delete(id);
-    done.add(id);
-    return true;
-  }
-  if (!await visit(entry)) return false;
-  const key = await digest(JSON.stringify([entry,identity]));
-  return report.source.startsWith("// model-workbench bundle v1 "+key+"\n");
-}
-
 // A matched path identifies one possible execution. Checking the original
 // application observations and mapping remains a separate operation.
 export async function recordingMatches(request, report, sourceHash, reportHash, digest, model) {

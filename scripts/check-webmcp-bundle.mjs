@@ -1,10 +1,11 @@
-import {bundleMatches} from "../crates/web/public/tool-evidence.js";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
 
 // A change to a shared enum preserves both one-step failures but invalidates both old traces.
 export async function checkBundle(page,root) {
+  const {bundleReply} = await import(pathToFileURL(root+"/workbench/bundle-transport.js"));
   const manifest = await readFile(root+"/examples/rollback/releases.bundle.json","utf8");
   assert.equal(manifest,await readFile(new URL("../examples/rollback/releases.bundle.json",import.meta.url),"utf8"));
   const hash = text => createHash("sha256").update(text).digest("hex");
@@ -34,7 +35,11 @@ export async function checkBundle(page,root) {
       },{entry,bundle});
       assert.deepEqual(result.report,direct);
       const other = entry === "deployment" ? "rollback" : "deployment";
-      assert(!await bundleMatches(other,JSON.parse(bundle),direct,hash));
+      const substituted = {
+        execute: () => JSON.stringify({ok:true,report:direct}),
+        presentation_sha256: () => undefined,
+      };
+      await assert.rejects(bundleReply(substituted,other,bundle,hash), /Bundle reply does not match the requested entry/);
       const source = result.report.source;
       assert.equal(result.source_sha256,hash(source));
       const checked = await invoke("check_verified",{source,scenario:"Small",property,solver:"auto",work_limit});
