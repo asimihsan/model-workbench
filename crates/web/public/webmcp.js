@@ -11,6 +11,8 @@ import {continuationChoicesInputSchema, continuationChoicesRequest,
   continuationCheckInputSchema, continuationCheckRequest} from "./continuation-tools.js";
 import {inspectReductionInputSchema, inspectReductionRequest,
   checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.js";
+import {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema,
+  observationRequest} from "./observation-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -47,15 +49,15 @@ const fields = {
   contrast: contrastInputSchema.properties,
   replay: replayInputSchema.properties,
   replay_diagram: replayDiagramInputSchema.properties,
-  invariant_coverage: {source, scenario:name, property:name, work_limit},
-  pending_coverage: {source, scenario:name, property:name, work_limit},
+  invariant_coverage:invariantCoverageInputSchema.properties,
+  pending_coverage:pendingCoverageInputSchema.properties,
   check_verified: verifiedCheckInputSchema.properties,
   continuation_choices:continuationChoicesInputSchema.properties,
   continuation_check:continuationCheckInputSchema.properties,
   inspect_fairness:inspectFairnessInputSchema.properties,
   inspect_reduction:inspectReductionInputSchema.properties,
   check_reduced_safety:checkReducedSafetyInputSchema.properties,
-  inspect_property:{source, scenario:name, property:name, work_limit},
+  inspect_property:inspectPropertyInputSchema.properties,
   recording_response:recorded,
   recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
     description:"State index from triggered_at in recording_response."}},
@@ -99,6 +101,8 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  inspect_property:inspectPropertyInputSchema, invariant_coverage:invariantCoverageInputSchema,
+  pending_coverage:pendingCoverageInputSchema,
   inspect_reduction:inspectReductionInputSchema, check_reduced_safety:checkReducedSafetyInputSchema,
   continuation_choices:continuationChoicesInputSchema, continuation_check:continuationCheckInputSchema,
   compare_fairness:compareFairnessInputSchema, inspect_fairness:inspectFairnessInputSchema,
@@ -133,6 +137,9 @@ function request(operation, args) {
   if (operation === "continuation_check") return continuationCheckRequest(args);
   if (operation === "inspect_reduction") return inspectReductionRequest(args);
   if (operation === "check_reduced_safety") return checkReducedSafetyRequest(args);
+  if (operation === "inspect_property" || operation === "invariant_coverage" || operation === "pending_coverage") {
+    return observationRequest(operation,args);
+  }
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;

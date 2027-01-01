@@ -35,6 +35,11 @@ async function schema(name) {
     assert.deepEqual(value["x-workbench-presentation-policy"]?.replay, ["explain_fairness"]);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "observation-request") {
+    assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
+      ["inspect_property", "invariant_coverage", "pending_coverage"]);
+    delete value["x-workbench-presentation-policy"];
+  }
   if (name === "reduction-request") {
     assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
       ["check_reduced_safety", "inspect_reduction"]);
@@ -98,6 +103,7 @@ await types("continuation-request", "ContinuationRequest", continuation);
 await standaloneTool("continuation-request", "continuation-request", "ContinuationRequest", continuation, []);
 
 await types("reduction-request", "ReductionRequest", await schema("reduction-request"));
+await types("observation-request", "ObservationRequest", await schema("observation-request"));
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
@@ -109,6 +115,9 @@ for (const [tool, type] of [
   ["contrast", "ContrastToolArguments"],
   ["inspect-reduction", "InspectReductionToolArguments"],
   ["check-reduced-safety", "CheckReducedSafetyToolArguments"],
+  ["inspect-property", "InspectPropertyToolArguments"],
+  ["invariant-coverage", "InvariantCoverageToolArguments"],
+  ["pending-coverage", "PendingCoverageToolArguments"],
   ["continuation-choices", "ContinuationChoicesToolArguments"],
   ["continuation-check", "ContinuationCheckToolArguments"],
   ["compare-fairness", "CompareFairnessToolArguments"],
