@@ -130,3 +130,51 @@ fn exported_recording_requests_use_typed_grounding_and_a_numeric_trigger() {
     );
     assert_eq!(root["$defs"]["Binding"]["additionalProperties"], false);
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn recording_reply_roots_distinguish_check_reports_and_response_kinds() {
+    let schema = |name: &str| -> Value {
+        let entry = model_workbench_protocol::schema_catalog::ENTRIES
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap();
+        serde_json::from_slice(&entry.bytes().unwrap()).unwrap()
+    };
+    assert_eq!(
+        schema("wire-recording-request")["x-workbench-presentation-policy"],
+        json!({"check_recording":true,"recording_response":false,"recording_continuation":false})
+    );
+    let check = schema("wire-recording-check-reply");
+    let defs = &check["$defs"];
+    assert_eq!(defs["RecordingCheck"]["additionalProperties"], false);
+    assert_eq!(
+        defs["OperationRecordingCheck"]["additionalProperties"],
+        false
+    );
+    assert!(
+        defs["RecordingOutcome"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|branch| branch["additionalProperties"] == false)
+    );
+    for (name, definition, kind) in [
+        (
+            "wire-recording-response-reply",
+            "RecordingResponse",
+            "recording_response",
+        ),
+        (
+            "wire-recording-continuation-reply",
+            "RecordingContinuation",
+            "recording_continuation",
+        ),
+    ] {
+        let reply = schema(name);
+        let defs = &reply["$defs"];
+        assert_eq!(defs[definition]["properties"]["kind"]["const"], kind);
+        assert_eq!(defs[definition]["additionalProperties"], false);
+        assert!(defs.get("RecordingResponseKind").is_none());
+    }
+}

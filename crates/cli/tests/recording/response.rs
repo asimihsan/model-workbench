@@ -215,7 +215,14 @@ fn check_fair_wire(source: &str, checked: &RecordingCheck) {
 }
 
 pub(super) fn run_wire(request: &Value) -> Value {
-    serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap()
+    let mut session = model_workbench::wire::Session::default();
+    let result = session.execute_json(&request.to_string());
+    assert_eq!(
+        session.presentation_sha256(),
+        None,
+        "observing a recorded response does not issue a presentation receipt"
+    );
+    serde_json::from_str(&result).unwrap()
 }
 
 fn check_wire(source: &str, checked: &RecordingCheck) {

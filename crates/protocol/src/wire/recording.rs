@@ -12,6 +12,9 @@ use crate::{
 
 use super::check::string_enum;
 
+mod reply;
+pub use reply::*;
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "operation", rename_all = "snake_case")]

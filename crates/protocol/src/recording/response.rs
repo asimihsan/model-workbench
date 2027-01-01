@@ -7,6 +7,7 @@ use crate::{Binding, WorkUnits};
 /// Indices count states, with the initial valuation at zero. Equal indices
 /// record an immediate response. An outstanding obligation has no response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ObservedObligation {
     pub triggered_at: usize,
@@ -14,6 +15,7 @@ pub struct ObservedObligation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RecordingResponseKind {
     RecordingResponse,
@@ -23,6 +25,7 @@ pub enum RecordingResponseKind {
 /// A worker response about the supplied modeled path. The digest identifies
 /// the exact supplied check report. This response does not certify the mapping.
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RecordingResponse {
     pub kind: RecordingResponseKind,
@@ -42,6 +45,7 @@ pub struct RecordingResponse {
 
 /// Fair futures from the end of one replayed model path.
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RecordingContinuation {
     pub kind: RecordingResponseKind,
@@ -58,6 +62,7 @@ pub struct RecordingContinuation {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RecordingContinuationOutcome {
     NotYetTriggered,

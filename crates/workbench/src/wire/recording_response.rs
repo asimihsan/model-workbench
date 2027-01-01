@@ -8,7 +8,6 @@ use model_workbench_protocol::{
         operations::OperationRecordingOutcome,
     },
 };
-use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -22,7 +21,7 @@ pub(super) fn execute(
     property: &str,
     grounding: Vec<Binding>,
     work_limit: u64,
-) -> Result<Json, Diagnostic> {
+) -> Result<RecordingResponse, Diagnostic> {
     let compatible = decode_input(document, recording_report)?;
     let model = SessionModel::prepare(document, &compatible.scenario, &compatible.property)?;
     let instance = model.bind(Some(&compatible.instance), work_limit)?;
@@ -41,7 +40,7 @@ pub(super) fn execute(
             }
             error => Diagnostic::new(DiagnosticKind::InvalidReplay, error.to_string()),
         })?;
-    Ok(serde_json::to_value(RecordingResponse {
+    Ok(RecordingResponse {
         kind: RecordingResponseKind::RecordingResponse,
         source_sha256: observed.source_sha256,
         scenario: observed.scenario,
@@ -56,7 +55,6 @@ pub(super) fn execute(
         replay_work: WorkUnits(observed.replay_work),
         observation_work: WorkUnits(observed.observation_work),
     })
-    .expect("recording response report is serializable"))
 }
 
 pub(super) fn continue_response(
@@ -66,7 +64,7 @@ pub(super) fn continue_response(
     grounding: Vec<Binding>,
     trigger: u32,
     options: &ReplayOptions,
-) -> Result<Json, Diagnostic> {
+) -> Result<RecordingContinuation, Diagnostic> {
     let compatible = decode_input(document, recording_report)?;
     let work_limit = options.work_limit.unwrap_or(crate::DEFAULT_WORK_LIMIT);
     let model = SessionModel::prepare(document, &compatible.scenario, &compatible.property)?;
@@ -97,7 +95,7 @@ pub(super) fn continue_response(
             ));
         }
     };
-    Ok(serde_json::to_value(RecordingContinuation {
+    Ok(RecordingContinuation {
         kind: RecordingResponseKind::RecordingContinuation,
         source_sha256: compatible.source_sha256,
         scenario: compatible.scenario,
@@ -110,7 +108,6 @@ pub(super) fn continue_response(
         setup_work: WorkUnits(setup_work),
         continuation_work: WorkUnits(result.work),
     })
-    .expect("the recording continuation is serializable"))
 }
 
 fn decode_input(document: &Document, recording_report: &str) -> Result<CompatiblePath, Diagnostic> {

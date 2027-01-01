@@ -614,9 +614,30 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-recording-check-reply",
+        crate::wire::recording::check_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-recording-continuation-reply",
+        crate::wire::recording::continuation_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-recording-request",
-        for_deserialize::<crate::wire::recording::RecordingRequest<'static>>,
+        crate::wire::recording::request_schema,
         Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-recording-response-reply",
+        crate::wire::recording::response_reply_schema,
+        Serialize,
         Native,
         false
     ),

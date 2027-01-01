@@ -17,7 +17,8 @@ use model_workbench_protocol::wire::observation::{
 };
 #[cfg(feature = "model-session-study")]
 use model_workbench_protocol::wire::recording::{
-    CheckRecordingArguments, RecordingContinuationArguments, RecordingResponseArguments,
+    CheckRecordingArguments, RECORDING_CHECK_PRESENTATION, RECORDING_RESPONSE_PRESENTATION,
+    RecordingContinuationArguments, RecordingResponseArguments,
 };
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
@@ -347,14 +348,20 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             mapping,
             recording,
             work_limit,
-        }) => recording_check::execute(
-            session.document(&source)?,
-            &scenario,
-            mapping_kind,
-            &mapping,
-            &recording,
-            work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
-        ),
+        }) => {
+            let report = recording_check::execute(
+                session.document(&source)?,
+                &scenario,
+                mapping_kind,
+                &mapping,
+                &recording,
+                work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
+            )?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: RECORDING_CHECK_PRESENTATION,
+            });
+        }
         #[cfg(feature = "model-session-study")]
         Request::RecordingResponse(RecordingResponseArguments {
             source,
@@ -362,13 +369,19 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             property,
             grounding,
             work_limit,
-        }) => recording_response::execute(
-            session.document(&source)?,
-            &recording_report,
-            &property,
-            grounding,
-            work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
-        ),
+        }) => {
+            let report = recording_response::execute(
+                session.document(&source)?,
+                &recording_report,
+                &property,
+                grounding,
+                work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
+            )?;
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: RECORDING_RESPONSE_PRESENTATION,
+            });
+        }
         #[cfg(feature = "model-session-study")]
         Request::RecordingContinuation(RecordingContinuationArguments {
             response:
@@ -380,17 +393,23 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     work_limit,
                 },
             trigger,
-        }) => recording_response::continue_response(
-            session.document(&source)?,
-            &recording_report,
-            &property,
-            grounding,
-            trigger,
-            &crate::ReplayOptions {
-                work_limit: work_limit.map(|units| units.0),
-                storage,
-            },
-        ),
+        }) => {
+            let report = recording_response::continue_response(
+                session.document(&source)?,
+                &recording_report,
+                &property,
+                grounding,
+                trigger,
+                &crate::ReplayOptions {
+                    work_limit: work_limit.map(|units| units.0),
+                    storage,
+                },
+            )?;
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: RECORDING_RESPONSE_PRESENTATION,
+            });
+        }
         Request::Replay(request) => {
             let report = replay::execute(session, request)?;
             return Ok(EngineReport::Replay(report));
@@ -406,9 +425,9 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
         }
     };
     report
-        .map(|report| {
-            let receipt = response::requires_presentation(&report);
-            EngineReport::Json { report, receipt }
+        .map(|report| EngineReport::Json {
+            report,
+            receipt: false,
         })
         .map_err(WireFailure::from)
 }

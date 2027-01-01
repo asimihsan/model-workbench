@@ -3,6 +3,7 @@ use crate::{Diagnostic, DiagnosticKind, Document};
 use model_workbench_protocol::recording::{
     MappingKind, RECORDING_CHECK_BYTE_LIMIT, SavedRecordingCheck,
 };
+use model_workbench_protocol::wire::recording::CheckedRecording;
 use serde_json::Value as Json;
 
 pub(super) fn execute(
@@ -16,22 +17,21 @@ pub(super) fn execute(
     let mapping = mapping.as_bytes();
     let recording = recording.as_bytes();
     let mut output = super::Capped::<RECORDING_CHECK_BYTE_LIMIT>(Vec::new());
-    match kind {
-        MappingKind::Observation => serde_json::to_writer(
-            &mut output,
-            &crate::check_recording(document, scenario, mapping, recording, work_limit)?,
-        ),
-        MappingKind::Operation => serde_json::to_writer(
-            &mut output,
-            &crate::check_operation_recording(document, scenario, mapping, recording, work_limit)?,
-        ),
-    }
-    .map_err(|_| {
+    let report = match kind {
+        MappingKind::Observation => CheckedRecording::Observation(crate::check_recording(
+            document, scenario, mapping, recording, work_limit,
+        )?),
+        MappingKind::Operation => CheckedRecording::Operation(crate::check_operation_recording(
+            document, scenario, mapping, recording, work_limit,
+        )?),
+    };
+    serde_json::to_writer(&mut output, &report).map_err(|_| {
         Diagnostic::new(
             DiagnosticKind::Cutoff,
             "recording report exceeds size limit",
         )
     })?;
+    drop(report);
     let bytes = output.0;
     // Every returned check must also be consumable as saved evidence.
     SavedRecordingCheck::decode(&bytes).map_err(|error| super::bad(error.to_string()))?;

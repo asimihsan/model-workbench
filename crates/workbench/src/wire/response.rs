@@ -86,13 +86,6 @@ impl WireFailure {
     }
 }
 
-pub(super) fn requires_presentation(report: &Json) -> bool {
-    matches!(
-        report["schema"].as_str(),
-        Some("model-workbench/recording-check/v1" | "model-workbench/operation-recording-check/v1")
-    )
-}
-
 pub(super) fn canonical_report(report: impl Serialize) -> Result<Json, Diagnostic> {
     // Existing consumers bind presentation receipts to the sorted report keys.
     serde_json::to_value(report).map_err(|error| {
