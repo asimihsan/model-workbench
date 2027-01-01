@@ -611,9 +611,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "wire-ordinary-check-reply",
-        crate::report_schema::for_serialize::<
-            crate::wire::WireReply<crate::wire::check::OrdinaryCheckReport<'static>>,
-        >,
+        crate::wire::check::ordinary_reply_schema,
         Serialize,
         Native,
         false

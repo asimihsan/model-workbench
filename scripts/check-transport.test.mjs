@@ -5,7 +5,7 @@ import test from "node:test";
 
 const path = process.env.WORKBENCH_CHECK_WIRE;
 assert.ok(path, "run contracts:stage-study-wire to stage the check adapter");
-const {checkReply} = await import(pathToFileURL(path).href);
+const {checkReply,readOrdinaryAttachment} = await import(pathToFileURL(path).href);
 const digest = async raw => createHash("sha256").update(raw).digest("hex");
 
 const selection = {model: "M", scenario: "S", property: "P", scope: {}, bindings: []};
@@ -37,6 +37,11 @@ test("ordinary phases distinguish full reports and each requested attachment pai
     const raw = rawReply(report);
     const receipt = Object.keys(flags).length ? await digest(raw) : undefined;
     assert.deepEqual((await checkReply(engine(raw, receipt), {...request, ...flags}, digest)).reply.report, report);
+    if (Object.keys(flags).length) {
+      assert.deepEqual(await readOrdinaryAttachment(raw,{...request,...flags}),report);
+    } else {
+      await assert.rejects(readOrdinaryAttachment(raw,request), /Invalid ordinary attachment request/);
+    }
   }
   const [, [traceFlags, traceReport], [instanceFlags, instanceReport], [bothFlags, bothReport]] = shapes;
   for (const [flags, report] of [

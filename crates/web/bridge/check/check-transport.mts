@@ -56,3 +56,15 @@ export async function checkReply(engine: Engine, request: CheckRequest,
   }
   return {raw, reply, presentationSha256};
 }
+
+export async function readOrdinaryAttachment(raw: string, request: unknown) {
+  if (!isRequest(request) || request.operation !== "check" || !needsPresentation(request)) {
+    throw Error("Invalid ordinary attachment request");
+  }
+  const reply = parseWireJson(raw);
+  const {default: isOrdinary} = await import("./validate-ordinary-check-reply.mjs");
+  if (!isOrdinary(reply) || !reply.ok || !ordinaryMatches(request, reply) || reply.report.kind === "check") {
+    throw Error("Invalid ordinary attachment receipt");
+  }
+  return reply.report;
+}

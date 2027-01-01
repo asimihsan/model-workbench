@@ -310,6 +310,35 @@ test("recording evidence binds the work allowance and exact recording, model and
   await assert.rejects(receiptResult({...packet,raw:changed},{...request,work_limit:"1"}));
 });
 
+test("ordinary attachment receipts bind normalized options before yielding",async()=>{
+  const digest=async text=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
+  const request={operation:"check",source:"fixture",scenario:"S",property:"P",include_trace:true,
+    options:{work_limit:"0",generation:"auto",execution:"auto"}};
+  const report={kind:"check_trace_v1",source_sha256:await digest(request.source),work_limit:"0",generation:"auto",
+    selection:{model:"M",scenario:"S",property:"P",scope:{},bindings:[]},
+    outcome:"cutoff",expectation:null,engine:"generic",coverage:"labeled",
+    stats:{work:"0",structural_work:"0",transition_work:"0",candidates_started:"0",admissible_instances:"0",
+      states:"0",named_edges:"0"},
+    execution:{mode:"auto",direct_initialization:false,direct_actions:0},trace:null,trace_sha256:null};
+  const packet=async result=>{
+    const raw=JSON.stringify({ok:true,report:result});
+    return {raw,presentation_sha256:await digest(raw)};
+  };
+  const valid=await packet(report);
+  const mutable=structuredClone(request);
+  const reading=receiptResult(valid,mutable);
+  mutable.options.work_limit="1";
+  mutable.include_trace=false;
+  assert.equal((await reading).status,"cutoff");
+  await assert.rejects(receiptResult(valid,mutable));
+  report.selection.scope.Worker = ["first", "second"];
+  assert.equal((await receiptResult(await packet(report),request)).status,"cutoff");
+  for (const field of ["selection","stats","execution"]) {
+    const altered=await packet({...report,[field]:{...report[field],unexpected:true}});
+    await assert.rejects(receiptResult(altered,request),/Invalid ordinary attachment receipt/);
+  }
+});
+
 test("ordinary trace export binds the original witness, selection and source", async () => {
   const {createHash} = await import("node:crypto");
   const digest = text => createHash("sha256").update(text).digest("hex");

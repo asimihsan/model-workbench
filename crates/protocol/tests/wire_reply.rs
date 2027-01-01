@@ -383,6 +383,10 @@ fn ordinary_reply_schema_closes_all_four_presentation_modes() {
     for (index, branch) in shapes.iter().enumerate() {
         let branch = resolve(branch);
         assert_eq!(branch["additionalProperties"], false);
+        for field in ["selection", "stats", "execution"] {
+            let nested = resolve(&branch["properties"][field]);
+            assert_eq!(nested["additionalProperties"], false, "{index}: {field}");
+        }
         let required = branch["required"].as_array().unwrap();
         for (field, included) in [
             ("source_sha256", index != 0),

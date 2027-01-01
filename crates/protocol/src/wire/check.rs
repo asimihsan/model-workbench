@@ -318,3 +318,12 @@ pub struct TraceAttachment {
     pub trace: Option<String>,
     pub trace_sha256: Option<String>,
 }
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn ordinary_reply_schema() -> schemars::Schema {
+    super::closed_reply_schema::<OrdinaryCheckReport<'static>>(&[
+        "SelectionInfo",
+        "CheckStatistics",
+        "ExecutionInfo",
+    ])
+}

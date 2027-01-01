@@ -349,11 +349,11 @@ export async function receiptResult(packet, request, local = false) {
   const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage", "relax_fairness"].includes(operation)
     ? {...request}
     : undefined;
-  const nestedInput = ["compare_fairness", "inspect_reduction", "check_reduced_safety"].includes(operation)
+  const nestedInput = ["check", "compare_fairness", "inspect_reduction", "check_reduced_safety"].includes(operation)
     ? structuredClone(request)
     : undefined;
-  const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
-  const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
+  const packetLimit = operation === "check" ? ordinaryPacketLimit : 65536;
+  const limit = local && operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
   const receipt = await readToolReceipt(snapshot, source, limit);
   if (receipt.kind === "result") return receipt.result;
@@ -396,17 +396,16 @@ export async function receiptResult(packet, request, local = false) {
       return ui.valid_reduced_receipt(evidence);
     });
   }
-  const reply = JSON.parse(raw);
-  const {ok,report} = reply;
-  if (request.operation === "check" && usesReceipt(request)) {
-    const source_sha256 = await digest(request.source);
-    if (ok !== true || encoder.encode(raw).length + 64 > ordinaryPacketLimit ||
-        report.source_sha256 !== source_sha256 || report.work_limit !== request.options.work_limit ||
-        report.generation !== request.options.generation) throw Error();
-    const result = {...ordinarySummary(report,request),source_sha256};
+  if (operation === "check") {
+    const {readOrdinaryAttachment} = await import("./check-transport.js");
+    const report = await readOrdinaryAttachment(raw, nestedInput);
+    const source_sha256 = await digest(nestedInput.source);
+    if (report.source_sha256 !== source_sha256 || report.work_limit !== nestedInput.options.work_limit ||
+        report.generation !== nestedInput.options.generation) throw Error();
+    const result = {...ordinarySummary(report,nestedInput),source_sha256};
     for (const [flag,key,hash] of [["include_trace","trace","trace_sha256"],
         ["include_instance","instance_artifact","instance_sha256"]]) {
-      if (!request[flag]) {
+      if (!nestedInput[flag]) {
         if (Object.hasOwn(report,key) || Object.hasOwn(report,hash)) throw Error();
         continue;
       }
@@ -415,8 +414,8 @@ export async function receiptResult(packet, request, local = false) {
           report[hash] !== (value === null ? null : await digest(value))) throw Error();
       result[key] = value;
     }
-    if (request.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
-    if (request.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
+    if (nestedInput.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
+    if (nestedInput.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   throw Error("Unregistered receipt operation");
