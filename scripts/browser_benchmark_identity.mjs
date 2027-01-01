@@ -23,7 +23,7 @@ export async function browserBenchmarkIdentity(page,browser){
     builds[variant]={revision:build.revision,working_copy_dirty:build.working_copy_dirty,artifacts_sha256:artifacts};
   }
   const harness={};
-  for(const name of ["check-browser-workbench.spec.mjs","browser_benchmark_identity.mjs"]){
+  for(const name of ["check-browser-workbench.spec.mjs","browser-worker-benchmark-cases.mjs","browser_benchmark_identity.mjs"]){
     harness[name]=sha256(fs.readFileSync(new URL(name,import.meta.url)));
   }
   return {browser:browser.browserType().name(),browser_version:browser.version(),
