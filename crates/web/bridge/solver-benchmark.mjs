@@ -1,6 +1,6 @@
 // Compare the production Worker from two builds of the same revision.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity, benchmarkVerifiedCheckValidator } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -24,7 +24,7 @@ const worker = await readFile(new URL("./capacity-worker.mjs", import.meta.url))
 for (const [variant, directory] of Object.entries(directories)) {
   const identity = benchmarkBuildIdentity(
     JSON.parse(await readFile(path.join(directory, "build.json"), "utf8")), revision);
-  const validator = await benchmarkVerifiedCheckValidator(directory,identity.artifacts_sha256);
+  const validator = await benchmarkReplyValidator(directory,identity.artifacts_sha256,"check_verified");
   replyValidators.set(variant,validator.validate);
   const files = {[validator.name]:validator.identity};
   assets.set(`/${variant}/`, ["text/html", "<!doctype html><title>Solver benchmark</title>"]);

@@ -27,17 +27,23 @@ export function benchmarkBuildIdentity(value: unknown, revision: string) {
   };
 }
 
+const replyValidators = {
+  check:"validate-ordinary-check-reply.mjs",
+  check_verified:"validate-verified-check-reply.mjs",
+  describe:"validate-describe-reply.mjs",
+  replay:"validate-replay-reply.mjs",
+} as const;
 
 /** Use the exact packaged validator outside the measurement interval. */
-export async function benchmarkVerifiedCheckValidator(
-  distribution: string, artifacts: Readonly<Record<string, string>>,
+export async function benchmarkReplyValidator(
+  distribution: string, artifacts: Readonly<Record<string, string>>, operation: keyof typeof replyValidators,
 ) {
-  const name = "validate-verified-check-reply.mjs";
+  const name = replyValidators[operation];
   const bytes = await readFile(path.join(distribution,name));
   const digest = createHash("sha256").update(bytes).digest("hex");
   assert.equal(digest, artifacts[name], name);
   const module: unknown = await import(`data:text/javascript;base64,${bytes.toString("base64")}`);
-  assert(isRecord(module) && typeof module["default"] === "function", "Missing verified check reply validator");
+  assert(isRecord(module) && typeof module["default"] === "function", `Missing ${operation} reply validator`);
   const validate = module["default"];
-  return {name, identity:{bytes:bytes.length,sha256:digest}, validate:(reply: unknown) => validate(reply) === true};
+  return {name, bytes, identity:{bytes:bytes.length,sha256:digest}, validate:(reply: unknown) => validate(reply) === true};
 }

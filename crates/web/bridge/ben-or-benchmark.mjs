@@ -1,6 +1,6 @@
 // Measure an exact production Worker against the native campaign receipts.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -36,6 +36,22 @@ for (const name of ["engine-worker.js", "engine.js", "engine_bg.wasm"]) {
   workerAssets[key] = digest;
   await writeFile(path.join(packaged, key), bytes, { flag: "wx" });
   assets.set(`/${key}`, [name.endsWith(".wasm") ? "application/wasm" : "text/javascript", bytes]);
+}
+
+const replyValidators = new Map();
+const validatorAssets = {};
+for (const operation of ["describe", "check", "replay"]) {
+  const validator = await benchmarkReplyValidator(distribution,build.artifacts_sha256,operation);
+  replyValidators.set(operation,validator.validate);
+  validatorAssets[validator.name] = validator.identity.sha256;
+  await writeFile(path.join(packaged,validator.name),validator.bytes,{flag:"wx"});
+}
+
+function validateReplyContracts({samples}) {
+  for (const {operation,response} of samples) {
+    const validate = replyValidators.get(operation);
+    assert(validate && validate(response), `Invalid ${operation} benchmark reply`);
+  }
 }
 
 async function measure(page, { source, scenario, property, limit, sourceSha256, prepareOnly }) {
@@ -205,6 +221,7 @@ try {
             limit: String(c.work_limit), sourceSha256 };
           if (!described.has(c.file)) {
             const prepared = await measure(page, { ...request, prepareOnly: true });
+            validateReplyContracts(prepared);
             validateMemory(prepared);
             assert.equal(prepared.samples[0].operation, "describe");
             assert.equal(prepared.samples[0].response.report.kind, "description");
@@ -218,6 +235,7 @@ try {
             : null;
           try {
             const measured = await measure(page, request);
+            validateReplyContracts(measured);
             const row = { case: name, trial: i, source_sha256: sourceSha256, ...compact(measured) };
             await record({ browser: engine.name(), ...row });
             validate(c, run, measured, nativeTrace);
@@ -235,7 +253,7 @@ try {
   }
   const require = createRequire(import.meta.url);
   await writeFile(path.join(evidence, "browser.json"), JSON.stringify({
-    revision, browsers, workerAssets, instrumentation_sha256: hash(instrumentation),
+    revision, browsers, workerAssets, validatorAssets, instrumentation_sha256: hash(instrumentation),
     native_sha256: hash(await readFile(path.join(evidence, "native.json"))),
     runner: { node: process.version, arch: arch(), platform: platform(), release: release(),
       playwright: require("@playwright/test/package.json").version },
