@@ -1,5 +1,5 @@
 import {sameJson} from "./tool-evidence-checks.js";
-import {completeDiagram, diagramReceiptMatches} from "./tool-replay-evidence.js";
+import {diagramPresentationMatches} from "./tool-replay-evidence.js";
 import {ordinaryInstanceMatches, ordinaryTraceMatches} from "./tool-ordinary-attachments.js";
 import {ordinarySummary} from "./tool-ordinary-summary.js";
 
@@ -61,13 +61,8 @@ export async function receiptResult(packet, request, local = false) {
     return shorteningReceipt(raw, rawInput, digest, local);
   }
   if (operation === "replay_diagram") {
-    const {readDiagramReceipt} = await import("./replay-transport.js");
-    const report = await readDiagramReceipt(raw);
-    const source_sha256 = await digest(rawInput.source);
-    if (!diagramReceiptMatches(report,source_sha256,await digest(rawInput.trace),
-        rawInput.work_limit,rawInput.detail) || !completeDiagram(report)) throw Error();
-    const result = {status:"replayed_diagram",report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+    const {diagramReceipt} = await import("./replay-transport.js");
+    return diagramReceipt(raw,rawInput,digest,diagramPresentationMatches);
   }
   if (operation === "invariant_coverage" || operation === "pending_coverage") {
     const {coverageReceipt} = await import("./observation-transport.js");

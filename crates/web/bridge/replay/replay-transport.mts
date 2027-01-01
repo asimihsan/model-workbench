@@ -96,10 +96,35 @@ export async function shorteningReceipt(
 
 type ReplayDiagramReport = Extract<ReplayDiagramReply, {ok: true}>["report"];
 
-/** Decode a digest-checked diagram reply before the presentation checks. */
-export async function readDiagramReceipt(raw: string): Promise<ReplayDiagramReport> {
+type DiagramResult =
+  | {status: "replayed_diagram"; report: ReplayDiagramReport; source_sha256: string}
+  | {status: "output_limit"};
+
+type DiagramPresentation = (
+  report: ReplayDiagramReport, sourceHash: string, traceHash: string, limit: string, detail?: string,
+) => boolean;
+
+/** Bind the displayed diagram to the validated request and original trace. */
+export async function diagramReceipt(
+  raw: string,
+  input: unknown,
+  digest: (text: string) => Promise<string>,
+  matchesPresentation: DiagramPresentation,
+): Promise<DiagramResult> {
+  if (!isRequest(input) || input.operation !== "replay_diagram" || input.work_limit == null) {
+    throw Error("Invalid diagram receipt request");
+  }
+  const {source, trace, work_limit, detail} = input;
   const reply = parseWireJson(raw);
   const {default: validate} = await import("./validate-replay-diagram-reply.mjs");
   if (!validate(reply) || !reply.ok) throw Error("Invalid replay diagram receipt");
-  return reply.report;
+  const {report} = reply;
+  const source_sha256 = await digest(source);
+  if (!matchesPresentation(report,source_sha256,await digest(trace),work_limit,detail)) {
+    throw Error("Diagram receipt changed in transit");
+  }
+  const result = {status: "replayed_diagram" as const, report, source_sha256};
+  return new TextEncoder().encode(JSON.stringify(result)).length <= 65536
+    ? result
+    : {status: "output_limit"};
 }

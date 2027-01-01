@@ -100,6 +100,8 @@ test("the last diagram hop binds both inputs and the displayed bytes", async () 
   await assert.rejects(receiptResult(result,request));
   for (const change of [{source:source+" "},{trace:trace+" "},{work_limit:"2"},{detail:"full"}])
     await assert.rejects(receiptResult(valid,{...request,...change}));
+  for (const change of [{unexpected:true},{work_limit:undefined},{work_limit:null},{detail:"unrecognized"}])
+    await assert.rejects(receiptResult(valid,{...request,...change}), /Invalid diagram receipt request/);
   for (const label of ["WrongClaim","Å","👋"])
     await assert.rejects(receiptResult({...valid,raw:valid.raw.replace("replayed Service","replayed "+label)},request));
 

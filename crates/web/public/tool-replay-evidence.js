@@ -24,7 +24,7 @@ function replayIdentity(report, payload, sourceHash, traceHash, limit) {
 // A presentation completeness check for the default renderer. Semantic
 // verification still belongs to strict replay in the worker.
 /** @param {DiagramReport} diagram @param {readonly unknown[]} [steps] */
-export function completeDiagram({mermaid:text, steps:expected, lasso}, steps) {
+function completeDiagram({mermaid:text, steps:expected, lasso}, steps) {
   if (typeof text !== "string" || text.length > 48 * 1024 ||
       new TextEncoder().encode(text).length > 48 * 1024 ||
       !/^---\ntitle: "[^\n]*"\n---\nsequenceDiagram\n/.test(text) ||
@@ -64,7 +64,7 @@ export function completeDiagram({mermaid:text, steps:expected, lasso}, steps) {
  * @param {string} limit
  * @param {string} [detail]
  */
-export function diagramReceiptMatches(report, sourceHash, traceHash, limit, detail = "explained") {
+function diagramReceiptMatches(report, sourceHash, traceHash, limit, detail = "explained") {
   const {selection,lasso} = report;
   return report.kind === "replay_diagram_v1" && report.source_sha256 === sourceHash &&
     record(selection?.scope) && Array.isArray(selection.bindings) &&
@@ -77,6 +77,17 @@ export function diagramReceiptMatches(report, sourceHash, traceHash, limit, deta
     typeof report.mermaid === "string" && report.mermaid.length <= 48 * 1024 &&
     ["explained","full"].includes(detail) &&
     /^    Note over p\d+(?:,p\d+)?: initial(?:<br\/>|$)/m.test(report.mermaid) === (detail === "full");
+}
+
+/**
+ * @param {DiagramReport} report
+ * @param {string} sourceHash
+ * @param {string} traceHash
+ * @param {string} limit
+ * @param {string} [detail]
+ */
+export function diagramPresentationMatches(report, sourceHash, traceHash, limit, detail) {
+  return diagramReceiptMatches(report,sourceHash,traceHash,limit,detail) && completeDiagram(report);
 }
 
 /**
