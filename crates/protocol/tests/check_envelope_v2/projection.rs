@@ -136,6 +136,59 @@ fn projection_controls_cover_check_branches_and_selected_filters() {
         false,
         false,
     );
+
+    check_streamed_work_boundaries();
+    distinguish_schema_shape_from_import_consistency();
+}
+
+fn distinguish_schema_shape_from_import_consistency() {
+    let mut mismatched = single();
+    mismatched["result"]["source_sha256"] = json!("c".repeat(64));
+    let bytes = serde_json::to_vec(&mismatched).unwrap();
+    let error = Report::decode(&bytes).unwrap_err();
+    assert!(error.to_string().contains("request or source identity"));
+    projection_case("check-v2", &bytes, true, false);
+
+    let mut mismatched = batch();
+    mismatched["totals"]["completed"] = json!("2");
+    let bytes = serde_json::to_vec(&mismatched).unwrap();
+    let error = Envelope::decode(&bytes).unwrap_err();
+    assert!(error.to_string().contains("batch totals disagree"));
+    projection_case("check-all-v2", &bytes, true, false);
+}
+
+fn check_streamed_work_boundaries() {
+    let root = "check-all-v2";
+    for (work, save_traces) in [(0_u64, false), (u64::MAX, true)] {
+        let work = json!(work.to_string());
+        let mut input = generated_batch(&[0], save_traces, "quote \"\nbackslash \\ and 🦀");
+        input["request"]["work_limit"] = work.clone();
+        let result = &mut input["rows"][0]["result"];
+        result["work_limit"] = work.clone();
+        result["evidence"]["stats"]["work"] = work.clone();
+        result["evidence"]["stats"]["structural_work"] = work;
+
+        let bytes = serde_json::to_vec(&input).unwrap();
+        let envelope = Envelope::decode(&bytes).unwrap();
+        let streamed = streamed(&envelope);
+        assert_eq!(streamed, serde_json::to_vec(&envelope).unwrap());
+        assert_eq!(serde_json::from_slice::<Value>(&streamed).unwrap(), input);
+        projection_case(root, &streamed, true, false);
+    }
+
+    let mut unknown = generated_batch(&[0], false, "unknown version");
+    unknown["schema"] = json!("model-workbench/check-all/v3");
+    let bytes = serde_json::to_vec(&unknown).unwrap();
+    assert!(Envelope::decode(&bytes).is_err());
+    projection_case(root, &bytes, false, false);
+
+    let mut overflowing = generated_batch(&[0], false, "work overflow");
+    let overflow = json!((u128::from(u64::MAX) + 1).to_string());
+    overflowing["request"]["work_limit"] = overflow.clone();
+    overflowing["rows"][0]["result"]["work_limit"] = overflow;
+    let bytes = serde_json::to_vec(&overflowing).unwrap();
+    assert!(Envelope::decode(&bytes).is_err());
+    projection_case(root, &bytes, false, false);
 }
 
 #[test]

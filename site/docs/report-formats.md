@@ -64,6 +64,28 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 
 [Check migration and exit details](check-report-migration.md).
 
+## Schema direction and evidence checks
+
+Run `mise run contracts:list` to see the direction of each protocol export.
+The single and batch v2 schemas describe serialized reports. For a saved
+file, use a reader for that version and check its exact source, request,
+and artifacts before using the evidence.
+
+| Constraint | Where to check it |
+| --- | --- |
+| Fields, union tags and required nullable values | The schema for that report version |
+| Decimal work counts and bounded page limits | The shared scalar in the schema and protocol reader |
+| A saved trace receipt requires witness evidence | The schema's conditional rules and the typed reader |
+| A row matches its request, or totals match the actual rows | The typed reader |
+| A witness executes against the original model, or a proof establishes a contradiction | Workbench's replay or proof checker |
+
+When changing an exported format, compare it with the release that
+produced the files your integration reads. A newly required input can
+reject a formerly accepted document. A newly emitted tag can break a
+reader that handles every tag in the previous output. Use the historical
+files and readers to check the affected direction and record the version
+decision with the release.
+
 ## Investigation reports
 
 | Command | Schema suffix | Where to read the result |

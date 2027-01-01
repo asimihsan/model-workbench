@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) const SCHEMAS: usize = 7;
 pub(super) const DOCUMENTS: usize = 7;
-pub(super) const MALFORMED: usize = 14;
+pub(super) const MALFORMED: usize = 15;
 
 pub(super) fn validate(root: &Path) {
     let case = root.join("review-conformance");
@@ -35,6 +35,9 @@ pub(super) fn validate(root: &Path) {
         validator
             .validate(&native)
             .unwrap_or_else(|error| panic!("{artifact}: {error}"));
+        if artifact == "mapping.json" {
+            check_new_required_input(&schema, &native);
+        }
         let mut invalid = native.clone();
         if artifact.starts_with("inventory-") {
             invalid["header"]["schema"] = json!("model-workbench/review-inventory/v9");
@@ -112,6 +115,21 @@ pub(super) fn validate(root: &Path) {
     OperationMapping::decode(&mapping).unwrap();
     validate_comparison(root);
     validate_scoped(root);
+}
+
+fn check_new_required_input(published: &Value, fixture: &Value) {
+    let mut tightened = published.clone();
+    tightened["properties"]["origin_revision"] = json!({"type": "string"});
+    tightened["required"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("origin_revision"));
+    let validator = jsonschema::draft202012::new(&tightened).unwrap();
+    let error = validator.validate(fixture).unwrap_err();
+    assert!(error.to_string().contains("origin_revision"));
+    let mut filled = fixture.clone();
+    filled["origin_revision"] = json!("example");
+    validator.validate(&filled).unwrap();
 }
 
 fn validate_comparison(root: &Path) {
