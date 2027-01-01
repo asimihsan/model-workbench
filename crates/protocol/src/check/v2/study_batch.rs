@@ -6,7 +6,9 @@ use serde::{
 };
 use std::borrow::Cow;
 
-use super::{BatchFilters, Check, DiagnosticReport, QueryDescription, SolverMode};
+use super::{
+    BatchFilters, Check, CheckResultV2, DiagnosticReport, Evidence, QueryDescription, SolverMode,
+};
 use crate::{WorkUnits, strict_json::Strict};
 
 pub const STUDY_BATCH_MAX_ROWS: usize = 8;
@@ -106,4 +108,53 @@ pub struct StudyBatchRow<'a> {
 pub enum StudyBatchTrace<'a> {
     Encoded { artifact: String },
     Error { diagnostic: DiagnosticReport<'a> },
+}
+
+/// Interpreted row for consumers that display a single group outcome.
+#[derive(Debug)]
+pub enum StudyRowOutcome<'a> {
+    Checked {
+        result: Box<CheckResultV2<'a>>,
+        instance_artifact: Option<String>,
+        trace: Option<String>,
+    },
+    Diagnostic(DiagnosticReport<'a>),
+}
+
+impl<'a> StudyBatchRow<'a> {
+    /// Interpret the distinct check and trace stages without rewriting artifacts.
+    /// A failed check cannot carry a configuration or a trace.
+    pub fn into_outcome(self) -> Option<StudyRowOutcome<'a>> {
+        match self.check {
+            Check::Error { diagnostic } => (self.trace.is_none()
+                && self.instance_artifact.is_none())
+            .then_some(StudyRowOutcome::Diagnostic(diagnostic)),
+            Check::Checked { result } => {
+                let witnessed = matches!(
+                    &result.evidence,
+                    Evidence::Exhaustive {
+                        witness: Some(_),
+                        ..
+                    }
+                );
+                if witnessed != self.trace.is_some()
+                    || (self.instance_artifact.is_some() && result.instance.is_none())
+                {
+                    return None;
+                }
+                let trace = match self.trace {
+                    Some(StudyBatchTrace::Encoded { artifact }) => Some(artifact),
+                    None => None,
+                    Some(StudyBatchTrace::Error { diagnostic }) => {
+                        return Some(StudyRowOutcome::Diagnostic(diagnostic));
+                    }
+                };
+                Some(StudyRowOutcome::Checked {
+                    result,
+                    trace,
+                    instance_artifact: self.instance_artifact,
+                })
+            }
+        }
+    }
 }

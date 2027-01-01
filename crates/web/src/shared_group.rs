@@ -1,8 +1,8 @@
 //! Adapt a bounded safety group to the existing per-query presentation checks.
 use crate::state::{Inputs, Query};
 use model_workbench_protocol::check::v2::{
-    BatchFilters, Check, SafetyGroupQuery, SolverMode, StudyBatchArguments, StudyBatchReport,
-    StudyBatchRequest, StudyBatchTrace, safety_group_prefix,
+    BatchFilters, SafetyGroupQuery, SolverMode, StudyBatchArguments, StudyBatchReport,
+    StudyBatchRequest, StudyRowOutcome, safety_group_prefix,
 };
 use model_workbench_protocol::{WorkUnits, strict_json::Strict, wire::WireReply};
 use serde::Deserialize;
@@ -85,22 +85,11 @@ pub(crate) fn replies(
             {
                 return None;
             }
-            match (row.check, row.trace) {
-                (Check::Error { diagnostic }, None) => Some(json!({"ok":false,"error":diagnostic})),
-                (Check::Checked { result }, trace) => {
-                    let trace = match trace {
-                        None => None,
-                        Some(StudyBatchTrace::Encoded { artifact }) => Some(artifact),
-                        Some(StudyBatchTrace::Error { diagnostic }) => {
-                            return Some(json!({"ok":false,"error":diagnostic}));
-                        }
-                    };
-                    Some(
-                        json!({"ok":true,"report":{"kind":"group_summary","result":result,
-                    "trace":trace}}),
-                    )
-                }
-                _ => None,
+            match row.into_outcome()? {
+                StudyRowOutcome::Diagnostic(diagnostic) => Some(json!({"ok":false,"error":diagnostic})),
+                StudyRowOutcome::Checked {result, trace, ..} => Some(
+                    json!({"ok":true,"report":{"kind":"group_summary","result":result,"trace":trace}}),
+                ),
             }
         })
         .collect()
@@ -210,10 +199,32 @@ mod tests {
             project(&invalid, &qs, &inputs).is_none(),
             "unexpected diagnostic"
         );
-        valid["report"]["rows"][0]["trace"] = json!({"status":"error","diagnostic":diagnostic});
+        let row = &mut valid["report"]["rows"][0];
+        row["trace"] = json!({"status":"error","diagnostic":diagnostic});
+        assert!(decode(&valid).is_some());
+        assert!(
+            project(&valid, &qs, &inputs).is_none(),
+            "trace failure without a witness"
+        );
+
+        let row = &mut valid["report"]["rows"][0];
+        row["check"]["result"]["verdict"] = json!("violation");
+        row["check"]["result"]["evidence"]["witness"] = json!({"initial": [], "steps": []});
         let rows = project(&valid, &qs, &inputs).unwrap();
         assert_eq!(rows[0]["ok"], false);
         assert_eq!(rows[1]["ok"], true);
+        let raw_trace = " { \"trace\": true }\n";
+        valid["report"]["rows"][0]["trace"] = json!({"status":"encoded","artifact":raw_trace});
+        assert_eq!(
+            project(&valid, &qs, &inputs).unwrap()[0]["report"]["trace"],
+            raw_trace
+        );
+        valid["report"]["rows"][0]["instance_artifact"] = json!("configuration");
+        assert!(decode(&valid).is_some());
+        assert!(
+            project(&valid, &qs, &inputs).is_none(),
+            "configuration without an instance"
+        );
     }
 
     #[test]
@@ -230,6 +241,21 @@ mod tests {
             "share_safety_requested":true,"shared_groups":"0"}});
         let result = project(&valid, &qs, &inputs).unwrap();
         assert!(result.iter().all(|r| r["ok"] == false));
+        for (field, value) in [
+            ("instance_artifact", json!("artifact")),
+            ("trace", json!({"status":"encoded","artifact":"trace"})),
+            (
+                "trace",
+                json!({"status":"error","diagnostic":{
+                    "kind":"cutoff","message":"trace too large","span":null
+                }}),
+            ),
+        ] {
+            let mut contradictory = valid.clone();
+            contradictory["report"]["rows"][0][field] = value;
+            assert!(decode(&contradictory).is_some(), "{field}");
+            assert!(project(&contradictory, &qs, &inputs).is_none(), "{field}");
+        }
         for (key, value) in [
             ("source_sha256", json!("stale")),
             ("work_limit_per_query", json!("2")),
