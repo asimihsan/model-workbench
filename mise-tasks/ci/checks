@@ -45,7 +45,7 @@ mise run check:docs -- --exact-smoke
 WORKBENCH_BROWSER_RECORDING_FIXTURE="$evidence/inbox/inbox-recording-exports" \
   WORKBENCH_BROWSER_OPERATION_FIXTURE="$evidence/inbox/inbox-operation-recordings" \
   WORKBENCH_BROWSER_BATCH_PARITY=0 \
-  mise run check:browser -- 186
+  mise run check:browser -- 192
 mise run web:solver-test
 mise run contracts:check-packaged-bindings -- "$revision" target/web target/web-without-owned-solver
 mise run contracts:check-fairness-fixture -- target/web target/web-without-owned-solver
