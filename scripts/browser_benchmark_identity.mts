@@ -40,7 +40,7 @@ export async function browserBenchmarkIdentity(page: Page, browser: Browser) {
     candidate: await buildIdentity(page, "candidate", ""),
   };
   const harness: Record<string, string> = {};
-  for (const name of ["check-browser-workbench.spec.mjs", "browser-worker-benchmark-cases.mjs",
+  for (const name of ["check-browser-workbench.spec.mjs", "browser-worker-benchmark-cases.mts",
     "browser_benchmark_identity.mts"]) {
     harness[name] = sha256(readFileSync(new URL(name, import.meta.url)));
   }

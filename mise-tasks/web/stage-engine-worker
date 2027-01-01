@@ -14,7 +14,13 @@ for root in worker-request worker-response; do
   cargo run --quiet --locked -p model-workbench-protocol --features report-schema \
     --example schema_export -- write "$root" "$working/$root.json"
 done
-node "$bridge/contracts/generate-worker-bindings.mjs" "$working"
+bindings=("$working")
+if [[ $# -eq 0 ]]; then
+  cargo run --quiet --locked -p model-workbench-protocol --features report-schema \
+    --example schema_export -- write wire-check-request "$working/check-request.json"
+  bindings+=(--check-request)
+fi
+node "$bridge/contracts/generate-worker-bindings.mjs" "${bindings[@]}"
 cp -- "$bridge/engine/"{engine-worker.mts,worker-types.mts} "$working/"
 if [[ $# -eq 1 ]]; then
   cp -- "$1/engine.d.ts" "$working/engine.d.ts"
@@ -43,11 +49,12 @@ else
   cat > "$working/playwright-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
-  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
+  "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../scripts/check-browser-worker-transport.spec.mts",
     "../../scripts/browser-native-parity-cases.mts",
     "../../scripts/browser_benchmark_identity.mts",
+    "../../scripts/browser-worker-benchmark-cases.mts",
     "../../scripts/browser-worker-batch-cases.mts"
   ]
 }

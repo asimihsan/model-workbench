@@ -12,7 +12,7 @@ import { registerGroupCases } from "./browser-group-cases.mts";
 import { checkBatch } from "./check-webmcp-batch.mts";
 import { registerWorkerBatchCases } from "./browser-worker-batch-cases.mts";
 import { registerNativeParityCases } from "./browser-native-parity-cases.mts";
-import {registerWorkerBenchmarkCases} from "./browser-worker-benchmark-cases.mjs";
+import {registerWorkerBenchmarkCases} from "./browser-worker-benchmark-cases.mts";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect } = require("@playwright/test");
 const root = fileURLToPath(new URL("..", import.meta.url));

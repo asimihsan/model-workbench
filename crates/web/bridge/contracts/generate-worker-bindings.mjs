@@ -5,8 +5,9 @@ import standalone from "ajv/dist/standalone/index.js";
 import {compile} from "json-schema-to-typescript";
 import {strictCompiler} from "./project-schema.mjs";
 
-const [output, ...other] = process.argv.slice(2);
-assert.ok(output && !other.length, "Usage: generate-worker-bindings.mjs OUTPUT_DIRECTORY");
+const [output, option, ...other] = process.argv.slice(2);
+assert.ok(output && !other.length && (option === undefined || option === "--check-request"),
+  "Usage: generate-worker-bindings.mjs OUTPUT_DIRECTORY [--check-request]");
 const fixtures = JSON.parse(await readFile(new URL(
   "../../../protocol/tests/fixtures/worker-envelopes.json", import.meta.url), "utf8"));
 const compiler = strictCompiler({code: {source: true, esm: true}});
@@ -27,4 +28,12 @@ for (const [root, group] of [["worker-request", "requests"], ["worker-response",
   await writeFile(join(output, `validate-${root}.d.mts`),
     `import type {${schema.title}} from "./${root}.mjs";\n` +
     `export default function validate(value: unknown): value is ${schema.title};\n`, {flag: "wx"});
+}
+
+if (option === "--check-request") {
+  const schema = JSON.parse(await readFile(join(output,"check-request.json"),"utf8"));
+  assert.equal(schema["x-workbench-presentation-policy"]?.check_verified,true);
+  delete schema["x-workbench-presentation-policy"];
+  await writeFile(join(output,"check-request.d.mts"),
+    await compile(schema,"CheckRequest",{$refOptions:{resolve:{external:false}}}),{flag:"wx"});
 }
