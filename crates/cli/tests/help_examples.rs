@@ -120,6 +120,20 @@ const ENUMERATE: &[Example] = &[Example {
     creates: None,
 }];
 
+const INSPECT: &[Example] = &[Example {
+    args: &[
+        "inspect-property",
+        LOCK,
+        "--scenario",
+        "Strong",
+        "--property",
+        "NoStarvation",
+    ],
+    status: 0,
+    marker: "NoStarvation in Strong",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -128,12 +142,12 @@ const COVERED: &[(&str, &[Example])] = &[
     ("compare-runs", COMPARE_RUNS),
     ("quality", QUALITY),
     ("enumerate", ENUMERATE),
+    ("inspect-property", INSPECT),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
     "contrast",
     "fairness",
-    "inspect-property",
     "refine",
     "replay-proof",
     "replay-refinement",

@@ -99,15 +99,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "inspect-property",
-        available: true,
-        about: "Explain a model property",
-        forms: &[
-            "model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--influence] [--json]",
-        ],
-        notes: &[],
-    },
-    Topic {
         name: "fairness",
         available: true,
         about: "Evaluate scheduling assumptions",
@@ -149,8 +140,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "contrast" | "fairness" | "inspect-property" | "sensitivity"
-                | "check-recording" | "replay-proof"
+                "contrast" | "fairness" | "sensitivity" | "check-recording" | "replay-proof"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
                     topic(name)?
@@ -235,13 +225,14 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 7] {
+pub(crate) fn library_commands() -> [clap::Command; 8] {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
         crate::compare_runs::Arguments::command(),
         crate::quality::Arguments::command(),
         crate::enumeration::Request::command(),
+        crate::inspection::Arguments::command(),
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]
@@ -255,13 +246,6 @@ pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> 
         } else {
             writeln!(out, "{}", form.replace("|owned", ""))?;
         }
-    }
-    #[cfg(feature = "behavioral-reduction-study")]
-    if topic.name == "inspect-property" {
-        writeln!(
-            out,
-            "model-workbench inspect-property MODEL --scenario S --property P --explain-search [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json]"
-        )?;
     }
     for note in topic.notes {
         writeln!(out, "  {note}")?;

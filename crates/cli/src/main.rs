@@ -55,13 +55,17 @@ fn main() -> ExitCode {
         };
     }
     let name = arguments.first().and_then(|name| name.to_str());
-    let checking = name == Some("check");
+    let feature_command = ["check", "inspect-property"]
+        .into_iter()
+        .find(|command| Some(*command) == name);
     let parsed = match name {
         Some("bundle") => {
             bundle::Arguments::try_parse_from(arguments).map(|args| Ok(Command::Bundle(args)))
         }
         Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("replay") => args::replay::Arguments::try_parse_from(arguments).map(Command::try_from),
+        Some("inspect-property") => inspection::Arguments::try_parse_from(arguments)
+            .map(|args| args.try_into().map(Command::InspectProperty)),
         Some("enumerate") => {
             enumeration::Request::try_parse_from(arguments).map(|args| Ok(Command::Enumerate(args)))
         }
@@ -77,7 +81,9 @@ fn main() -> ExitCode {
     let request = match parsed {
         Ok(request) => request,
         Err(error) => {
-            if checking && let Some(diagnostic) = args::check::disabled_option(&error) {
+            if let Some(command) = feature_command
+                && let Some(diagnostic) = args::disabled_option(command, &error)
+            {
                 return exit_with_error(diagnostic);
             }
             let code = if error.use_stderr() { 2 } else { 0 };

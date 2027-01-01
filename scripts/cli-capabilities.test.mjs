@@ -21,6 +21,10 @@ const coveredOptions = {
     ...(full ? ["--proof-out", "--proof-work-limit", ...reductionCheckOptions] : []),
     ...(shared ? ["--share-safety"] : []),
   ]),
+  "inspect-property": full => sorted([
+    "--influence", "--json", "--property", "--scenario", "--work-limit",
+    ...(full ? ["--analysis-work-limit", "--explain-search", "--symmetry-class"] : []),
+  ]),
   replay: () => [
     "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
     "--lane", "--mermaid", "--shorten-loop", "--work-limit",
@@ -30,7 +34,6 @@ const pendingOptionOwners = {
   "check-recording": "J38",
   contrast: "J40",
   fairness: "J40",
-  "inspect-property": "J37",
   refine: "J37",
   "replay-proof": "J37",
   "replay-refinement": "J37",
@@ -58,7 +61,6 @@ const profiles = {
 const reductionCheckOptions = [
   "--analysis-work-limit", "--binding-strategy", "--empty-cache-limits", "--reduce-safety", "--symmetry-class",
 ];
-const inspectionReductionOptions = ["--analysis-work-limit", "--explain-search", "--symmetry-class"];
 const directory = process.env.WORKBENCH_CLI_CAPABILITY_DIR;
 assert(directory, "run the check:cli-inventory task to collect all four native profiles");
 
@@ -98,7 +100,6 @@ function verifyProfile(name, report, revision) {
     assert.deepEqual(leaves.get(path), options(full, shared), `${name}: covered options for ${path}`);
   }
   for (const [path, flags, enabled] of [
-    ["inspect-property", inspectionReductionOptions, full],
     ["review draft", ["--json"], false],
     ["review inventory", ["--json"], false],
     ["review verify", ["--json"], true],

@@ -1,4 +1,6 @@
-use std::{ffi::OsString, io, io::Write, path::PathBuf};
+use std::{io, io::Write, path::PathBuf};
+
+use clap::Parser;
 
 use model_workbench::{Diagnostic, DiagnosticKind, inspect_property, inspect_property_influence};
 use model_workbench_protocol::property_influence::{Action, Influence, Reads};
@@ -6,7 +8,7 @@ use model_workbench_protocol::property_observations::{
     Access, ExpressionRole, Observation, Origin, Report, TypeInventory,
 };
 
-use crate::{args, files, output_error};
+use crate::{files, output_error};
 
 #[cfg(feature = "behavioral-reduction-study")]
 mod search;
@@ -30,106 +32,114 @@ pub(crate) struct Request {
     mode: Mode,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let (mut scenario, mut property, mut allowance, mut json) = (None, None, None, false);
-    let mut influence = false;
+#[derive(Parser)]
+#[command(
+    name = "inspect-property",
+    bin_name = "model-workbench inspect-property",
+    about = "Explain a model property",
+    after_long_help = concat!(
+        "Read the property’s direct bindings. Add --influence to inspect upstream effects.\n\n",
+        "Examples:\n  model-workbench inspect-property examples/fair-lock/fair_lock.model \\\n",
+        "    --scenario Strong --property NoStarvation"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Model containing the property to inspect.
+    #[arg(value_name = "MODEL")]
+    model: PathBuf,
+    /// Declared scenario name.
+    #[arg(long, value_name = "NAME")]
+    scenario: String,
+    /// Declared property name.
+    #[arg(long, value_name = "NAME")]
+    property: String,
+    /// Work allowance. Reads and influence default to 100000.
+    #[arg(long, value_name = "N")]
+    work_limit: Option<u64>,
+    /// Print the inspection report as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Inspect upstream influence in addition to direct reads.
+    #[arg(long)]
+    influence: bool,
+    /// Explain eligibility for certified reduced search.
     #[cfg(feature = "behavioral-reduction-study")]
-    let (mut explain, mut classes, mut analysis_work_limit) = (false, Vec::new(), None);
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(args::text(&mut args, "--scenario")?)
-            }
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?)
-            }
-            Some("--json") if !json => json = true,
-            Some("--influence") if !influence => influence = true,
+    #[arg(long = "explain-search")]
+    explain: bool,
+    /// Declare a symmetry class for the search explanation. Repeat for more classes.
+    #[cfg(feature = "behavioral-reduction-study")]
+    #[arg(long = "symmetry-class", value_name = "SORT=MEMBER,MEMBER", value_parser = crate::check::reduced::class)]
+    classes: Vec<(String, Vec<String>)>,
+    /// Limit work spent on reduction analysis.
+    #[cfg(feature = "behavioral-reduction-study")]
+    #[arg(long, value_name = "N")]
+    analysis_work_limit: Option<u64>,
+}
+
+impl TryFrom<Arguments> for Request {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: Arguments) -> Result<Self, Diagnostic> {
+        let Arguments {
+            model,
+            scenario,
+            property,
+            work_limit,
+            json,
+            influence,
             #[cfg(feature = "behavioral-reduction-study")]
-            Some("--explain-search") if !explain => explain = true,
+            explain,
             #[cfg(feature = "behavioral-reduction-study")]
-            Some("--symmetry-class") => {
-                classes.push(crate::check::reduced::class(&args::text(
-                    &mut args,
-                    "--symmetry-class",
-                )?)?);
-            }
+            classes,
             #[cfg(feature = "behavioral-reduction-study")]
-            Some("--analysis-work-limit") if analysis_work_limit.is_none() => {
-                analysis_work_limit = Some(
-                    args::text(&mut args, "--analysis-work-limit")?
-                        .parse()
-                        .map_err(|_| {
-                            args::input("--analysis-work-limit requires an unsigned integer")
-                        })?,
-                );
-            }
-            #[cfg(not(feature = "behavioral-reduction-study"))]
-            Some("--explain-search" | "--symmetry-class" | "--analysis-work-limit") => {
-                return Err(args::input(
-                    "this CLI was built without certified safety reduction support",
+            analysis_work_limit,
+        } = arguments;
+        #[cfg(feature = "behavioral-reduction-study")]
+        {
+            if explain && influence {
+                return Err(crate::args::input(
+                    "--explain-search cannot be combined with --influence",
                 ));
             }
-            Some("--work-limit") if allowance.is_none() => {
-                allowance = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
+            if analysis_work_limit.is_some() && !explain {
+                return Err(crate::args::input(
+                    "--analysis-work-limit requires --explain-search",
+                ));
             }
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated inspect-property option {flag:?}"
-                )));
+            if !classes.is_empty() && !explain {
+                return Err(crate::args::input(
+                    "--symmetry-class requires --explain-search with inspect-property",
+                ));
             }
         }
+        let mode = if influence {
+            Mode::Influence
+        } else {
+            Mode::Reads
+        };
+        #[cfg(feature = "behavioral-reduction-study")]
+        let (mode, default_limit) = if explain {
+            (
+                Mode::Search {
+                    classes,
+                    analysis_work_limit,
+                },
+                model_workbench::DEFAULT_WORK_LIMIT,
+            )
+        } else {
+            (mode, 100_000)
+        };
+        #[cfg(not(feature = "behavioral-reduction-study"))]
+        let default_limit = 100_000;
+        Ok(Request {
+            model,
+            scenario,
+            property,
+            allowance: work_limit.unwrap_or(default_limit),
+            json,
+            mode,
+        })
     }
-    #[cfg(feature = "behavioral-reduction-study")]
-    {
-        if explain && influence {
-            return Err(args::input(
-                "--explain-search cannot be combined with --influence",
-            ));
-        }
-        if analysis_work_limit.is_some() && !explain {
-            return Err(args::input(
-                "--analysis-work-limit requires --explain-search",
-            ));
-        }
-        if !classes.is_empty() && !explain {
-            return Err(args::input(
-                "--symmetry-class requires --explain-search with inspect-property",
-            ));
-        }
-    }
-    let mode = if influence {
-        Mode::Influence
-    } else {
-        Mode::Reads
-    };
-    #[cfg(feature = "behavioral-reduction-study")]
-    let (mode, default_limit) = if explain {
-        (
-            Mode::Search {
-                classes,
-                analysis_work_limit,
-            },
-            model_workbench::DEFAULT_WORK_LIMIT,
-        )
-    } else {
-        (mode, 100_000)
-    };
-    #[cfg(not(feature = "behavioral-reduction-study"))]
-    let default_limit = 100_000;
-    Ok(Request {
-        model,
-        scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        allowance: allowance.unwrap_or(default_limit),
-        json,
-        mode,
-    })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {

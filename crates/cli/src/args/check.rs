@@ -21,33 +21,6 @@ impl TryFrom<Arguments> for Command {
     }
 }
 
-pub(crate) fn disabled_option(error: &clap::Error) -> Option<Diagnostic> {
-    use clap::error::{ContextKind, ContextValue, ErrorKind};
-
-    if error.kind() != ErrorKind::UnknownArgument {
-        return None;
-    }
-    let ContextValue::String(argument) = error.get(ContextKind::InvalidArg)? else {
-        return None;
-    };
-    let name = argument.split('=').next()?;
-    match name {
-        #[cfg(not(feature = "shared-safety-study"))]
-        "--share-safety" => Some(input(
-            "--share-safety requires a CLI build with the shared-safety-study feature",
-        )),
-        #[cfg(not(feature = "behavioral-reduction-study"))]
-        "--reduce-safety"
-        | "--symmetry-class"
-        | "--analysis-work-limit"
-        | "--binding-strategy"
-        | "--empty-cache-limits" => Some(input(
-            "this CLI was built without certified safety reduction support",
-        )),
-        _ => None,
-    }
-}
-
 fn select(arguments: Arguments) -> Result<Command, Diagnostic> {
     let Arguments {
         model,
