@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::{
     ModelSource,
-    bounded::{Text, WorkAllowance},
+    bounded::{QueryName, Text, WorkAllowance},
 };
 use crate::{
     check::v2::SolverMode,
@@ -12,7 +12,6 @@ use crate::{
     wire::check::{CheckOptions, CheckRequest, VerifiedCheckArguments, string_enum},
 };
 
-const QUERY_NAME_LIMIT: usize = 65_536;
 const INSTANCE_LIMIT: usize = 1_048_576;
 
 #[derive(Debug, Serialize)]
@@ -25,8 +24,8 @@ pub struct VerifiedCheckToolArguments(Arguments);
 #[serde(deny_unknown_fields)]
 struct Arguments {
     source: ModelSource,
-    scenario: Text<QUERY_NAME_LIMIT>,
-    property: Text<QUERY_NAME_LIMIT>,
+    scenario: QueryName,
+    property: QueryName,
     #[cfg_attr(feature = "report-schema", schemars(schema_with = "solver_schema"))]
     #[serde(deserialize_with = "string_enum")]
     solver: SolverMode,

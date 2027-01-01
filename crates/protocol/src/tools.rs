@@ -2,6 +2,7 @@
 
 mod bounded;
 pub mod describe;
+pub mod ordinary_check;
 pub mod verified_check;
 
 use serde::{Deserialize, Serialize};

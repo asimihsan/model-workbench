@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::browser_trim_whitespace;
 use crate::WorkUnits;
 
+pub(super) type QueryName = Text<65_536>;
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub(super) struct Text<const MAX_BYTES: usize>(String);

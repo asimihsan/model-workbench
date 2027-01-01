@@ -217,3 +217,144 @@ mod verified {
         );
     }
 }
+
+mod ordinary {
+    use super::*;
+    use model_workbench_protocol::{
+        check::v2::{ExecutionMode, GenerationMode},
+        tools::ordinary_check::OrdinaryCheckToolArguments,
+        wire::check::CheckRequest,
+    };
+    use proptest::prelude::*;
+
+    fn input() -> serde_json::Value {
+        json!({"source":"m","scenario":"S","property":"P","work_limit":"0"})
+    }
+
+    #[test]
+    fn ordinary_arguments_normalize_policies_and_keep_artifact_options() {
+        let args: OrdinaryCheckToolArguments = serde_json::from_value(input()).unwrap();
+        let CheckRequest::Check(defaults) = args.engine_request() else {
+            panic!("expected an ordinary check");
+        };
+        assert!(!defaults.include_trace);
+        assert!(!defaults.include_instance);
+        assert_eq!(defaults.options.work_limit.unwrap().0, 0);
+        assert_eq!(defaults.options.generation, GenerationMode::Auto);
+        assert_eq!(defaults.options.execution, ExecutionMode::Auto);
+        assert!(defaults.options.symmetry.is_none());
+
+        let args: OrdinaryCheckToolArguments = serde_json::from_value(json!({
+            "source":"m","scenario":"S","property":"P","work_limit":"35",
+            "generation":"structured","execution":"enumerate",
+            "include_trace":true,"include_instance":false,"canonical_keys":["Z","A"]
+        }))
+        .unwrap();
+        let CheckRequest::Check(explicit) = args.engine_request() else {
+            panic!("expected an ordinary check");
+        };
+        assert!(explicit.include_trace);
+        assert!(!explicit.include_instance);
+        assert_eq!(explicit.options.work_limit.unwrap().0, 35);
+        assert_eq!(explicit.options.generation, GenerationMode::Structured);
+        assert_eq!(explicit.options.execution, ExecutionMode::Enumerate);
+        assert_eq!(explicit.options.symmetry.unwrap().keys, ["Z", "A"]);
+    }
+
+    #[test]
+    fn ordinary_check_rejects_null_unknown_and_wrongly_typed_options() {
+        for (field, invalid) in [
+            ("generation", json!(null)),
+            ("generation", json!("pinned")),
+            ("execution", json!(null)),
+            ("execution", json!(["auto"])),
+            ("include_trace", json!(null)),
+            ("include_instance", json!("false")),
+            ("canonical_keys", json!(null)),
+            ("canonical_keys", json!("a")),
+            ("canonical_keys", json!(["a", " "])),
+            ("canonical_keys", json!(["a", 1])),
+            ("work_limit", json!("5000001")),
+            ("solver", json!("auto")),
+        ] {
+            let mut args = input();
+            args[field] = invalid;
+            assert!(
+                serde_json::from_value::<OrdinaryCheckToolArguments>(args.clone()).is_err(),
+                "{args}"
+            );
+        }
+        assert!(serde_json::from_str::<OrdinaryCheckToolArguments>(
+            r#"{"source":"m","scenario":"S","property":"P","work_limit":"0","include_trace":true,"include_trace":false}"#
+        ).is_err());
+    }
+
+    #[test]
+    fn thirty_two_distinct_keys_fit_and_one_more_exceeds_the_cap() {
+        let names = (0..32)
+            .rev()
+            .map(|index| format!("row{index}"))
+            .collect::<Vec<_>>();
+        let mut args = input();
+        args["canonical_keys"] = json!(names);
+        let parsed: OrdinaryCheckToolArguments = serde_json::from_value(args.clone()).unwrap();
+        let CheckRequest::Check(request) = parsed.engine_request() else {
+            panic!("expected an ordinary check");
+        };
+        assert_eq!(request.options.symmetry.unwrap().keys, names);
+        args["canonical_keys"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("extra"));
+        assert!(serde_json::from_value::<OrdinaryCheckToolArguments>(args).is_err());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+        #[test]
+        fn canonical_keys_preserve_order_and_require_nonempty_unique_input(
+            numbers in prop::collection::vec(0u8..64, 0..=35)
+        ) {
+            let unique = numbers.iter().collect::<std::collections::BTreeSet<_>>().len();
+            let names = numbers.iter().map(|index| format!("row{index}")).collect::<Vec<_>>();
+            let mut args = input();
+            args["canonical_keys"] = json!(names);
+            let decoded = serde_json::from_value::<OrdinaryCheckToolArguments>(args);
+            prop_assert_eq!(decoded.is_ok(), (1..=32).contains(&names.len()) && names.len() == unique);
+            if let Ok(decoded) = decoded {
+                let CheckRequest::Check(request) = decoded.engine_request() else {
+                    panic!("expected an ordinary check");
+                };
+                prop_assert_eq!(request.options.symmetry.unwrap().keys, names);
+            }
+        }
+    }
+
+    #[cfg(feature = "report-schema")]
+    #[test]
+    fn ordinary_schema_advertises_optional_nonnullable_and_unique_fields() {
+        let root = model_workbench_protocol::schema_catalog::ENTRIES
+            .iter()
+            .find(|root| root.name == "tool-ordinary-check-arguments")
+            .unwrap();
+        let schema: serde_json::Value = serde_json::from_slice(&root.bytes().unwrap()).unwrap();
+        assert_eq!(
+            schema["required"],
+            json!(["source", "scenario", "property", "work_limit"])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+        let fields = &schema["properties"];
+        assert_eq!(
+            fields["generation"]["oneOf"][0]["enum"],
+            json!(["auto", "generic", "structured"])
+        );
+        assert_eq!(fields["generation"]["oneOf"][1]["const"], "projected");
+        assert_eq!(fields["execution"]["enum"], json!(["auto", "enumerate"]));
+        assert_eq!(fields["include_trace"]["type"], "boolean");
+        assert_eq!(fields["include_instance"]["type"], "boolean");
+        assert_eq!(fields["canonical_keys"]["uniqueItems"], true);
+        assert_eq!(fields["canonical_keys"]["minItems"], 1);
+        assert_eq!(fields["canonical_keys"]["maxItems"], 32);
+        assert_eq!(fields["canonical_keys"]["items"]["maxLength"], 65_536);
+    }
+}

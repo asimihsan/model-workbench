@@ -413,6 +413,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-ordinary-check-arguments",
+        for_deserialize::<crate::tools::ordinary_check::OrdinaryCheckToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-verified-check-arguments",
         for_deserialize::<crate::tools::verified_check::VerifiedCheckToolArguments>,
         Deserialize,
