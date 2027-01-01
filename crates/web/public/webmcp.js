@@ -13,37 +13,14 @@ import {inspectReductionInputSchema, inspectReductionRequest,
   checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.js";
 import {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema,
   observationRequest} from "./observation-tools.js";
-import isRecordingRequest from "./validate-recording-request.mjs";
+import {checkRecordingInputSchema, checkRecordingRequest, recordingResponseInputSchema, recordingResponseRequest,
+  recordingContinuationInputSchema, recordingContinuationRequest} from "./recording-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
 const bytes = new TextEncoder();
 const validText = (value, max) => typeof value === "string" && value.length <= max &&
   value.trim() !== "" && !/[\uD800-\uDFFF]/u.test(value) && bytes.encode(value).length <= max;
-const source = {type:"string", minLength:1, maxLength:262144, description:"Complete UTF-8 model, up to 262144 bytes."};
-const name = {type:"string", minLength:1, maxLength:65536};
-const workLimitCap = "5000000";
-const workLimitPattern = boundedDecimal(workLimitCap);
-const work_limit = {type:"string", pattern:workLimitPattern.source, description:`Decimal work allowance from 0 through ${workLimitCap}.`};
-
-function boundedDecimal(maximum) {
-  const alternatives = ["0", `[1-9][0-9]{0,${maximum.length-2}}`];
-  for (let i = 0; i < maximum.length; i++) {
-    const first = i === 0 ? 1 : 0;
-    const last = Number(maximum[i]) - 1;
-    if (last < first) continue;
-    alternatives.push(`${maximum.slice(0,i)}[${first}-${last}][0-9]{${maximum.length-i-1}}`);
-  }
-  return new RegExp(`^(?:${[...alternatives,maximum].join("|")})(?![\\s\\S])`);
-}
-const mappingKind = {type:"string",enum:["observation","operation"]};
-const recorded = {
-  source, property:name, work_limit,
-  recording_report:{type:"string",minLength:1,maxLength:16777216,
-    description:"Exact JSON text of a complete, matched Workbench recording check, up to 16 MiB."},
-  grounding:{type:"string",minLength:2,maxLength:65536,
-    description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
-};
 const fields = {
   describe: describeInputSchema.properties,
   check: ordinaryCheckInputSchema.properties,
@@ -59,12 +36,9 @@ const fields = {
   inspect_reduction:inspectReductionInputSchema.properties,
   check_reduced_safety:checkReducedSafetyInputSchema.properties,
   inspect_property:inspectPropertyInputSchema.properties,
-  recording_response:recorded,
-  recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
-    description:"State index from triggered_at in recording_response."}},
-  check_recording:{source, scenario:name, work_limit, mapping_kind:mappingKind,
-    mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
-    recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
+  recording_response:recordingResponseInputSchema.properties,
+  recording_continuation:recordingContinuationInputSchema.properties,
+  check_recording:checkRecordingInputSchema.properties,
   compare_scenarios: compareScenariosInputSchema.properties,
   check_all: checkAllInputSchema.properties,
   shorten_loop: shortenLoopInputSchema.properties,
@@ -102,6 +76,8 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  check_recording:checkRecordingInputSchema, recording_response:recordingResponseInputSchema,
+  recording_continuation:recordingContinuationInputSchema,
   inspect_property:inspectPropertyInputSchema, invariant_coverage:invariantCoverageInputSchema,
   pending_coverage:pendingCoverageInputSchema,
   inspect_reduction:inspectReductionInputSchema, check_reduced_safety:checkReducedSafetyInputSchema,
@@ -141,35 +117,19 @@ function request(operation, args) {
   if (operation === "inspect_property" || operation === "invariant_coverage" || operation === "pending_coverage") {
     return observationRequest(operation,args);
   }
-  const entries = Object.entries(fields[operation]);
-  if (!args || typeof args !== "object" || Array.isArray(args) ||
-      Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
-  const input = {operation};
-  for (const [key, spec] of entries) {
-    if (!Object.hasOwn(args,key)) return;
-    const value = args[key];
-    if (spec === work_limit) {
-      if (typeof value !== "string" || !workLimitPattern.test(value)) return;
-    } else if (spec.type === "integer") {
-      if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
-    } else if (spec.enum) {
-      if (!spec.enum.includes(value)) return;
-    } else if (!validText(value,spec.maxLength)) return;
-    input[key] = Array.isArray(value) ? [...value] : value;
+  if (operation === "check_recording") return checkRecordingRequest(args);
+  if (operation === "recording_response") return recordingResponseRequest(args);
+  if (operation === "recording_continuation") return recordingContinuationRequest(args);
+  if (operation === "resolve_bundle") {
+    const fieldsForBundle = fields.resolve_bundle;
+    if (!args || typeof args !== "object" || Array.isArray(args) ||
+        Object.keys(args).some(key => !Object.hasOwn(fieldsForBundle,key)) ||
+        !Object.hasOwn(args,"entry") || !Object.hasOwn(args,"bundle")) return;
+    const {entry,bundle} = args;
+    if (!validText(entry,fieldsForBundle.entry.maxLength) || /[^A-Za-z0-9_-]/.test(entry) ||
+        !validText(bundle,fieldsForBundle.bundle.maxLength)) return;
+    return {operation,entry,bundle};
   }
-  if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
-  if (operation === "recording_response" || operation === "recording_continuation") {
-    try {
-      const bindings = JSON.parse(input.grounding,(_key,value)=>{
-        if (typeof value === "string" && /[\uD800-\uDFFF]/u.test(value)) throw Error("Invalid grounding");
-        return value;
-      });
-      if (!Array.isArray(bindings) || JSON.stringify(bindings) !== input.grounding) return;
-      input.grounding = bindings;
-      if (!isRecordingRequest(input)) return;
-    } catch { return; }
-  }
-  return input;
 }
 
 let cancel;

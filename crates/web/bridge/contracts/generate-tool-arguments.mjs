@@ -109,8 +109,9 @@ await standaloneTool("continuation-request", "continuation-request", "Continuati
 
 await types("reduction-request", "ReductionRequest", await schema("reduction-request"));
 await types("observation-request", "ObservationRequest", await schema("observation-request"));
-await standaloneTool("recording-request", "recording-request", "RecordingRequest",
-  await schema("recording-request"), []);
+const recording = await schema("recording-request");
+await types("recording-request", "RecordingRequest", recording);
+await standaloneTool("recording-request", "recording-request", "RecordingRequest", recording, []);
 
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
@@ -126,6 +127,9 @@ for (const [tool, type] of [
   ["inspect-property", "InspectPropertyToolArguments"],
   ["invariant-coverage", "InvariantCoverageToolArguments"],
   ["pending-coverage", "PendingCoverageToolArguments"],
+  ["check-recording", "CheckRecordingToolArguments"],
+  ["recording-response", "RecordingResponseToolArguments"],
+  ["recording-continuation", "RecordingContinuationToolArguments"],
   ["continuation-choices", "ContinuationChoicesToolArguments"],
   ["continuation-check", "ContinuationCheckToolArguments"],
   ["compare-fairness", "CompareFairnessToolArguments"],
@@ -205,7 +209,8 @@ function registrationFor(tool, definition) {
       assert.ok(!("minimum" in field) && !("maximum" in field), `Unexpected ${tool} limits for ${key}`);
     }
     if (Object.hasOwn(field, "maxLength")) {
-      assert.ok(Number.isSafeInteger(field.maxLength) && field.minLength === 1);
+      assert.ok(Number.isSafeInteger(field.maxLength) && Number.isSafeInteger(field.minLength) &&
+        field.minLength >= 1 && field.minLength <= field.maxLength);
       textLimits[key] = field.maxLength;
       boundedText.push([key]);
     }

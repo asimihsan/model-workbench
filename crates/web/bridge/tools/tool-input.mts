@@ -42,3 +42,18 @@ export function ownTextList(value: unknown, bounds: TextListBounds): string[] | 
   }
   return list;
 }
+
+export function compactJson(text: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(text, (_key, value: unknown) => {
+      if (typeof value === "string" && /[\uD800-\uDFFF]/u.test(value)) {
+        throw Error("JSON text contains an unpaired surrogate");
+      }
+      return value;
+    });
+    // Reject duplicate keys and numbers or string escapes that normalize.
+    if (JSON.stringify(parsed) === text) return parsed;
+  } catch {
+    return;
+  }
+}
