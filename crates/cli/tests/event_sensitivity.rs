@@ -462,9 +462,6 @@ fn empty_trace_destination_does_not_save_in_the_current_directory() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let diagnostic = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        diagnostic.contains("requires a nonempty directory path"),
-        "{diagnostic}"
-    );
+    assert!(diagnostic.contains("--trace-dir"), "{diagnostic}");
     assert_eq!(root.path().read_dir().unwrap().count(), 0);
 }

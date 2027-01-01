@@ -20,7 +20,7 @@ mod explain;
 mod subsets;
 mod text;
 
-pub(crate) use arguments::parse;
+pub(crate) use arguments::Arguments;
 
 use crate::{args, files, output_error};
 

@@ -57,17 +57,6 @@ const TOPICS: &[Topic] = &[
             "--explain-path requires --operation-mapping and lists grounded model steps for each matched command.",
         ],
     },
-    Topic {
-        name: "sensitivity",
-        available: true,
-        about: "Measure effects of changing assumptions",
-        forms: &[
-            "model-workbench sensitivity MODEL --scenario S [--scenario T] (--rules RULE,... | --events NAME,... | --sweep NAME --value VALUE ...) --property P [--property Q] [--activation-invariant NAME] [--pairs | --subsets] [--jobs N] [--progress] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]",
-            "model-workbench sensitivity MODEL --scenario S [--scenario T] --mutate-effects --property P [--property Q] [--jobs N] [--progress] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json]",
-            "model-workbench sensitivity MODEL --scenario S [--scenario T] --events NAME,... --sweep ENUM --value VALUE [--value VALUE ...] --property P [--property Q] [--activation-invariant NAME] [--jobs N] [--progress] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json]",
-        ],
-        notes: &[],
-    },
 ];
 
 fn topic(name: &str) -> Option<Topic> {
@@ -83,11 +72,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "sensitivity" | "check-recording"
-                    if !first.as_encoded_bytes().starts_with(b"-") =>
-                {
-                    topic(name)?
-                }
+                "check-recording" if !first.as_encoded_bytes().starts_with(b"-") => topic(name)?,
                 _ => return None,
             };
             Some(Command::Help(Some(selected)))
@@ -176,6 +161,7 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::quality::Arguments::command(),
         crate::args::fairness::Arguments::command(),
         crate::contrast::Arguments::command(),
+        crate::sensitivity::Arguments::command(),
         crate::refinement::Request::command(),
         crate::refinement::ReplayRequest::command(),
         crate::enumeration::Request::command(),

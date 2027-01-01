@@ -35,6 +35,11 @@ const coveredOptions = {
     "--instance", "--json", "--property", "--relax", "--reuse-graph", "--scenario", "--setting",
     "--trace-dir", "--work-limit",
   ],
+  sensitivity: () => [
+    "--activation-invariant", "--cell-work-limit", "--events", "--jobs", "--json", "--json-v1",
+    "--mutate-effects", "--pairs", "--progress", "--property", "--rules", "--scenario", "--subsets",
+    "--sweep", "--trace-dir", "--value", "--work-limit",
+  ],
   refine: () => [
     "--abstract-property", "--abstract-scenario", "--evidence-dir", "--json",
     "--property", "--scenario", "--work-limit",
@@ -51,7 +56,6 @@ const pendingOptionOwners = {
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",
-  sensitivity: "J41",
   "skill show": "J38",
   "skill write": "J38",
 };

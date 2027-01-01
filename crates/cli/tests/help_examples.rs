@@ -14,6 +14,7 @@ const REFINEMENT_EVIDENCE: &str = "safety.refinement.json";
 const PUBLISHING: &str = "examples/structural-proof/publishing.model";
 #[cfg(feature = "owned-structural-solver")]
 const PROOF: &str = "proof.json";
+const ORDERED_NOTICES: &str = "examples/ordered-notices/ordered_notices.model";
 const TRACE: &str = "waiting trace.json";
 
 struct Example {
@@ -249,6 +250,26 @@ const CONTRAST: &[Example] = &[Example {
     creates: None,
 }];
 
+const SENSITIVITY: &[Example] = &[Example {
+    args: &[
+        "sensitivity",
+        ORDERED_NOTICES,
+        "--scenario",
+        "TwoCarriers",
+        "--rules",
+        "rejectStale,secondCarrier",
+        "--pairs",
+        "--property",
+        "NeverShowOlder",
+        "--property",
+        "FinalNoticeIsLatest",
+        "--json",
+    ],
+    status: 1,
+    marker: "\"schema\":\"model-workbench/rule-sensitivity/v4\"",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -261,6 +282,7 @@ const COVERED: &[(&str, &[Example])] = &[
     ("refine", REFINE),
     ("fairness", FAIRNESS),
     ("contrast", CONTRAST),
+    ("sensitivity", SENSITIVITY),
     ("replay-refinement", REPLAY_REFINEMENT),
     #[cfg(feature = "owned-structural-solver")]
     ("replay-proof", REPLAY_PROOF),
@@ -272,7 +294,6 @@ const PENDING: &[&str] = &[
     "review draft",
     "review inventory",
     "review verify",
-    "sensitivity",
     "skill show",
     "skill write",
 ];
@@ -354,6 +375,7 @@ fn covered_examples_run_as_printed() {
         SHORT_LOG,
         REFINEMENT_MAPPING,
         PUBLISHING,
+        ORDERED_NOTICES,
     ] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();

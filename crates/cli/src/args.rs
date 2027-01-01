@@ -23,7 +23,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
         Some("skill") => crate::skill::parse(args).map(Command::Skill),
         Some("review") => crate::review::parse(args).map(Command::Review),
-        Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
         Some("check-recording") => crate::recording::parse(args).map(Command::CheckRecording),
         _ => Err(input(
             "expected a command. Run model-workbench --help for usage.",
