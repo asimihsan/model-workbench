@@ -34,6 +34,7 @@ pub mod skill;
 #[doc(hidden)]
 pub mod strict_json;
 mod values;
+pub mod wire;
 mod work_units;
 
 pub use values::{

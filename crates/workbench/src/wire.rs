@@ -278,10 +278,18 @@ pub fn execute_json(request: &str) -> String {
 impl Session {
     /// Execute a request, reusing at most one successfully prepared source document.
     pub fn execute_json(&mut self, request: &str) -> String {
-        let result = execute(request, self)
-            .map(|report| json!({"ok": true, "report": report}))
-            .unwrap_or_else(WireFailure::response);
-        self.encode_response::<WIRE_BYTE_LIMIT>(&result)
+        use model_workbench_protocol::wire::WireReply;
+
+        match execute(request, self) {
+            Ok(report) => {
+                let receipt = response::requires_presentation(&report);
+                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
+            }
+            Err(failure) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::<Json>::failure(failure.into_wire_error()),
+                false,
+            ),
+        }
     }
 }
 fn reuse_by_default() -> bool {
@@ -818,18 +826,6 @@ fn stats(stats: &crate::Stats) -> Json {
     json!({"work": stats.work.to_string(), "structural_work": stats.structural_work.to_string(),
         "transition_work": stats.transition_work.to_string(), "candidates_started": stats.candidates_started.to_string(),
         "admissible_instances": stats.admissible_instances.to_string(), "states": stats.states.to_string(), "named_edges": stats.named_edges.to_string()})
-}
-fn error(error: Diagnostic) -> Json {
-    let kind = match error.kind {
-        DiagnosticKind::Input => "input",
-        DiagnosticKind::Unsupported => "unsupported",
-        DiagnosticKind::Evaluation => "evaluation",
-        DiagnosticKind::Cutoff => "cutoff",
-        DiagnosticKind::NoInstance => "no_instance",
-        DiagnosticKind::NoInitialState => "no_initial_state",
-        DiagnosticKind::InvalidReplay => "invalid_replay",
-    };
-    json!({"ok": false, "error": {"kind": kind, "message": error.message, "span": error.span.map(|span| json!({"start": span.start, "end": span.end}))}})
 }
 fn bad(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Input, message)

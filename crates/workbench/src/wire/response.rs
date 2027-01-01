@@ -1,5 +1,12 @@
 //! Bound the complete JSON envelope before issuing presentation evidence.
-use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, error, json};
+use std::io;
+
+use model_workbench_protocol::wire::{
+    OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
+};
+use serde::Serialize;
+
+use super::{Capped, Diagnostic, DiagnosticKind, Json, Session};
 
 // Keep transport failures separate from query diagnostics. Callers can
 // distinguish a missing report from a report containing incomplete checks.
@@ -14,65 +21,88 @@ impl From<Diagnostic> for WireFailure {
     }
 }
 
-impl WireFailure {
-    pub(super) fn response(self) -> Json {
-        match self {
-            Self::Diagnostic(diagnostic) => error(diagnostic),
-            Self::OutputBytes(message) => {
-                let mut reply = error(Diagnostic::new(DiagnosticKind::Cutoff, message));
-                reply["error"]["limit"] = json!("output_bytes");
-                reply
-            }
+impl From<Diagnostic> for WireDiagnostic {
+    fn from(diagnostic: Diagnostic) -> Self {
+        Self {
+            kind: diagnostic.kind,
+            message: diagnostic.message,
+            span: diagnostic.span.map(|span| WireSpan {
+                start: span.start,
+                end: span.end,
+            }),
         }
     }
 }
 
+impl WireFailure {
+    pub(super) fn into_wire_error(self) -> WireError {
+        match self {
+            Self::Diagnostic(diagnostic) => WireError::Diagnostic(diagnostic.into()),
+            Self::OutputBytes(message) => WireError::OutputBytes(OutputBytesCutoff::new(message)),
+        }
+    }
+}
+
+pub(super) fn requires_presentation(report: &Json) -> bool {
+    matches!(
+        report["kind"].as_str(),
+        Some(
+            "verified_check"
+                | "study_safety_batch_v1"
+                | "check_trace_v1"
+                | "check_artifacts_v1"
+                | "fairness_assumptions_v1"
+                | "fairness_comparison_v1"
+                | "fairness_relaxation_v1"
+                | "invariant_coverage_v1"
+                | "pending_coverage_v1"
+                | "replay_diagram_v1"
+                | "loop_shortening_v1"
+                | "reduced_safety_v1"
+        )
+    ) || (report["kind"] == "description"
+        && (report.get("fairness_groups").is_some() || report.get("reduction_choices").is_some()))
+        || matches!(
+            report["schema"].as_str(),
+            Some(
+                "model-workbench/reduction-plan/v1"
+                    | "model-workbench/recording-check/v1"
+                    | "model-workbench/operation-recording-check/v1"
+            )
+        )
+        || report["kind"] == "contrast"
+        || (report["kind"] == "replay" && report.get("fairness").is_some())
+}
+
 impl Session {
-    pub(super) fn encode_response<const LIMIT: usize>(&mut self, result: &Json) -> String {
+    pub(super) fn encode_response<const LIMIT: usize>(
+        &mut self,
+        result: &WireReply<impl Serialize>,
+        receipt: bool,
+    ) -> String {
         self.presentation_digest = None;
         let mut output = Capped::<LIMIT>(Vec::new());
         match serde_json::to_writer(&mut output, result) {
             Ok(()) => {
-                if matches!(
-                    result["report"]["kind"].as_str(),
-                    Some(
-                        "verified_check"
-                            | "study_safety_batch_v1"
-                            | "check_trace_v1"
-                            | "check_artifacts_v1"
-                            | "fairness_assumptions_v1"
-                            | "fairness_comparison_v1"
-                            | "fairness_relaxation_v1"
-                            | "invariant_coverage_v1"
-                            | "pending_coverage_v1"
-                            | "replay_diagram_v1"
-                            | "loop_shortening_v1"
-                            | "reduced_safety_v1"
-                    )
-                ) || (result["report"]["kind"] == "description"
-                    && (result["report"].get("fairness_groups").is_some()
-                        || result["report"].get("reduction_choices").is_some()))
-                    || matches!(
-                        result["report"]["schema"].as_str(),
-                        Some(
-                            "model-workbench/reduction-plan/v1"
-                                | "model-workbench/recording-check/v1"
-                                | "model-workbench/operation-recording-check/v1"
-                        )
-                    )
-                    || result["report"]["kind"] == "contrast"
-                    || (result["report"]["kind"] == "replay"
-                        && result["report"].get("fairness").is_some())
-                {
+                if receipt {
                     use sha2::{Digest, Sha256};
                     self.presentation_digest = Some(Sha256::digest(&output.0).into());
                 }
                 String::from_utf8(output.0).expect("JSON is UTF-8")
             }
-            Err(_) => serde_json::to_string(
-                &WireFailure::OutputBytes("wire response exceeds size limit").response(),
-            )
-            .expect("diagnostic JSON"),
+            Err(error) => {
+                let failure = if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
+                    WireFailure::OutputBytes("wire response exceeds size limit")
+                } else {
+                    Diagnostic::new(
+                        DiagnosticKind::Evaluation,
+                        format!("encode wire response: {error}"),
+                    )
+                    .into()
+                };
+                serde_json::to_string(&WireReply::<Json>::failure(failure.into_wire_error()))
+                    .expect("diagnostic JSON")
+            }
         }
     }
 }
@@ -81,7 +111,35 @@ impl Session {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+    use serde_json::json;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn encoder_errors_are_diagnostics_without_partial_output_or_a_receipt() {
+        struct InvalidReport;
+
+        impl Serialize for InvalidReport {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("deliberate encoder failure"))
+            }
+        }
+
+        let mut session = Session::default();
+        let report = WireReply::success(json!({"kind": "verified_check"}));
+        let expected = session.encode_response::<1024>(&report, true);
+        assert!(session.presentation_sha256().is_some());
+        let error = session.encode_response::<1024>(&WireReply::success(InvalidReport), true);
+        assert_eq!(
+            serde_json::from_str::<Json>(&error).unwrap(),
+            json!({
+                "ok": false,
+                "error": {"kind": "evaluation", "message": "encode wire response: deliberate encoder failure", "span": null}
+            })
+        );
+        assert!(session.presentation_sha256().is_none());
+        assert_eq!(session.encode_response::<1024>(&report, true), expected);
+        assert!(session.presentation_sha256().is_some());
+    }
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(24))]
@@ -94,19 +152,20 @@ mod tests {
             let payload=|s:&str|json!({"ok":true,"report":{"kind":"verified_check","text":s}});
             let used=serde_json::to_vec(&payload(&value)).unwrap().len();
             value.push_str(&"x".repeat(256-used));
-            let report=payload(&value);
-            let expected=serde_json::to_string(&report).unwrap();
+            let old_envelope=payload(&value);
+            let expected=serde_json::to_string(&old_envelope).unwrap();
+            let report=WireReply::success(old_envelope["report"].clone());
             prop_assert_eq!(expected.len(),256);
-            let bytes=session.encode_response::<256>(&report);
+            let bytes=session.encode_response::<256>(&report, true);
             prop_assert_eq!(&bytes,&expected);
             prop_assert_eq!(session.presentation_digest,Some(Sha256::digest(bytes.as_bytes()).into()));
-            let overflow=session.encode_response::<255>(&report);
+            let overflow=session.encode_response::<255>(&report, true);
             let reply:Json=serde_json::from_str(&overflow).unwrap();
             prop_assert_eq!(&reply["ok"],false);
             prop_assert_eq!(&reply["error"]["limit"],"output_bytes");
             prop_assert!(reply.get("report").is_none());
             prop_assert!(session.presentation_sha256().is_none());
-            prop_assert_eq!(session.encode_response::<256>(&report),expected);
+            prop_assert_eq!(session.encode_response::<256>(&report, true),expected);
         }
     }
 }

@@ -391,4 +391,11 @@ pub const ENTRIES: &[Entry] = &[
         true,
         Review
     ),
+    root!(
+        "wire-reply",
+        crate::report_schema::for_serialize::<crate::wire::WireReply<serde_json::Value>>,
+        Serialize,
+        Native,
+        false
+    ),
 ];

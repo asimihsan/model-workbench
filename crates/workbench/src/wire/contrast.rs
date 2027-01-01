@@ -1,5 +1,6 @@
 //! JSON evidence shared by native and browser contrast consumers.
 use crate::{BehaviorAssessment, ContrastReport, ContrastStatus, FairnessKind};
+use model_workbench_protocol::wire::WireDiagnostic;
 use std::borrow::Cow;
 
 use model_workbench_protocol::{
@@ -59,7 +60,7 @@ pub(super) fn execute(
         "source_sha256": report.source_sha256,
         "property": report.property,
         "status": status,
-        "diagnostic": diagnostic.map(|diagnostic| super::error(diagnostic)["error"].clone()),
+        "diagnostic": diagnostic.map(WireDiagnostic::from),
         "work": report.work.to_string(),
         "work_limit": report.work_limit.to_string(),
         "work_is_lower_bound": report.stages.iter().any(|stage| stage.charged.is_none()),
@@ -103,7 +104,7 @@ fn side(side: &crate::ContrastSide) -> Value {
                 "error"
             },
             None,
-            Some(super::error(error.clone())["error"].clone()),
+            Some(WireDiagnostic::from(error.clone())),
         ),
     };
     json!({
