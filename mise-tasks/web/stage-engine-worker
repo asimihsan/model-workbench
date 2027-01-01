@@ -42,16 +42,8 @@ else
   # Playwright runs the spec in Node with callbacks serialized into the browser.
   cat > "$working/playwright-tsconfig.json" <<'JSON'
 {
-  "extends": "../../crates/web/bridge/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023", "DOM"],
-    "types": ["node"],
-    "typeRoots": ["../../crates/web/bridge/node_modules/@types"],
-    "paths": {
-      "@workbench/worker-request": ["./worker-request.d.mts"],
-      "@workbench/worker-response": ["./worker-response.d.mts"]
-    }
-  },
+  "extends": "../../crates/web/bridge/tsconfig.playwright.json",
+  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": ["../../scripts/check-browser-worker-transport.spec.mts"]
 }
 JSON

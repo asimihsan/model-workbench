@@ -29,16 +29,8 @@ done
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
 cat > "$working/playwright-tsconfig.json" <<'JSON'
 {
-  "extends": "../../crates/web/bridge/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023", "DOM"],
-    "types": ["node"],
-    "typeRoots": ["../../crates/web/bridge/node_modules/@types"],
-    "paths": {
-      "@workbench/check-all-tool-arguments": ["./check-all-tool-arguments.d.mts"],
-      "@workbench/check-request": ["./check-request.d.mts"]
-    }
-  },
+  "extends": "../../crates/web/bridge/tsconfig.playwright.json",
+  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": ["../../scripts/check-browser-study-transport.spec.mts"]
 }
 JSON
