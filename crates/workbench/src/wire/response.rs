@@ -1,5 +1,5 @@
 //! Bound the complete JSON envelope before issuing presentation evidence.
-use std::io;
+use std::{borrow::Cow, io};
 
 #[cfg(feature = "model-session-study")]
 use super::recording_check::ValidatedRecordingCheck;
@@ -8,10 +8,13 @@ use model_workbench_protocol::wire::{
     bundle::{BUNDLE_PRESENTATION, BundleReport},
     continuation::{CONTINUATION_PRESENTATION, ContinuationReport},
     describe::DescribeReport,
+    fairness::{FAIRNESS_PRESENTATION, Relaxation},
     observation::INSPECT_PROPERTY_PRESENTATION,
     replay::{REPLAY_DIAGRAM_PRESENTATION, ReplayReport, SHORTEN_LOOP_PRESENTATION},
 };
-use model_workbench_protocol::{diagram::Diagram, property_influence, shortening};
+use model_workbench_protocol::{
+    WorkUnits, diagram::Diagram, fairness::v1::Inspection, property_influence, shortening,
+};
 #[cfg(feature = "branch-observation-study")]
 use model_workbench_protocol::{quality::live, wire::observation::COVERAGE_PRESENTATION};
 #[cfg(feature = "model-session-study")]
@@ -54,6 +57,14 @@ pub(super) enum EngineReport {
     InspectReduction(reduction_plan::Report<'static>),
     #[cfg(feature = "behavioral-reduction-study")]
     CheckReducedSafety(ReducedSafetyRun<'static>),
+    InspectFairness {
+        inspection: crate::FairnessAssumptions,
+        pin_sha256: Option<String>,
+        scenario: Cow<'static, str>,
+        property: Cow<'static, str>,
+        work_limit: WorkUnits,
+    },
+    RelaxFairness(Relaxation),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
     ShortenLoop(shortening::Report),
@@ -108,6 +119,27 @@ impl Session {
             #[cfg(feature = "behavioral-reduction-study")]
             Ok(EngineReport::CheckReducedSafety(report)) => {
                 self.encode_canonical_report(report, REDUCTION_PRESENTATION)
+            }
+            Ok(EngineReport::InspectFairness {
+                inspection,
+                pin_sha256,
+                scenario,
+                property,
+                work_limit,
+            }) => {
+                let report = canonical_report(Inspection::Assumptions {
+                    source_sha256: inspection.source_sha256.as_str().into(),
+                    pin_sha256,
+                    scenario,
+                    property,
+                    work_limit,
+                    assumptions: super::contrast_assumptions(&inspection),
+                });
+                drop(inspection);
+                self.encode_canonical_result(report, FAIRNESS_PRESENTATION)
+            }
+            Ok(EngineReport::RelaxFairness(report)) => {
+                self.encode_canonical_report(report, FAIRNESS_PRESENTATION)
             }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();
@@ -180,7 +212,15 @@ impl Session {
     fn encode_canonical_report(&mut self, report: impl Serialize, receipt: bool) -> String {
         // Presentation verification observes sorted report keys. Keep that
         // encoding at the boundary while the producer carries the typed report.
-        match canonical_report(report) {
+        self.encode_canonical_result(canonical_report(report), receipt)
+    }
+
+    fn encode_canonical_result(
+        &mut self,
+        report: Result<Json, Diagnostic>,
+        receipt: bool,
+    ) -> String {
+        match report {
             Ok(report) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
             }

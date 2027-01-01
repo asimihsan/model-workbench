@@ -122,10 +122,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit.0,
                 evidence_row,
             )?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: FAIRNESS_PRESENTATION,
-            })
+            Ok(EngineReport::RelaxFairness(report))
         }
         Request::InspectFairness(InspectFairnessArguments {
             source,
@@ -147,21 +144,14 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 pin.as_ref(),
                 Some(work_limit.0),
             )?;
-            let report = response::canonical_report(
-                model_workbench_protocol::fairness::v1::Inspection::Assumptions {
-                    source_sha256: inspection.source_sha256.as_str().into(),
-                    pin_sha256: instance
-                        .as_ref()
-                        .map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
-                    scenario,
-                    property,
-                    work_limit,
-                    assumptions: contrast_assumptions(&inspection),
-                },
-            )?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: FAIRNESS_PRESENTATION,
+            Ok(EngineReport::InspectFairness {
+                inspection,
+                pin_sha256: instance
+                    .as_ref()
+                    .map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
+                scenario,
+                property,
+                work_limit,
             })
         }
         #[cfg(feature = "behavioral-reduction-study")]

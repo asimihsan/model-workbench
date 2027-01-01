@@ -6,7 +6,6 @@ use crate::{
 };
 use model_workbench_protocol::fairness::{relaxation::*, v1::Completion};
 use model_workbench_protocol::wire::fairness::Relaxation;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 fn digest(input: impl AsRef<[u8]>) -> String {
@@ -91,7 +90,7 @@ pub(super) fn execute(
     instance: Option<&str>,
     limit: u64,
     evidence_row: Option<EvidenceOrdinal>,
-) -> Result<Value, Diagnostic> {
+) -> Result<Relaxation, Diagnostic> {
     let pin = instance
         .map(|text| crate::decode_instance(document, text.as_bytes()))
         .transpose()?;
@@ -193,7 +192,7 @@ pub(super) fn execute(
         remaining: WorkUnits(summary.remaining),
     };
     report.validate().map_err(bad)?;
-    super::response::canonical_report(Relaxation::SingleEdits {
+    Ok(Relaxation::SingleEdits {
         relaxation: report,
         selected_evidence: evidence,
     })
