@@ -27,6 +27,22 @@ done
 "${exporter[@]}" write wire-observation-request "$working/observation-request.json"
 "${exporter[@]}" write wire-recording-request "$working/recording-request.json"
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
+cat > "$working/playwright-tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "typeRoots": ["../../crates/web/bridge/node_modules/@types"],
+    "paths": {
+      "@workbench/check-all-tool-arguments": ["./check-all-tool-arguments.d.mts"],
+      "@workbench/check-request": ["./check-request.d.mts"]
+    }
+  },
+  "files": ["../../scripts/check-browser-study-transport.spec.mts"]
+}
+JSON
+node "$bridge/node_modules/typescript/bin/tsc" -p "$working/playwright-tsconfig.json"
 tools=(describe verified-check ordinary-check contrast bundle)
 cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts,continuation-tools.mts,reduction-tools.mts,observation-tools.mts,recording-tools.mts} "$working/"
 for tool in "${tools[@]}"; do

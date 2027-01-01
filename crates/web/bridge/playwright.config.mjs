@@ -8,7 +8,7 @@ export default defineConfig({
   testMatch: [
     "check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs",
     "check-browser-recorded-operation.spec.mjs", "check-browser-worker-transport.spec.mts",
-    "check-browser-study-transport.spec.mjs",
+    "check-browser-study-transport.spec.mts",
   ],
   timeout: 60_000,
   expect: { timeout: 15_000 },
