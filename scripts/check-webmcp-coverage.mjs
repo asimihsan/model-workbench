@@ -5,7 +5,7 @@ export async function checkCoverage(page, source, backup) {
   const corrupt = async route => {
     const worker = await route.fetch();
     const script = await worker.text();
-    const anchor = "const reply = JSON.parse(raw);";
+    const anchor = "const {raw,reply,receipt,presentationSha256} = await engineReply(session,request);";
     if (script.split(anchor).length!==2) throw Error("Expected one coverage response site");
     await route.fulfill({response:worker,body:script.replace(anchor,anchor+`
       const report = reply.report;

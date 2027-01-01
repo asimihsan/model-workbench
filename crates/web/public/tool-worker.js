@@ -129,6 +129,11 @@ async function engineReply(session,request) {
     const result = await reductionReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (["inspect_property","invariant_coverage","pending_coverage"].includes(request.operation)) {
+    const {observationReply} = await import("./observation-transport.js");
+    const result = await observationReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   if (["replay","replay_diagram","shorten_loop"].includes(request.operation)) {
     const {replayReply} = await import("./replay-transport.js");
     const result = await replayReply(session,request,digest);

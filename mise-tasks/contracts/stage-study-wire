@@ -20,6 +20,7 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write wire-ordinary-check-reply "$working/ordinary-check-reply.json"
 "${exporter[@]}" write wire-verified-check-reply "$working/verified-check-reply.json"
 for root in continuation-request continuation-reply fairness-request fairness-comparison-reply fairness-inspection-reply fairness-relaxation-reply \
+  observation-request invariant-coverage-reply pending-coverage-reply property-influence-reply \
   reduction-request reduction-plan-reply reduced-check-reply \
   replay-request replay-reply replay-diagram-reply shorten-loop-reply contrast-request contrast-reply; do
   "${exporter[@]}" write "wire-$root" "$working/$root.json"
@@ -33,9 +34,10 @@ cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
   "$bridge/fairness/"{fairness-transport.mts,fairness-types.mts} \
   "$bridge/continuation/"{continuation-transport.mts,continuation-types.mts} \
   "$bridge/reduction/"{reduction-transport.mts,reduction-types.mts} \
+  "$bridge/observation/"{observation-transport.mts,observation-types.mts} \
   "$bridge/contracts/parse-wire-json.mts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts,contrast-transport.mts,contrast-types.mts,fairness-transport.mts,fairness-types.mts,continuation-transport.mts,continuation-types.mts,reduction-transport.mts,reduction-types.mts}
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts,contrast-transport.mts,contrast-types.mts,fairness-transport.mts,fairness-types.mts,continuation-transport.mts,continuation-types.mts,reduction-transport.mts,reduction-types.mts,observation-transport.mts,observation-types.mts}
 (
   cd -- "$working"
   for family in study describe; do
@@ -52,6 +54,9 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
     --external ./validate-fairness-relaxation-reply.mjs
   bun build reduction-transport.mts --outfile reduction-transport.mjs --format esm --target browser \
     --external ./validate-reduction-plan-reply.mjs --external ./validate-reduced-check-reply.mjs
+  bun build observation-transport.mts --outfile observation-transport.mjs --format esm --target browser \
+    --external ./validate-invariant-coverage-reply.mjs --external ./validate-pending-coverage-reply.mjs \
+    --external ./validate-property-influence-reply.mjs
   bun build replay-transport.mts --outfile replay-transport.mjs --format esm --target browser \
     --external ./validate-replay-reply.mjs --external ./validate-replay-diagram-reply.mjs \
     --external ./validate-shorten-loop-reply.mjs
@@ -64,12 +69,14 @@ WORKBENCH_CONTRAST_WIRE="$working/contrast-transport.mjs" node --test scripts/co
 WORKBENCH_FAIRNESS_WIRE="$working/fairness-transport.mjs" node --test scripts/fairness-transport.test.mjs
 WORKBENCH_CONTINUATION_WIRE="$working/continuation-transport.mjs" node --test scripts/continuation-transport.test.mjs
 WORKBENCH_REDUCTION_WIRE="$working/reduction-transport.mjs" node --test scripts/reduction-transport.test.mjs
+WORKBENCH_OBSERVATION_WIRE="$working/observation-transport.mjs" node --test scripts/observation-transport.test.mjs
 if [[ $# -eq 1 ]]; then
-  for family in study describe check replay contrast fairness continuation reduction; do
+  for family in study describe check replay contrast fairness continuation reduction observation; do
     cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
   done
   cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs \
     "$working/"validate-{replay,replay-diagram,shorten-loop,contrast,continuation}-reply.mjs \
     "$working/"validate-fairness-{comparison,inspection,relaxation}-reply.mjs \
-    "$working/"validate-{reduction-plan,reduced-check}-reply.mjs "$1/"
+    "$working/"validate-{reduction-plan,reduced-check}-reply.mjs \
+    "$working/"validate-{invariant-coverage,pending-coverage,property-influence}-reply.mjs "$1/"
 fi

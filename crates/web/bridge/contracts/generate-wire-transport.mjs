@@ -24,6 +24,10 @@ const roots = [
   {root: "fairness-relaxation-reply", type: "FairnessRelaxationReply", native: "WireReply", validator: "validate-fairness-relaxation-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
+  {root: "observation-request", type: "ObservationRequest", validator: "validate-observation-request"},
+  {root: "invariant-coverage-reply", type: "InvariantCoverageReply", native: "WireReply", validator: "validate-invariant-coverage-reply"},
+  {root: "pending-coverage-reply", type: "PendingCoverageReply", native: "WireReply", validator: "validate-pending-coverage-reply"},
+  {root: "property-influence-reply", type: "PropertyInfluenceReply", native: "WireReply", validator: "validate-property-influence-reply"},
   {root: "reduction-request", type: "ReductionRequest", validator: "validate-reduction-request"},
   {root: "reduction-plan-reply", type: "ReductionPlanReply", native: "WireReply", validator: "validate-reduction-plan-reply"},
   {root: "reduced-check-reply", type: "ReducedCheckReply", native: "WireReply", validator: "validate-reduced-check-reply"},
@@ -95,6 +99,19 @@ for (const {root, type, validator, native = type} of roots) {
       `import type {FairnessRequest} from "./fairness-request.mjs";
 ` +
       `export const fairnessPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<FairnessRequest["operation"], boolean>>;
+`,
+      {flag: "wx"});
+  }
+  if (root === "observation-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}).sort(), ["inspect_property", "invariant_coverage", "pending_coverage"]);
+    assert.ok(Object.values(policy).every(required => typeof required === "boolean"));
+    delete raw[field];
+    await writeFile(join(output, "observation-policy.mts"),
+      `import type {ObservationRequest} from "./observation-request.mjs";
+` +
+      `export const observationPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<ObservationRequest["operation"], boolean>>;
 `,
       {flag: "wx"});
   }
