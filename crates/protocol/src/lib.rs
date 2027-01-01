@@ -33,6 +33,7 @@ pub mod shortening;
 pub mod skill;
 #[doc(hidden)]
 pub mod strict_json;
+pub mod tools;
 mod values;
 pub mod wire;
 mod work_units;

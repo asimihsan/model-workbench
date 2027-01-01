@@ -406,6 +406,13 @@ pub const ENTRIES: &[Entry] = &[
         Review
     ),
     root!(
+        "tool-describe-arguments",
+        for_deserialize::<crate::tools::describe::DescribeToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-check-request",
         crate::wire::check::request_schema,
         Deserialize,
