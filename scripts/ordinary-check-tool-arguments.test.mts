@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_ORDINARY_CHECK_TOOL;
-assert.ok(path, "run contracts:stage-tool-arguments to stage the ordinary check tool");
-const {ordinaryCheckInputSchema, ordinaryCheckRequest} = await import(pathToFileURL(path).href);
-const query = {source:"m", scenario:"S", property:"P", work_limit:"0"};
+import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-tool.mjs";
+import type {OrdinaryCheckToolArguments} from "./ordinary-check-tool-arguments.mjs";
+const query: OrdinaryCheckToolArguments = {source:"m", scenario:"S", property:"P", work_limit:"0"};
 
 test("ordinary check registers the tool fields and projects solver options", () => {
   const {properties,required,additionalProperties} = ordinaryCheckInputSchema;
@@ -27,7 +25,9 @@ test("ordinary check registers the tool fields and projects solver options", () 
 
 test("ordinary check rejects malformed and excessive tool operands", () => {
   const keys = Array.from({length:32}, (_, index) => `row${31-index}`);
-  assert.deepEqual(ordinaryCheckRequest({...query, canonical_keys:keys}).options.symmetry.keys, keys);
+  const admitted = ordinaryCheckRequest({...query, canonical_keys:keys});
+  assert.ok(admitted?.options?.symmetry);
+  assert.deepEqual(admitted.options.symmetry.keys, keys);
   for (const invalid of [
     {generation:null},{generation:"pinned"},{execution:false},{include_trace:null},
     {include_instance:"true"},{work_limit:"5000001"},{source:"\ud800"},
@@ -52,6 +52,7 @@ test("ordinary admission snapshots each supplied field and key once", () => {
   const translated = ordinaryCheckRequest({
     ...query, get canonical_keys() { return ++fieldReads === 1 ? keys : null; },
   });
+  assert.ok(translated?.options?.symmetry);
   assert.deepEqual(translated.options.symmetry.keys, ["Z","B"]);
   assert.equal(fieldReads, 1);
   assert.equal(keyReads, 1);

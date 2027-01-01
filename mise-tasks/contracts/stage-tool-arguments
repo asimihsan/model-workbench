@@ -55,9 +55,21 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
     bun build "$family-tools.mts" --outfile "$family-tools.mjs" --format esm --target browser
   done
 )
-WORKBENCH_DESCRIBE_TOOL="$working/describe-tool.mjs" \
+typed_tests=()
+for tool in describe ordinary-check; do
+  test_source="scripts/$tool-tool-arguments.test"
+  if [[ -e "$test_source.mjs" ]]; then
+    echo "Multiple tool argument tests for $tool" >&2
+    exit 1
+  fi
+  cp -- "$test_source.mts" "$working/"
+  typed_tests+=("$working/$tool-tool-arguments.test.mts")
+done
+node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
+  --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --lib es2023 --types node \
+  --typeRoots "$bridge/node_modules/@types" "${typed_tests[@]}"
 WORKBENCH_VERIFIED_CHECK_TOOL="$working/verified-check-tool.mjs" \
-WORKBENCH_ORDINARY_CHECK_TOOL="$working/ordinary-check-tool.mjs" \
 WORKBENCH_REPLAY_TOOLS="$working/replay-tools.mjs" \
 WORKBENCH_BATCH_TOOLS="$working/batch-tools.mjs" \
 WORKBENCH_CONTRAST_TOOL="$working/contrast-tool.mjs" \
@@ -67,8 +79,8 @@ WORKBENCH_REDUCTION_TOOLS="$working/reduction-tools.mjs" \
 WORKBENCH_OBSERVATION_TOOLS="$working/observation-tools.mjs" \
 WORKBENCH_BUNDLE_TOOL="$working/bundle-tool.mjs" \
 WORKBENCH_RECORDING_TOOLS="$working/recording-tools.mjs" \
-  node --test scripts/describe-tool-arguments.test.mjs scripts/verified-check-tool-arguments.test.mjs \
-    scripts/ordinary-check-tool-arguments.test.mjs scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs scripts/continuation-tool-arguments.test.mjs scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs scripts/recording-tool-arguments.test.mjs scripts/bundle-tool-arguments.test.mjs
+  node --test "${typed_tests[@]}" scripts/verified-check-tool-arguments.test.mjs \
+    scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs scripts/continuation-tool-arguments.test.mjs scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs scripts/recording-tool-arguments.test.mjs scripts/bundle-tool-arguments.test.mjs
 cp -- "$bridge/tools/webmcp.mts" "$bridge/runtime/tool-summary.ts" "$bridge/runtime/model-context.ts" \
   "$bridge/tools/tool-evidence.d.ts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
