@@ -9,6 +9,7 @@ pub mod continuation;
 pub mod contrast;
 pub mod describe;
 pub mod fairness;
+pub mod reduction;
 pub mod replay;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

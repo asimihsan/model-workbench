@@ -69,6 +69,7 @@ wire-fairness-inspection-reply
 wire-fairness-relaxation-reply
 wire-fairness-request
 wire-ordinary-check-reply
+wire-reduction-request
 wire-replay-diagram-reply
 wire-replay-reply
 wire-replay-request

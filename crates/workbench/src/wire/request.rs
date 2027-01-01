@@ -4,6 +4,8 @@ use model_workbench_protocol::wire::continuation::ContinuationArguments;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
 };
+#[cfg(feature = "behavioral-reduction-study")]
+use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -40,15 +42,9 @@ requests! {
     RelaxFairness => "relax_fairness" (RelaxFairnessArguments<'static>),
     InspectFairness => "inspect_fairness" (InspectFairnessArguments<'static>),
     #[cfg(feature = "behavioral-reduction-study")]
-    CheckReducedSafety => "check_reduced_safety" {
-        source: String,
-        request: model_workbench_protocol::reduction_plan::Request<'static>,
-    },
+    CheckReducedSafety => "check_reduced_safety" (ReductionArguments<'static>),
     #[cfg(feature = "behavioral-reduction-study")]
-    InspectReduction => "inspect_reduction" {
-        source: String,
-        request: model_workbench_protocol::reduction_plan::Request<'static>,
-    },
+    InspectReduction => "inspect_reduction" (ReductionArguments<'static>),
     InspectProperty => "inspect_property" {
         source: String,
         scenario: String,
@@ -123,22 +119,6 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
             .is_some_and(|filters| !filters.is_object())
     {
         return Err(bad("request records must be JSON objects"));
-    }
-    #[cfg(feature = "behavioral-reduction-study")]
-    if matches!(
-        json["operation"].as_str(),
-        Some("inspect_reduction" | "check_reduced_safety")
-    ) && (!json["request"].is_object()
-        || json["request"]["classes"]
-            .as_array()
-            .is_none_or(|items| items.iter().any(|item| !item.is_object()))
-        || json["request"]
-            .get("analysis_work_limit")
-            .is_some_and(|limit| !limit.is_string()))
-    {
-        return Err(bad(
-            "expected a reduction request with class records and decimal limits",
-        ));
     }
     serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
 }

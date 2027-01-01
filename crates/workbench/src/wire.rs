@@ -10,6 +10,8 @@ use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
     RelaxFairnessArguments,
 };
+#[cfg(feature = "behavioral-reduction-study")]
+use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
@@ -158,11 +160,11 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             });
         }
         #[cfg(feature = "behavioral-reduction-study")]
-        Request::CheckReducedSafety { source, request } => {
+        Request::CheckReducedSafety(ReductionArguments { source, request }) => {
             reduced_run::execute(session.document(&source)?, request)
         }
         #[cfg(feature = "behavioral-reduction-study")]
-        Request::InspectReduction { source, request } => {
+        Request::InspectReduction(ReductionArguments { source, request }) => {
             reduction::inspect(session.document(&source)?, request)
         }
         Request::InspectProperty {
