@@ -1,12 +1,10 @@
 //! Public arguments for model_workbench_check.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::{
     ModelSource,
-    bounded::{QueryName, WorkAllowance},
+    bounded::{NameList, QueryName, WorkAllowance},
 };
 use crate::{
     check::v2::{CanonicalRows, ExecutionMode, GenerationMode},
@@ -102,7 +100,7 @@ impl OrdinaryCheckToolArguments {
                 generation: self.0.generation.unwrap_or_default(),
                 execution: self.0.execution.unwrap_or_default(),
                 symmetry: self.0.canonical_keys.as_ref().map(|keys| CanonicalRows {
-                    keys: keys.0.iter().map(|name| name.as_str().to_owned()).collect(),
+                    keys: keys.iter().map(str::to_owned).collect(),
                 }),
             },
         })
@@ -126,49 +124,4 @@ fn inline_schema<T: schemars::JsonSchema>(
     T::json_schema(generator)
 }
 
-const MAX_CANONICAL_KEYS: usize = 32;
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(try_from = "Vec<QueryName>")]
-struct CanonicalToolKeys(Vec<QueryName>);
-
-impl TryFrom<Vec<QueryName>> for CanonicalToolKeys {
-    type Error = &'static str;
-
-    fn try_from(keys: Vec<QueryName>) -> Result<Self, Self::Error> {
-        if !(1..=MAX_CANONICAL_KEYS).contains(&keys.len()) {
-            return Err("expected 1–32 canonical keys");
-        }
-        if keys
-            .iter()
-            .map(QueryName::as_str)
-            .collect::<BTreeSet<_>>()
-            .len()
-            != keys.len()
-        {
-            return Err("canonical keys must be distinct");
-        }
-        Ok(Self(keys))
-    }
-}
-
-#[cfg(feature = "report-schema")]
-impl schemars::JsonSchema for CanonicalToolKeys {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "CanonicalToolKeys".into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "type": "array",
-            "items": <QueryName as schemars::JsonSchema>::json_schema(generator),
-            "minItems": 1,
-            "maxItems": MAX_CANONICAL_KEYS,
-            "uniqueItems": true,
-        })
-    }
-}
+type CanonicalToolKeys = NameList<1, 32>;

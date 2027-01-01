@@ -342,6 +342,20 @@ pub const ENTRIES: &[Entry] = &[
         Review
     ),
     root!(
+        "tool-check-all-arguments",
+        for_deserialize::<crate::tools::batch::CheckAllToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-compare-scenarios-arguments",
+        for_deserialize::<crate::tools::batch::CompareScenariosToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-describe-arguments",
         for_deserialize::<crate::tools::describe::DescribeToolArguments>,
         Deserialize,

@@ -43,6 +43,8 @@ review-verification-v1
 rule-removals-v4
 rule-subsets-v3
 skill-manifest-v1
+tool-check-all-arguments
+tool-compare-scenarios-arguments
 tool-describe-arguments
 tool-ordinary-check-arguments
 tool-replay-arguments

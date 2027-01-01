@@ -1,5 +1,6 @@
 //! Arguments accepted by the public WebMCP tools.
 
+pub mod batch;
 mod bounded;
 pub mod describe;
 pub mod ordinary_check;
