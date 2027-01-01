@@ -25,6 +25,7 @@ done
 "${exporter[@]}" write wire-continuation-request "$working/continuation-request.json"
 "${exporter[@]}" write wire-reduction-request "$working/reduction-request.json"
 "${exporter[@]}" write wire-observation-request "$working/observation-request.json"
+"${exporter[@]}" write wire-recording-request "$working/recording-request.json"
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
 tools=(describe verified-check ordinary-check contrast)
 cp -- "$bridge/tools/"{tool-input.mts,replay-tools.mts,batch-tools.mts,fairness-tools.mts,continuation-tools.mts,reduction-tools.mts,observation-tools.mts} "$working/"
@@ -56,6 +57,7 @@ WORKBENCH_OBSERVATION_TOOLS="$working/observation-tools.mjs" \
   node --test scripts/describe-tool-arguments.test.mjs scripts/verified-check-tool-arguments.test.mjs \
     scripts/ordinary-check-tool-arguments.test.mjs scripts/replay-tool-arguments.test.mjs scripts/batch-tool-arguments.test.mjs scripts/contrast-tool-arguments.test.mjs scripts/fairness-tool-arguments.test.mjs scripts/continuation-tool-arguments.test.mjs scripts/reduction-tool-arguments.test.mjs scripts/observation-tool-arguments.test.mjs
 if [[ $# -eq 1 ]]; then
+  cp -- "$working/validate-recording-request-tool.mjs" "$1/validate-recording-request.mjs"
   for tool in "${tools[@]}"; do
     cp -- "$working/$tool-tool.mjs" "$1/$tool-tool.js"
   done

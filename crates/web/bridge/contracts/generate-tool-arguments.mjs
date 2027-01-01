@@ -40,6 +40,11 @@ async function schema(name) {
       ["inspect_property", "invariant_coverage", "pending_coverage"]);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "recording-request") {
+    assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
+      ["check_recording", "recording_continuation", "recording_response"]);
+    delete value["x-workbench-presentation-policy"];
+  }
   if (name === "reduction-request") {
     assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
       ["check_reduced_safety", "inspect_reduction"]);
@@ -104,6 +109,9 @@ await standaloneTool("continuation-request", "continuation-request", "Continuati
 
 await types("reduction-request", "ReductionRequest", await schema("reduction-request"));
 await types("observation-request", "ObservationRequest", await schema("observation-request"));
+await standaloneTool("recording-request", "recording-request", "RecordingRequest",
+  await schema("recording-request"), []);
+
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],

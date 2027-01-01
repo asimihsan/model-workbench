@@ -13,6 +13,7 @@ import {inspectReductionInputSchema, inspectReductionRequest,
   checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.js";
 import {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema,
   observationRequest} from "./observation-tools.js";
+import isRecordingRequest from "./validate-recording-request.mjs";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -159,9 +160,13 @@ function request(operation, args) {
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
   if (operation === "recording_response" || operation === "recording_continuation") {
     try {
-      const bindings = JSON.parse(input.grounding);
+      const bindings = JSON.parse(input.grounding,(_key,value)=>{
+        if (typeof value === "string" && /[\uD800-\uDFFF]/u.test(value)) throw Error("Invalid grounding");
+        return value;
+      });
       if (!Array.isArray(bindings) || JSON.stringify(bindings) !== input.grounding) return;
       input.grounding = bindings;
+      if (!isRecordingRequest(input)) return;
     } catch { return; }
   }
   return input;

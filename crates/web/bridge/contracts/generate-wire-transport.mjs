@@ -28,6 +28,10 @@ const roots = [
   {root: "invariant-coverage-reply", type: "InvariantCoverageReply", native: "WireReply", validator: "validate-invariant-coverage-reply"},
   {root: "pending-coverage-reply", type: "PendingCoverageReply", native: "WireReply", validator: "validate-pending-coverage-reply"},
   {root: "property-influence-reply", type: "PropertyInfluenceReply", native: "WireReply", validator: "validate-property-influence-reply"},
+  {root: "recording-request", type: "RecordingRequest", validator: "validate-recording-request"},
+  {root: "recording-check-reply", type: "RecordingCheckReply", native: "WireReply", validator: "validate-recording-check-reply"},
+  {root: "recording-response-reply", type: "RecordingResponseReply", native: "WireReply", validator: "validate-recording-response-reply"},
+  {root: "recording-continuation-reply", type: "RecordingContinuationReply", native: "WireReply", validator: "validate-recording-continuation-reply"},
   {root: "reduction-request", type: "ReductionRequest", validator: "validate-reduction-request"},
   {root: "reduction-plan-reply", type: "ReductionPlanReply", native: "WireReply", validator: "validate-reduction-plan-reply"},
   {root: "reduced-check-reply", type: "ReducedCheckReply", native: "WireReply", validator: "validate-reduced-check-reply"},
@@ -112,6 +116,19 @@ for (const {root, type, validator, native = type} of roots) {
       `import type {ObservationRequest} from "./observation-request.mjs";
 ` +
       `export const observationPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<ObservationRequest["operation"], boolean>>;
+`,
+      {flag: "wx"});
+  }
+  if (root === "recording-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}).sort(), ["check_recording", "recording_continuation", "recording_response"]);
+    assert.ok(Object.values(policy).every(required => typeof required === "boolean"));
+    delete raw[field];
+    await writeFile(join(output, "recording-policy.mts"),
+      `import type {RecordingRequest} from "./recording-request.mjs";
+` +
+      `export const recordingPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<RecordingRequest["operation"], boolean>>;
 `,
       {flag: "wx"});
   }

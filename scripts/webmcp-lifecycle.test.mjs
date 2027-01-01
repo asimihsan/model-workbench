@@ -108,6 +108,15 @@ test("registration and page lifetime own every agent worker", async () => {
   for (const grounding of ["null","{}",'[{"name":"a","name":"b"}]',"[".repeat(65537),[]]) {
     assert.equal((await observe.execute({...observed,grounding})).status,"invalid_input");
   }
+  const workersBeforeMalformedGrounding = workers.length;
+  for (const grounding of [
+    "[1]",
+    '[{"name":"r","value":{"kind":"nat","value":4294967296}}]',
+    String.raw`[{"name":"r","value":{"kind":"atom","value":{"sort":"R","name":"\ud800"}}}]`,
+  ]) {
+    assert.equal((await observe.execute({...observed,grounding})).status,"invalid_input");
+  }
+  assert.equal(workers.length,workersBeforeMalformedGrounding);
   for (const trigger of [-1,257,"1",1.5,undefined]) {
     assert.equal((await future.execute({...observed,trigger})).status,"invalid_input");
   }

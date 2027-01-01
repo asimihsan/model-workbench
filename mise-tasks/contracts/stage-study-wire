@@ -21,6 +21,7 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write wire-verified-check-reply "$working/verified-check-reply.json"
 for root in continuation-request continuation-reply fairness-request fairness-comparison-reply fairness-inspection-reply fairness-relaxation-reply \
   observation-request invariant-coverage-reply pending-coverage-reply property-influence-reply \
+  recording-request recording-check-reply recording-response-reply recording-continuation-reply \
   reduction-request reduction-plan-reply reduced-check-reply \
   replay-request replay-reply replay-diagram-reply shorten-loop-reply contrast-request contrast-reply; do
   "${exporter[@]}" write "wire-$root" "$working/$root.json"
@@ -37,6 +38,7 @@ families=(
   "continuation CONTINUATION continuation"
   "reduction REDUCTION reduction-plan reduced-check"
   "observation OBSERVATION invariant-coverage pending-coverage property-influence"
+  "recording RECORDING recording-check recording-response recording-continuation"
 )
 sources=()
 cp -- "$bridge/contracts/parse-wire-json.mts" "$working/"

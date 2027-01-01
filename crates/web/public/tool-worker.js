@@ -134,6 +134,11 @@ async function engineReply(session,request) {
     const result = await observationReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (["check_recording","recording_response","recording_continuation"].includes(request.operation)) {
+    const {recordingReply} = await import("./recording-transport.js");
+    const result = await recordingReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   if (["replay","replay_diagram","shorten_loop"].includes(request.operation)) {
     const {replayReply} = await import("./replay-transport.js");
     const result = await replayReply(session,request,digest);
