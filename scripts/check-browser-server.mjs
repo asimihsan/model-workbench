@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = path.resolve(process.env.WORKBENCH_WEB_DIST || fileURLToPath(new URL("../target/web", import.meta.url)));
 const port = Number(process.env.WORKBENCH_WEB_PORT || 4791);
-const types = { ".html": "text/html;charset=utf-8", ".js": "text/javascript;charset=utf-8", ".wasm": "application/wasm", ".css": "text/css;charset=utf-8", ".json": "application/json;charset=utf-8", ".model": "text/plain;charset=utf-8" };
+const types = { ".html": "text/html;charset=utf-8", ".js": "text/javascript;charset=utf-8", ".mjs": "text/javascript;charset=utf-8", ".wasm": "application/wasm", ".css": "text/css;charset=utf-8", ".json": "application/json;charset=utf-8", ".model": "text/plain;charset=utf-8" };
 const server = http.createServer(async (request, response) => {
   try {
     let pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);

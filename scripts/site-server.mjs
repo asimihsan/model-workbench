@@ -4,7 +4,7 @@ import http from "node:http";
 import path from "node:path";
 
 export async function serveSite(dist) {
-  const types = {".md":"text/markdown;charset=utf-8", ".txt":"text/plain;charset=utf-8", ".html":"text/html;charset=utf-8", ".js":"text/javascript;charset=utf-8", ".css":"text/css;charset=utf-8", ".wasm":"application/wasm", ".png":"image/png", ".svg":"image/svg+xml", ".json":"application/json;charset=utf-8", ".model":"text/plain;charset=utf-8"};
+  const types = {".md":"text/markdown;charset=utf-8", ".txt":"text/plain;charset=utf-8", ".html":"text/html;charset=utf-8", ".js":"text/javascript;charset=utf-8", ".mjs":"text/javascript;charset=utf-8", ".css":"text/css;charset=utf-8", ".wasm":"application/wasm", ".png":"image/png", ".svg":"image/svg+xml", ".json":"application/json;charset=utf-8", ".model":"text/plain;charset=utf-8"};
   const server = http.createServer(async (request,response)=>{
     try {
       let pathname = decodeURIComponent(new URL(request.url,"http://localhost").pathname);

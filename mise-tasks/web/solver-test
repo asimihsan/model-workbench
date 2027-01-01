@@ -7,4 +7,4 @@ unset WORKBENCH_BROWSER_BASE_URL
 export WORKBENCH_WEB_DIST="$PWD/target/web-without-owned-solver"
 export WORKBENCH_EXPECT_OWNED_SOLVER=0
 cd crates/web/bridge
-bunx playwright test --config playwright.config.mjs --grep "verified solver|group of checks shares Fencing safety|@worker-transport"
+bunx playwright test --config playwright.config.mjs --grep "verified solver|group of checks shares Fencing safety|@worker-transport|@study-transport"

@@ -154,7 +154,7 @@ async function engineReply(session,request) {
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);
   if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
-      request.operation === "contrast" || request.operation === "check_verified" || request.operation === "study_safety_batch" || receipt) &&
+      request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
       session.presentation_sha256() !== await digest(raw)) throw Error();
   return {raw,reply,receipt};
 }
@@ -179,16 +179,14 @@ async function checkBatch({operation,source,solver,work_limit,scenarios,properti
       const request = {operation:"study_safety_batch",source,solver,work_limit,
         share_safety:true,include_instances:true,
         filters:{scenarios:[group[0].scenario],properties:group.map(q=>q.property)}};
-      const {reply} = await engineReply(session,request);
-      // The wire uses cutoff for both output and computation. Only this
-      // aggregate encoding failure establishes that the tool cannot fit
-      // the rows. Preserve every individual search cutoff as evidence.
-      if (reply.ok === false && reply.error.kind === "cutoff" &&
-          reply.error.limit === "output_bytes")
-        return {failure:{status:"output_limit"}};
+      const {studyReply, isOutputLimit} = await import("./study-transport.js");
+      const {loadCheckValidator} = await import("./check-bindings/load-check-validator.mjs");
+      const validate = await loadCheckValidator("study-safety-batch-v1");
+      const reply = await studyReply(session,request,validate,digest);
+      if (!reply.ok && isOutputLimit(reply)) return {failure:{status:"output_limit"}};
       if (!reply.ok) return {failure:await summarize(request,reply,sourceHash,session)};
       const report = reply.report;
-      if (report.kind !== "study_safety_batch_v1" || report.source_sha256 !== sourceHash ||
+      if (report.source_sha256 !== sourceHash ||
           report.work_limit_per_query !== work_limit || report.share_safety_requested !== true ||
           !["0","1"].includes(report.shared_groups) || report.rows.length !== group.length) throw Error();
       return {groups:Number(report.shared_groups),rows:report.rows.map((row,i)=> {

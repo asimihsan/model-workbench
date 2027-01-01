@@ -5,7 +5,7 @@ const maps = ["$defs", "properties"];
 const branches = ["allOf", "anyOf", "oneOf", "prefixItems"];
 const children = ["additionalProperties", "else", "if", "items", "not", "then"];
 const scalars = ["$schema", "$ref", "title", "description", "enum", "const", "format", "type",
-  "minimum", "maximum", "minItems", "maxItems", "pattern", "required"];
+  "minimum", "maximum", "minItems", "maxItems", "pattern", "required", "default"];
 const keywords = new Set([...maps, ...branches, ...children, ...scalars]);
 const widths = new Map([["uint8", 255], ["uint32", 4294967295], ["uint", 4294967295]]);
 const approvedActions = new Set(["object", "array", "required,object"]);
@@ -44,7 +44,7 @@ export function projectSchema(original, {target, rewrites = {}}) {
     for (const bound of ["minimum", "maximum"]) {
       if (bound in node && !Number.isSafeInteger(node[bound])) fail(`unsafe numeric ${bound}`);
     }
-    for (const key of ["const", "enum"]) {
+    for (const key of ["const", "enum", "default"]) {
       if (!safeLiteral(node[key])) fail(`unsafe numeric literal in ${key}`);
     }
     const types = Array.isArray(node.type) ? node.type : [node.type];
