@@ -7,11 +7,11 @@ const [directory, corpus, portableBounds] = process.argv.slice(2);
 assert.ok(directory && corpus && portableBounds,
   "Usage: check-standalone-reports.mjs GENERATED CORPUS PORTABLE_BOUNDS");
 const roots = Object.keys(checkRoots);
+const {loadCheckValidator} = await import(pathToFileURL(resolve(directory, "load-check-validator.mjs")));
+await assert.rejects(loadCheckValidator("constructor"), /unknown check binding root/);
 const validators = new Map();
 for (const root of roots) {
-  const url = pathToFileURL(resolve(directory, `${root}.mjs`));
-  const {default: validate} = await import(url);
-  validators.set(root, validate);
+  validators.set(root, await loadCheckValidator(root));
 }
 
 const observations = new Map(roots.map(root => [root, new Set()]));

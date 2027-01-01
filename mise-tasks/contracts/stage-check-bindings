@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Stage the offline lazy check validators and generated declarations"
+set -euo pipefail
+if [[ $# != 1 || -z $1 ]]; then
+  echo 'Usage: mise run contracts:stage-check-bindings -- NEW_OUTPUT_DIRECTORY' >&2
+  exit 2
+fi
+output=$1
+[[ $output = /* ]] || output="$PWD/$output"
+cd "${MISE_PROJECT_ROOT:?}"
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+cargo run --locked --quiet -p model-workbench-protocol --features report-schema \
+  --example schema_export -- study-batch-fixture "$temporary/study.json"
+node crates/web/bridge/contracts/generate-check-bindings.mjs generate schemas "$temporary/study.json" "$output"

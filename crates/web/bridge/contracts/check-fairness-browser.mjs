@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readFileSync, readdirSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
 import {gzipSync} from "node:zlib";
 import {chromium, webkit} from "@playwright/test";
+import {treeRss} from "./browser-rss.mjs";
 import {selectionCases} from "./fairness-selection-cases.mjs";
 
 const [generated, reportCorpus, ...distributions] = process.argv.slice(2);
@@ -68,29 +69,6 @@ const server = createServer((request, response) => {
     "Content-Type": asset[0], "Content-Security-Policy": policies, "Cache-Control": "no-store",
   }).end(asset[1]);
 });
-
-function treeRss(pid) {
-  const pending = [pid];
-  const seen = new Set();
-  let kib = 0;
-  while (pending.length) {
-    const child = pending.pop();
-    if (seen.has(child)) continue;
-    seen.add(child);
-    const proc = `/proc/${child}`;
-    try {
-      const status = readFileSync(join(proc, "status"), "utf8");
-      kib += Number(/^VmRSS:\s+(\d+)\s+kB/m.exec(status)?.[1] ?? 0);
-      for (const task of readdirSync(join(proc, "task"))) {
-        const children = readFileSync(join(proc, "task", task, "children"), "utf8").trim();
-        if (children) pending.push(...children.split(/\s+/).map(Number));
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
-    }
-  }
-  return kib;
-}
 
 await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
 const origin = `http://127.0.0.1:${server.address().port}`;

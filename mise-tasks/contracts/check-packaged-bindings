@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Verify both packaged solver profiles and measure lazy report validator loading"
+set -euo pipefail
+if [[ $# != 3 ]]; then
+  echo 'Usage: mise run contracts:check-packaged-bindings -- REVISION DEFAULT_DIST FALLBACK_DIST' >&2
+  exit 2
+fi
+cd "${MISE_PROJECT_ROOT:?}"
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+mise run contracts:stage-check-bindings -- "$temporary/bindings"
+mise run contracts:check-binding-producers > "$temporary/native.jsonl"
+node --test crates/web/bridge/contracts/check-package-assets.test.mjs
+node crates/web/bridge/contracts/check-packaged-bindings.mjs \
+  "$1" "$temporary/bindings" "$temporary/native.jsonl" "$2" "$3"

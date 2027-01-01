@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Collect report binding regression cases from the native check producers"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked -p model-workbench-cli --features shared-safety-study \
+  --test check_binding_reports -- --nocapture |
+  sed -n 's/^[^{}]*SCHEMA_CASE //p'

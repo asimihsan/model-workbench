@@ -1,5 +1,6 @@
 import type {Report, SelectionRequest} from "./check-v2.js";
 import type {Envelope} from "./check-all-v2.js";
+import {loadCheckValidator} from "./load-check-validator.mjs";
 
 type IsAny<T> = 0 extends (1 & T) ? true : false;
 
@@ -44,3 +45,15 @@ const workNumber: number = single.request.work_limit;
 const invalidTag: Report["status"] = "complete";
 void [reportIsAny, rowIsAny, singleTag, batchTag, work, source, pinned, missingSource,
   undefinedPinned, workNumber, invalidTag];
+
+export async function checkLoadedValidator(value: unknown): Promise<void> {
+  const validate = await loadCheckValidator("study-safety-batch-v1");
+  if (validate(value)) {
+    const tag: "study_safety_batch_v1" = value.kind;
+    // @ts-expect-error A study result has no CLI report version field.
+    void value.schema;
+    void tag;
+  }
+  // @ts-expect-error A family must name a generated root.
+  await loadCheckValidator("replay");
+}

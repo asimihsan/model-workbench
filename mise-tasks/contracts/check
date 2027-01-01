@@ -41,9 +41,7 @@ PROPTEST_CASES=64 PROPTEST_RNG_SEED=20261231 cargo test --locked -p model-workbe
 cargo test --locked -p model-workbench-protocol \
   --test owned_enumeration -- page_limit_boundaries_match_the_report_contract --exact --nocapture |
   sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
-cargo test --locked -p model-workbench-cli --features shared-safety-study \
-  --test check_binding_reports -- --nocapture |
-  sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
+mise run contracts:check-binding-producers >> "$temporary/rust-fixtures.jsonl"
 node crates/web/bridge/contracts/check-projection.mjs extend "$temporary/rust-fixtures.jsonl" > "$temporary/corpus.jsonl"
 cargo run --quiet --locked -p model-workbench-cli --example schema_oracle \
   < "$temporary/corpus.jsonl" > "$temporary/original.txt"
@@ -51,12 +49,12 @@ node crates/web/bridge/contracts/check-projection.mjs check "$temporary/corpus.j
   "$temporary/projected-first" "$temporary/original.txt"
 for copy in first second; do
   node crates/web/bridge/contracts/generate-check-bindings.mjs generate \
-    "$temporary/projected-$copy" "$temporary/check-bindings-$copy"
+    "$temporary/$copy" "$temporary/study.json" "$temporary/check-bindings-$copy"
 done
 diff -r -- "$temporary/check-bindings-first" "$temporary/check-bindings-second"
 verify_check_bindings() {
   node crates/web/bridge/contracts/generate-check-bindings.mjs verify \
-    "$temporary/projected-$1" "$temporary/check-bindings-$1"
+    "$temporary/$1" "$temporary/study.json" "$temporary/check-bindings-$1"
 }
 verify_check_bindings first
 touch "$temporary/check-bindings-second/orphan.mjs"

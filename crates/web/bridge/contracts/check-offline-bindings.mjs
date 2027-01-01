@@ -15,6 +15,8 @@ for (const root of roots) {
     new Set([true, false]), `missing browser decisions for ${root}`);
 }
 const assets = new Map();
+const loader = "load-check-validator.mjs";
+assets.set(`/${loader}`, await readFile(join(directory, loader)));
 for (const root of roots) {
   const bytes = await readFile(join(directory, `${root}.mjs`));
   assets.set(`/${root}.mjs`, bytes);
@@ -38,33 +40,39 @@ try {
   for (const browserType of [chromium, webkit]) {
     const browser = await browserType.launch();
     try {
-      const page = await browser.newPage();
-      const requested = [];
-      page.on("request", request => requested.push(request.url()));
-      await page.addInitScript(() => {
-        globalThis.bindingCspViolations = [];
-        document.addEventListener("securitypolicyviolation", event => {
-          globalThis.bindingCspViolations.push(event.violatedDirective);
+      const measurements = [];
+      for (const root of roots) {
+        const page = await browser.newPage();
+        const requested = [];
+        page.on("request", request => requested.push(request.url()));
+        await page.addInitScript(() => {
+          globalThis.bindingCspViolations = [];
+          document.addEventListener("securitypolicyviolation", event => {
+            globalThis.bindingCspViolations.push(event.violatedDirective);
+          });
         });
-      });
-      await page.goto(origin);
-      const measurements = await page.evaluate(async ({roots, cases, origin}) => {
-        const samples = [];
-        for (const root of roots) {
+        await page.goto(origin);
+        const entry = `${origin}/${loader}`;
+        await page.evaluate(async entry => {
+          await import(entry);
+        }, entry);
+        assert.deepEqual(requested, [`${origin}/`, entry], "loading the entry fetched a validator");
+        const measurement = await page.evaluate(async ({root, inputs, entry}) => {
+          const {loadCheckValidator} = await import(entry);
           const start = performance.now();
-          const {default: validate} = await import(`${origin}/${root}.mjs`);
+          const validate = await loadCheckValidator(root);
           const importMs = performance.now() - start;
-          const inputs = cases.filter(entry => entry.root === root);
           const validationStart = performance.now();
           for (const {text, expected} of inputs) {
             if (validate(JSON.parse(text)) !== expected) throw new Error(`${root}: validation disagreed`);
           }
-          samples.push({root, importMs, validationMs: performance.now() - validationStart, cases: inputs.length});
-        }
-        return samples;
-      }, {roots, cases, origin});
-      assert.deepEqual(requested.sort(), [`${origin}/`, ...roots.map(root => `${origin}/${root}.mjs`)].sort());
-      assert.deepEqual(await page.evaluate(() => globalThis.bindingCspViolations), []);
+          return {root, importMs, validationMs: performance.now() - validationStart, cases: inputs.length};
+        }, {root, inputs: cases.filter(entry => entry.root === root), entry});
+        assert.deepEqual(requested, [`${origin}/`, entry, `${origin}/${root}.mjs`]);
+        assert.deepEqual(await page.evaluate(() => globalThis.bindingCspViolations), []);
+        measurements.push(measurement);
+        await page.close();
+      }
       console.log(JSON.stringify({browser: browserType.name(), version: browser.version(), measurements}));
     } finally {
       await browser.close();
