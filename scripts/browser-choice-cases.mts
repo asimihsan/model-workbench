@@ -1,7 +1,31 @@
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {DescribeRequest} from "@workbench/describe-request";
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  run(page: Page, outcome: string): Promise<void>;
+}
+type Mutation = "missing" | "string" | "kind" | "empty" | "both";
+
+declare global {
+  interface Window {
+    damage?: Mutation | null;
+    retryEvents?: string[];
+    retryId?: string | null;
+    observeRetry?: boolean;
+    resumeRetry?: () => void;
+    reads?: {operation: string}[];
+    expireRead?: () => void;
+    resumeRead?: () => void;
+  }
+}
+
 // Declaration discovery must recover independently of a verification run.
-export function registerChoiceCases({test, expect, run}) {
+export function registerChoiceCases({test, expect, run}: Hooks) {
   test("malformed declaration envelopes cannot replace a verified result", async ({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       window.retryEvents = [];
       window.Worker = class extends Worker {
         postMessage(text,...rest) {
@@ -44,10 +68,10 @@ export function registerChoiceCases({test, expect, run}) {
           });
         }
       };
-    });
+    })();`);
     await page.goto("/?example=backup-upload");
     await run(page,"holds");
-    for (const mutation of ["missing","string","kind","empty","both"]) {
+    for (const mutation of (["missing","string","kind","empty","both"] satisfies Mutation[])) {
       await page.evaluate(value=>{window.damage=value;},mutation);
       await page.getByRole("button",{name:"Refresh choices"}).click();
       const retry = page.getByRole("button",{name:"Retry loading choices"});
@@ -62,7 +86,7 @@ export function registerChoiceCases({test, expect, run}) {
       });
       await retry.click();
       const progress = () => page.evaluate(()=>({
-        events:window.retryEvents,
+        events:window.retryEvents ?? [],
         status:document.querySelector("#transport-status")?.textContent,
         held:typeof window.resumeRetry === "function"
       }));
@@ -74,6 +98,7 @@ export function registerChoiceCases({test, expect, run}) {
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
       await page.evaluate(()=>{
         const resume = window.resumeRetry;
+        if (!resume) throw Error("Missing held retry reply");
         delete window.resumeRetry;
         resume();
       });
@@ -84,7 +109,7 @@ export function registerChoiceCases({test, expect, run}) {
   });
 
   test("invalid declaration evidence permits a clean retry", async ({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       let corrupted = false;
       window.Worker = class extends Worker {
         set onmessage(handler) {
@@ -103,7 +128,7 @@ export function registerChoiceCases({test, expect, run}) {
           });
         }
       };
-    });
+    })();`);
     await page.goto("/?example=backup-upload");
     await expect(page.locator("#transport-status")).toContainText("Invalid state variable list");
     await expect(page.locator("#run")).toBeDisabled();
@@ -116,7 +141,7 @@ export function registerChoiceCases({test, expect, run}) {
   });
 
   test("worker construction failure allows retry and retires the prompt on a new selection", async ({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       const WorkerImpl = window.Worker;
       let attempts = 0;
       window.Worker = class extends WorkerImpl {
@@ -127,7 +152,7 @@ export function registerChoiceCases({test, expect, run}) {
           super(url,options);
         }
       };
-    });
+    })();`);
     await page.goto("/?example=backup-upload");
     const retry = page.getByRole("button",{name:"Retry loading choices"});
     await expect(page.locator("#transport-status")).toContainText("Worker temporarily unavailable");
@@ -145,7 +170,7 @@ export function registerChoiceCases({test, expect, run}) {
     test(timeout ? "stalled declaration recovery retries only the current source" :
       "repeat refresh keeps the same declaration request alive", async ({page}) => {
       await page.setViewportSize({width:390,height:844});
-      await page.addInitScript(()=>{
+      await page.addInitScript(`(()=>{
         const post = Worker.prototype.postMessage;
         const schedule = window.setTimeout.bind(window);
         window.reads = [];
@@ -168,12 +193,15 @@ export function registerChoiceCases({test, expect, run}) {
           }
           return schedule(callback,delay,...args);
         };
-      });
+      })();`);
       await page.goto("/?example=backup-upload");
       await page.waitForFunction(()=>typeof window.expireRead === "function");
       const retry = page.getByRole("button",{name:"Retry loading choices"});
       if (timeout) {
-        await page.evaluate(()=>window.expireRead());
+        await page.evaluate(()=>{
+          if (!window.expireRead) throw Error("Missing held read timer");
+          window.expireRead();
+        });
         await expect(page.locator("#transport-status")).toContainText("loading choices",{timeout:2500});
         await expect(page.locator("#transport-status")).not.toContainText("work limit");
         await expect(page.locator("#verdict")).toHaveCount(0);
@@ -184,13 +212,18 @@ export function registerChoiceCases({test, expect, run}) {
         await retry.click();
       } else {
         await page.getByRole("button",{name:"Refresh choices"}).click();
-        expect(await page.evaluate(()=>window.reads.length)).toBe(1);
-        await page.evaluate(()=>window.resumeRead());
+        expect(await page.evaluate(()=>window.reads?.length)).toBe(1);
+        await page.evaluate(()=>{
+          if (!window.resumeRead) throw Error("Missing held declaration request");
+          window.resumeRead();
+        });
       }
       await expect(page.locator("#run")).toBeEnabled();
       await expect(retry).toHaveCount(0);
       await expect(page.locator("#property")).toHaveValue("BackupFinishes");
-      const reads = await page.evaluate(()=>window.reads.filter(r=>r.operation==="describe"));
+      const describe: DescribeRequest["operation"] = "describe";
+      const reads = await page.evaluate(operation=>window.reads?.filter(r=>r.operation===operation),describe);
+      if (!reads?.length) throw Error("Missing recorded declaration request");
       expect(reads).toEqual(timeout ? [reads[0],reads[0]] : [reads[0]]);
       await run(page,"holds");
     });
