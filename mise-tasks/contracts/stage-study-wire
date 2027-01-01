@@ -92,7 +92,8 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
     "../../scripts/browser-shorten-cases.mts",
     "../../scripts/browser-replay-display-cases.mts",
     "../../scripts/check-webmcp-pair.mts",
-    "../../scripts/browser-choice-cases.mts"
+    "../../scripts/browser-choice-cases.mts",
+    "../../scripts/browser-contrast-receipts.mts"
   ]
 }
 JSON
