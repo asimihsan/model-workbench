@@ -23,10 +23,16 @@ pub use assessment::contrast_evidence;
 
 const INLINE_TRACE_LIMIT: usize = 1024 * 1024;
 
+/// Canonical encoding of the typed contrast report after borrowed evidence
+/// is projected from the analysis.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub(super) struct ContrastResult(Value);
+
 pub(super) fn execute(
     session: &mut super::Session,
     request: ContrastArguments<'_>,
-) -> Result<Value, crate::Diagnostic> {
+) -> Result<ContrastResult, crate::Diagnostic> {
     let ContrastArguments {
         source,
         mode,
@@ -96,12 +102,14 @@ pub(super) fn execute(
         selected_state: state.map(|index| step::encode(&report, index as usize)),
         observables: options.observables,
     };
-    serde_json::to_value(evidence).map_err(|error| {
-        crate::Diagnostic::new(
-            crate::DiagnosticKind::Evaluation,
-            format!("encode contrast reply: {error}"),
-        )
-    })
+    serde_json::to_value(evidence)
+        .map(ContrastResult)
+        .map_err(|error| {
+            crate::Diagnostic::new(
+                crate::DiagnosticKind::Evaluation,
+                format!("encode contrast reply: {error}"),
+            )
+        })
 }
 
 fn side(side: &crate::ContrastSide) -> WireSide<'_> {

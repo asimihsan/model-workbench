@@ -8,6 +8,7 @@ use model_workbench_protocol::wire::{
     bundle::{BUNDLE_PRESENTATION, BundleReport},
     check::VERIFIED_CHECK_PRESENTATION,
     continuation::{CONTINUATION_PRESENTATION, ContinuationReport},
+    contrast::CONTRAST_PRESENTATION,
     describe::DescribeReport,
     fairness::{FAIRNESS_PRESENTATION, Relaxation},
     observation::INSPECT_PROPERTY_PRESENTATION,
@@ -31,15 +32,14 @@ use model_workbench_protocol::{
 use serde::Serialize;
 
 use super::{
-    Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute,
-    ordinary::OrdinaryResult, verified_check::VerifiedResult,
+    Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT,
+    comparison::ComparisonResult, contrast::ContrastResult, execute, ordinary::OrdinaryResult,
+    verified_check::VerifiedResult,
 };
 
 pub(super) enum EngineReport {
-    Json {
-        report: Json,
-        receipt: bool,
-    },
+    CompareFairness(ComparisonResult),
+    Contrast(ContrastResult),
     ResolveBundle(BundleReport),
     Describe {
         report: DescribeReport<'static>,
@@ -85,9 +85,14 @@ impl Session {
     /// Execute a request, reusing at most one successfully prepared source document.
     pub fn execute_json(&mut self, request: &str) -> String {
         match execute(request, self) {
-            Ok(EngineReport::Json { report, receipt }) => {
-                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
-            }
+            Ok(EngineReport::CompareFairness(report)) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::success(report),
+                FAIRNESS_PRESENTATION,
+            ),
+            Ok(EngineReport::Contrast(report)) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::success(report),
+                CONTRAST_PRESENTATION,
+            ),
             Ok(EngineReport::ResolveBundle(report)) => {
                 self.encode_canonical_report(report, BUNDLE_PRESENTATION)
             }

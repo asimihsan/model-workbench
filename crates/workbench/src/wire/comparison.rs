@@ -77,6 +77,12 @@ fn setting<'a>(
     }
 }
 
+/// Canonical encoding of a completed typed comparison. Keep it owned when
+/// the row projection borrows observations from the analysis.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub(super) struct ComparisonResult(Value);
+
 pub(super) fn execute(
     document: &Document,
     names: &[String],
@@ -85,7 +91,7 @@ pub(super) fn execute(
     artifact: Option<&str>,
     options: CheckOptions,
     reuse_graph: bool,
-) -> Result<Value, Diagnostic> {
+) -> Result<ComparisonResult, Diagnostic> {
     let limit = options.work_limit.unwrap_or(crate::DEFAULT_WORK_LIMIT);
     let pin = artifact
         .map(|text| crate::decode_instance(document, text.as_bytes()))
@@ -246,6 +252,7 @@ pub(super) fn execute(
         pin_sha256,
         comparison: report,
     })
+    .map(ComparisonResult)
 }
 
 struct RowSpace(usize);

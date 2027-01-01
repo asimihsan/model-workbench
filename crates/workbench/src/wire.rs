@@ -7,8 +7,7 @@ use model_workbench_protocol::wire::check::{
     PinnedCheckArguments, VerifiedCheckArguments,
 };
 use model_workbench_protocol::wire::fairness::{
-    CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
-    RelaxFairnessArguments,
+    CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
 };
 use model_workbench_protocol::wire::observation::ObservationArguments;
 #[cfg(feature = "model-session-study")]
@@ -101,10 +100,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 },
                 reuse_graph,
             )?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: FAIRNESS_PRESENTATION,
-            })
+            Ok(EngineReport::CompareFairness(report))
         }
         Request::RelaxFairness(RelaxFairnessArguments {
             evidence_row,
@@ -292,10 +288,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
         }
         Request::Contrast(request) => {
             let report = contrast::execute(session, request)?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: model_workbench_protocol::wire::contrast::CONTRAST_PRESENTATION,
-            })
+            Ok(EngineReport::Contrast(report))
         }
         Request::Continuation(request) => {
             let report = continuation::execute(session, request)?;
