@@ -30,6 +30,7 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
     const engine = await import(enginePath) as BrowserEngine;
     await engine.default();
     const session = new engine.WorkbenchSession();
+    const execute = (request: CheckRequest) => session.execute(JSON.stringify(request));
     function fields(value: unknown): Record<string, unknown> {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Expected an ordinary check object");
       return value as Record<string, unknown>;
@@ -59,7 +60,7 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
         const answer = await invoke({...query,include_trace:true});
         if (typeof work_limit !== "string") throw Error("Missing ordinary work limit");
         const request = {operation:"check",source,scenario,property,options:{work_limit,execution}} satisfies WireCheck;
-        const raw = JSON.parse(session.execute(JSON.stringify(request)));
+        const raw = JSON.parse(execute(request));
         if (answer["outcome"] !== expected || !raw.ok || answer["trace"] !== raw.report.trace ||
             fields(answer["stats"])["work"] !== raw.report.stats.work) throw Error("Ordinary trace or accounting changed");
         if (expected === "violation" || expected === "found") {
@@ -82,11 +83,11 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
         new TextEncoder().encode(text))),b=>b.toString(16).padStart(2,"0")).join("");
       const req={operation:"check",source,property:args.property,scenario:"reorderable",include_trace:true,
         options:{work_limit:args.work_limit,generation:"auto",execution:"auto"}} satisfies WireCheck;
-      const raw=session.execute(JSON.stringify(req));
+      const raw=execute(req);
       const presentation_sha256=session.presentation_sha256();
       const original=await receiptResult({raw,presentation_sha256},req);
       if (fields(original)["outcome"]!=="violation") throw Error("Missing ordinary receipt");
-      const other=JSON.parse(session.execute(JSON.stringify({...req,scenario:"fifo",property:"Quiescent"})));
+      const other=JSON.parse(execute({...req,scenario:"fifo",property:"Quiescent"}));
       const editReports: ((report: Record<string, unknown>) => void)[] = [
         r=>{r["trace"]=other.report.trace;},
         r=>{r["trace"]=null;},
@@ -106,19 +107,19 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
       // Both witnesses replay against this query, but the second is from
       // a different free choice. Only the original is evidence for this run.
       const free={...req,scenario:"S",property:"Bad",source:`model Test {
-        const choice: Bool var x: Bool init { x == choice }
-        invariant Bad = x action advance() when x { x := false }
-        predicate Pick = choice scenario S {} check Bad in S find instance Pick in S }`};
-      const first=JSON.parse(session.execute(JSON.stringify(free)));
-      const pick=JSON.parse(session.execute(JSON.stringify({...free,include_trace:false,property:"Pick"})));
-      const pinned=JSON.parse(session.execute(JSON.stringify({operation:"check_pinned",source:free.source,
-        property:"Bad",scenario:"S",instance:pick.report.instance_artifact,options:free.options})));
+      const choice: Bool var x: Bool init { x == choice }
+      invariant Bad = x action advance() when x { x := false }
+      predicate Pick = choice scenario S {} check Bad in S find instance Pick in S }`};
+      const first=JSON.parse(execute(free));
+      const pick=JSON.parse(execute({...free,include_trace:false,property:"Pick"}));
+      const pinned=JSON.parse(execute({operation:"check_pinned",source:free.source,
+        property:"Bad",scenario:"S",instance:pick.report.instance_artifact,options:free.options}));
       if (first.report.stats.named_edges!=="0" || JSON.parse(pinned.report.trace).payload.witness.steps.length!==1)
         throw Error("Missing free choice control");
       // A genuine configuration from the same scenario still cannot be
       // substituted for the free choice recorded by this execution.
       const both={...free,include_instance:true};
-      const combined=JSON.parse(session.execute(JSON.stringify(both)));
+      const combined=JSON.parse(execute(both));
       const returned=await invoke({source:free.source,scenario:"S",property:"Bad",
         work_limit:args.work_limit,include_instance:true,include_trace:true});
       if (!combined.ok || returned["instance_artifact"]!==combined.report.instance_artifact ||
@@ -136,7 +137,7 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
           (await invoke({...selection,include_instance:true,work_limit:"0"}))["instance_artifact"]!==null)
         throw Error("Structural configuration export changed the summary");
       const only={...free,property:"Pick",include_trace:false,include_instance:true};
-      const selected=session.execute(JSON.stringify(only));
+      const selected=execute(only);
       // Recompute all transport digests to exercise structural rejection.
       function bindings(instance: Record<string, unknown>): unknown[] {
         const value = instance["bindings"];
@@ -163,8 +164,8 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
       }
       for (const [type,condition] of [["TotalMap<Key,Bool>","true"],["Set<Key>","A in mapping and B in mapping"]]) {
         const request={...only,source:`model Test { enum Key { A, B } const mapping: ${type}
-          predicate Pick = ${condition} scenario S {} find instance Pick in S }`};
-        const raw=session.execute(JSON.stringify(request));
+        predicate Pick = ${condition} scenario S {} find instance Pick in S }`};
+        const raw=execute(request);
         const accepted=await receiptResult({raw,presentation_sha256:await digest(raw)},request);
         const swapped=JSON.parse(raw);
         const artifact=JSON.parse(text(fields(accepted)["instance_artifact"]));
@@ -216,7 +217,7 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
           for (const work_limit of ["0","50000"]) {
             const options = {generation,execution,work_limit};
             const answer = await invoke({...dag,...options,include_instance:true});
-            const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",...dag,options})));
+            const raw = JSON.parse(execute({operation:"check",...dag,options}));
             if (!raw.ok || answer["instance_artifact"] !== raw.report.instance_artifact ||
                 answer["outcome"] !== (work_limit === "0" ? "cutoff" : "instance_found") ||
                 answer["status"] !== (work_limit === "0" ? "cutoff" : "checked") ||
@@ -232,7 +233,7 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
       }
       for (const [generation,work_limit,opposite] of ([["structured","17","generic"],["generic","5","structured"]] as const)) {
         const options = {generation,work_limit};
-        const {report} = JSON.parse(session.execute(JSON.stringify({operation:"check",...dag,options})));
+        const {report} = JSON.parse(execute({operation:"check",...dag,options}));
         if (report.outcome !== "cutoff" || report.engine !== generation || report.stats.candidates_started !== "1" ||
             !generationMatches(generation,report)) throw Error("Expected a cutoff after the first candidate started");
         if (generationMatches(opposite,report)) throw Error("Cutoff hid a swapped generator: "+generation);
@@ -247,18 +248,18 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
         if (answer["status"] !== "diagnostic" || answer["kind"] !== "unsupported") throw Error("Silent generator fallback");
       }
       const placement = {source:`model ReplicaPlacement {
-    sig Replica
-    enum Zone { East, West }
-    enum Slot { First, Second }
-    const zone: TotalMap<Replica,Zone>
-    const slot: TotalMap<Replica,Slot>
-    fact SeparateSlots = allDistinct(zone,slot)
-    predicate SeparateZones = allDistinct(zone)
-    scenario Pair { scope Replica = exactly 2 }
-    scenario Trio { scope Replica = exactly 3 }
-    find instance SeparateZones in Pair
-    find instance SeparateZones in Trio
-  }`,property:"SeparateZones"};
+  sig Replica
+  enum Zone { East, West }
+  enum Slot { First, Second }
+  const zone: TotalMap<Replica,Zone>
+  const slot: TotalMap<Replica,Slot>
+  fact SeparateSlots = allDistinct(zone,slot)
+  predicate SeparateZones = allDistinct(zone)
+  scenario Pair { scope Replica = exactly 2 }
+  scenario Trio { scope Replica = exactly 3 }
+  find instance SeparateZones in Pair
+  find instance SeparateZones in Trio
+}`,property:"SeparateZones"};
       // Three replicas cannot occupy three different zones. Count all ways
       // to place them in four distinct slots, then forget replica names.
       const assignments = [];
@@ -281,8 +282,8 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
       // Counts alone cannot distinguish the two orders. Derive a tight
       // budget from direct WASM, then check the tool respects both orders.
       const orders = [keys,reversed].map(order => {
-        const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",...placement,
-          scenario:"Trio",options:{work_limit:"50000",symmetry:{keys:order}}})));
+        const raw = JSON.parse(execute({operation:"check",...placement,
+          scenario:"Trio",options:{work_limit:"50000",symmetry:{keys:order}}}));
         if (raw.report.outcome !== "instance_not_found") throw Error("Incomplete placement control");
         return {order,work:Number(raw.report.stats.work)};
       });
@@ -296,8 +297,8 @@ export async function checkPolicy(page: Page, source: string, packages: string, 
       }
       const pair = {...placement,scenario:"Pair",work_limit:"50000",canonical_keys:keys};
       const placed = await invoke({...pair,include_instance:true});
-      const placementReport = JSON.parse(session.execute(JSON.stringify({operation:"check",...placement,
-        scenario:"Pair",options:{work_limit:"50000",symmetry:{keys}}})));
+      const placementReport = JSON.parse(execute({operation:"check",...placement,
+        scenario:"Pair",options:{work_limit:"50000",symmetry:{keys}}}));
       if (placed["outcome"] !== "instance_found" || !placed["instance_artifact"] ||
           placed["instance_artifact"] !== placementReport.report.instance_artifact ||
           (await invoke({...pair,work_limit:"0"}))["status"] !== "cutoff" ||
