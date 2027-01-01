@@ -26,9 +26,9 @@ export function compareScenariosRequest(value: unknown): ({operation:"compare_sc
   const fields = compareScenariosInputSchema.properties;
   const input = ownFields(value,fields);
   if (!input) return;
-  const scenarios = ownTextList(input.scenarios,fields.scenarios);
+  const scenarios = ownTextList(input["scenarios"],fields.scenarios);
   if (!scenarios) return;
-  input.scenarios = scenarios;
+  input["scenarios"] = scenarios;
   if (!isCompare(input) || !validTextFields(input,compareLimits)) return;
   return {operation:"compare_scenarios", ...input};
 }
