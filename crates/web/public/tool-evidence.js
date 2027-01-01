@@ -1,6 +1,5 @@
 import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evidence-checks.js";
 import {reductionStatus} from "./tool-reduction.js";
-import {relaxationResult} from "./tool-relaxation.js";
 
 export {contrastMatches} from "./tool-contrast.js";
 
@@ -348,7 +347,7 @@ export async function receiptResult(packet, request, local = false) {
   }
   const source = request.source;
   const operation = request.operation;
-  const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage"].includes(operation)
+  const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage", "relax_fairness"].includes(operation)
     ? {...request}
     : undefined;
   const comparisonInput = operation === "compare_fairness" ? structuredClone(request) : undefined;
@@ -382,6 +381,10 @@ export async function receiptResult(packet, request, local = false) {
   if (operation === "compare_fairness") {
     const {comparisonReceipt} = await import("./fairness-transport.js");
     return comparisonReceipt(raw, comparisonInput, digest);
+  }
+  if (operation === "relax_fairness") {
+    const {relaxationReceipt} = await import("./fairness-transport.js");
+    return relaxationReceipt(raw, rawInput, digest, sameJson);
   }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
@@ -432,11 +435,6 @@ export async function receiptResult(packet, request, local = false) {
     const status = reductionStatus(report,paid);
     const result = {status,report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
-  }
-  if (request.operation === "relax_fairness") {
-    if (Object.hasOwn(reply,"error")) throw Error();
-    if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();
-    return relaxationResult(report, request, digest, sameJson);
   }
   throw Error("Unregistered receipt operation");
 }

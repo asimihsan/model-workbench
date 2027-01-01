@@ -95,10 +95,15 @@ test("a matching receipt from another coordinate order cannot answer the current
   }
 });
 
+function triggerCoverage(holds) {
+  return {status:"observed",exhaustive:holds,admissible_instances:"1",initialized_instances:"1",
+    responses:[{immediate:"0",no_trigger:holds?"1":"0",pending:holds?"0":"1",pending_seeds:holds?"0":"1"}]};
+}
+
 test("single edits bind the baseline, scenario, property, pin and allowance",async()=>{
   const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
   const request={operation:"relax_fairness",source:"fixture",scenario:"Original",property:"Progress",work_limit:"0"};
-  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256:await digest(request.source),
+  const relaxation={instance:{bindings:[],scope:{}},unlabeled_untested:0,schema:"model-workbench/fairness-relaxation/v1",source_sha256:await digest(request.source),
     pin_sha256:null,scenario:"Original",property:"Progress",work_limit:"0",inspection_limit:"5000000",
     inspection_work:"2",rules:[],remaining:"0",check_work:"0",verified_replay_work:"0",combinations_tested:false,comparison:"partial",evidence:"complete",
     rows:[{ordinal:0,edit:{operation:"baseline"},work:"0",assessment:{status:"unstarted"}}]};
@@ -119,7 +124,8 @@ test("single edits bind the baseline, scenario, property, pin and allowance",asy
   await assert.rejects(receiptResult(diagnostic,request));
   request.work_limit=relaxation.work_limit=relaxation.remaining="5";
   const row=relaxation.rows[0];
-  row.assessment={status:"checked",source_sha256:relaxation.source_sha256,result:{verdict:"holds"}};
+  row.assessment={status:"checked",source_sha256:relaxation.source_sha256,
+    trigger_coverage:triggerCoverage(true),result:{verdict:"holds"}};
   await assert.rejects(receiptResult(await packet(),request));
   row.work=relaxation.check_work="5";
   relaxation.remaining="0";
@@ -130,16 +136,16 @@ test("single edits bind the baseline, scenario, property, pin and allowance",asy
 test("a selected fairness pair binds both artifacts to its row and respects the final byte limit",async()=>{
   const encode=s=>new TextEncoder().encode(s);
   const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",encode(s))).toHex();
-  const request={operation:"relax_fairness",source:"fixture",scenario:"S",property:"Progress",work_limit:"2",evidence_row:0};
+  const request={operation:"relax_fairness",source:"fixture",scenario:"S",property:"Progress",work_limit:"3",evidence_row:0};
   const artifact={status:"pair",source:request.source,trace:JSON.stringify({payload:{
     bindings:[],scenario:"S",property:"Progress",source_sha256:await digest(request.source),note:"é\"\n"}})};
   const replay={status:"verified",verified_work:"1",trace_sha256:await digest(artifact.trace)};
   const source_sha256=await digest(request.source);
-  const row={ordinal:0,edit:{operation:"baseline"},work:"1",assessment:{status:"checked",source_sha256,
+  const row={ordinal:0,edit:{operation:"baseline"},work:"2",assessment:{status:"checked",source_sha256,trigger_coverage:triggerCoverage(false),
     result:{verdict:"violation",replay}}};
-  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256,pin_sha256:null,
-    scenario:"S",property:"Progress",work_limit:"2",inspection_limit:"5000000",inspection_work:"2",rules:[],
-    remaining:"0",check_work:"1",verified_replay_work:"1",combinations_tested:false,comparison:"complete",evidence:"complete",rows:[row]};
+  const relaxation={instance:{bindings:[],scope:{}},unlabeled_untested:0,schema:"model-workbench/fairness-relaxation/v1",source_sha256,pin_sha256:null,
+    scenario:"S",property:"Progress",work_limit:"3",inspection_limit:"5000000",inspection_work:"2",rules:[],
+    remaining:"0",check_work:"2",verified_replay_work:"1",combinations_tested:false,comparison:"complete",evidence:"complete",rows:[row]};
   const selected_evidence={ordinal:0,artifact};
   const report={kind:"fairness_relaxation_v1",relaxation,selected_evidence};
   async function packet(selected=selected_evidence){
@@ -164,19 +170,19 @@ test("a selected fairness pair binds both artifacts to its row and respects the 
 
 test("recomputed receipts cannot swap scheduling rows or return unusable text",async()=>{
   const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))).toHex();
-  const request={operation:"relax_fairness",source:"baseline",scenario:"S",property:"P",work_limit:"5",evidence_row:1};
+  const request={operation:"relax_fairness",source:"baseline",scenario:"S",property:"P",work_limit:"8",evidence_row:1};
   const sources=["baseline","warmup �","ledger"];
   const traces=await Promise.all(sources.map(async source=>JSON.stringify({payload:{
     bindings:[],source_sha256:await digest(source),scenario:"S",property:"P"}})));
   const rows=await Promise.all(sources.map(async(source,ordinal)=>({
-    ordinal,work:"1",edit:ordinal ? {operation:"drop",label:String(ordinal)} : {operation:"baseline"},
-    assessment:{status:"checked",source_sha256:await digest(source),
+    ordinal,work:"2",edit:ordinal ? {operation:"drop",label:String(ordinal),unchanged_grounded_obligations:false} : {operation:"baseline"},
+    assessment:{status:"checked",source_sha256:await digest(source),trigger_coverage:triggerCoverage(!ordinal),
       result:ordinal ? {verdict:"violation",replay:{status:"verified",verified_work:"1",
         trace_sha256:await digest(traces[ordinal])}} : {verdict:"holds"}}
   })));
-  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
-    pin_sha256:null,scenario:"S",property:"P",work_limit:"5",inspection_limit:"5000000",inspection_work:"2",
-    rules:["1","2"].map(label=>({label,strength:"weak"})),remaining:"0",check_work:"3",verified_replay_work:"2",
+  const relaxation={instance:{bindings:[],scope:{}},unlabeled_untested:0,schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
+    pin_sha256:null,scenario:"S",property:"P",work_limit:"8",inspection_limit:"5000000",inspection_work:"2",
+    rules:["1","2"].map(label=>({label,strength:"weak"})),remaining:"0",check_work:"6",verified_replay_work:"2",
     combinations_tested:false,comparison:"complete",evidence:"complete",rows};
   const original={ok:true,report:{kind:"fairness_relaxation_v1",relaxation,
     selected_evidence:{ordinal:1,artifact:{status:"pair",source:sources[1],trace:traces[1]}}}};
@@ -220,6 +226,27 @@ test("recomputed receipts cannot swap scheduling rows or return unusable text",a
     try {await read(changed);accepted.push(fault);} catch {}
   }
   assert.deepEqual(accepted,[]);
+});
+
+test("an exact native selected fairness receipt keeps its pin and evidence row",async()=>{
+  const {request,expected} = JSON.parse(await readFile(
+    new URL("./fixtures/webmcp-fairness-relaxation.json",import.meta.url),"utf8"));
+  const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))).toHex();
+  async function packet(reply) {
+    const raw=JSON.stringify(reply);
+    return {raw,presentation_sha256:await digest(raw)};
+  }
+  const valid=await packet(expected);
+  const result=await receiptResult(valid,request);
+  assert.deepEqual(result,{status:"compared",report:expected.report,source_sha256:await digest(request.source)});
+  await assert.rejects(receiptResult(valid,{...request,instance:request.instance+"\n"}));
+  const mutable={...request};
+  const reading=receiptResult(valid,mutable);
+  Object.assign(mutable,{source:"other",evidence_row:0,instance:undefined});
+  assert.deepEqual(await reading,result);
+  const unknown=structuredClone(expected);
+  unknown.report.relaxation.rows[0].assessment.trigger_coverage.unexpected=true;
+  await assert.rejects(receiptResult(await packet(unknown),request));
 });
 
 test("reduction planning binds the model, classes, budgets and partition without a verdict", async () => {

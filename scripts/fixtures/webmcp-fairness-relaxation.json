@@ -1,0 +1,162 @@
+{
+  "expected": {
+    "ok": true,
+    "report": {
+      "kind": "fairness_relaxation_v1",
+      "relaxation": {
+        "check_work": "6897",
+        "combinations_tested": false,
+        "comparison": "complete",
+        "evidence": "complete",
+        "inspection_limit": "5000000",
+        "inspection_work": "36",
+        "instance": {
+          "bindings": [],
+          "scope": {
+            "Client": [
+              "alice",
+              "bob"
+            ],
+            "Phase": [
+              "Idle",
+              "Waiting",
+              "Critical"
+            ]
+          }
+        },
+        "pin_sha256": "fc971cd80cefe8c32fc86ed7a3e1cd48b7436cfadb1e207fe1f31f0e0ba53fd7",
+        "property": "NoStarvation",
+        "remaining": "491317",
+        "rows": [
+          {
+            "assessment": {
+              "result": {
+                "verdict": "holds"
+              },
+              "source_sha256": "d1d11a5d11b2f600d96ff71ad6efe9b5c2512b81da7b78742f3837a8c3cc76e0",
+              "status": "checked",
+              "trigger_coverage": {
+                "admissible_instances": "1",
+                "exhaustive": true,
+                "initialized_instances": "1",
+                "responses": [
+                  {
+                    "immediate": "0",
+                    "no_trigger": "0",
+                    "pending": "2",
+                    "pending_seeds": "6"
+                  }
+                ],
+                "status": "observed"
+              }
+            },
+            "edit": {
+              "operation": "baseline"
+            },
+            "ordinal": 0,
+            "work": "2506"
+          },
+          {
+            "assessment": {
+              "result": {
+                "replay": {
+                  "status": "verified",
+                  "trace_sha256": "67b6518b3fade47e465f734e4d21f5e064895e8f34eef3cf68fbdfba95d51ce6",
+                  "verified_work": "1393"
+                },
+                "verdict": "violation"
+              },
+              "source_sha256": "44d532ffaaedf020c4e4dea44bab909087a0cb25e0a63ed306da602d49cfb648",
+              "status": "checked",
+              "trigger_coverage": {
+                "admissible_instances": "1",
+                "exhaustive": false,
+                "initialized_instances": "1",
+                "responses": [
+                  {
+                    "immediate": "0",
+                    "no_trigger": "0",
+                    "pending": "1",
+                    "pending_seeds": "3"
+                  }
+                ],
+                "status": "observed"
+              }
+            },
+            "edit": {
+              "label": "Acquisition",
+              "operation": "weaken",
+              "unchanged_grounded_obligations": false
+            },
+            "ordinal": 1,
+            "work": "2249"
+          },
+          {
+            "assessment": {
+              "result": {
+                "replay": {
+                  "status": "verified",
+                  "trace_sha256": "94e09eca52d4a0932e4e82de17b54248c5f12a76ac6cf8f6a3b4f7ecb444c046",
+                  "verified_work": "393"
+                },
+                "verdict": "violation"
+              },
+              "source_sha256": "6c20cbd72b350e078452e8501e6a71abf771c17c644df54840d7901aebfc9927",
+              "status": "checked",
+              "trigger_coverage": {
+                "admissible_instances": "1",
+                "exhaustive": false,
+                "initialized_instances": "1",
+                "responses": [
+                  {
+                    "immediate": "0",
+                    "no_trigger": "0",
+                    "pending": "1",
+                    "pending_seeds": "3"
+                  }
+                ],
+                "status": "observed"
+              }
+            },
+            "edit": {
+              "label": "Acquisition",
+              "operation": "drop",
+              "unchanged_grounded_obligations": false
+            },
+            "ordinal": 2,
+            "work": "2142"
+          }
+        ],
+        "rules": [
+          {
+            "label": "Acquisition",
+            "strength": "strong"
+          }
+        ],
+        "scenario": "Strong",
+        "schema": "model-workbench/fairness-relaxation/v1",
+        "source_sha256": "d1d11a5d11b2f600d96ff71ad6efe9b5c2512b81da7b78742f3837a8c3cc76e0",
+        "unlabeled_untested": 1,
+        "verified_replay_work": "1786",
+        "work_limit": "500000"
+      },
+      "selected_evidence": {
+        "artifact": {
+          "source": "model FairLock {\n  sig Client\n  enum Phase { Idle, Waiting, Critical }\n\n  var phase: TotalMap<Client, Phase>\n\n  init { all c in Client: phase[c] == Idle }\n\n  predicate LockFree = all c in Client: phase[c] != Critical\n  predicate BothWaiting = all c in Client: phase[c] == Waiting\n\n  action request(c: Client) when phase[c] == Idle {\n    phase := put(phase, c, Waiting)\n  }\n\n  // This predicate constrains the entire next-state map. It defines the same\n  // step as a guarded assignment of put(phase, c, Critical).\n  action acquire(c: Client) where {\n    phase[c] == Waiting and LockFree\n    and phase' == put(phase, c, Critical)\n  }\n\n  action release(c: Client) when phase[c] == Critical {\n    phase := put(phase, c, Idle)\n  }\n\n  invariant MutualExclusion =\n    all a in Client: all b in Client:\n      (phase[a] == Critical and phase[b] == Critical) implies a == b\n\n  temporal NoStarvation =\n    all c in Client:\n      always((phase[c] == Waiting) implies eventually(phase[c] == Critical))\n\n  scenario Weak {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n    assume all c in Client: weak_fair(acquire(c))\n  }\n\n  scenario Strong {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n     \n  }\n\n  find reachable BothWaiting in Weak\n  check MutualExclusion in Weak\n  check MutualExclusion in Strong\n  check NoStarvation in Weak\n  check NoStarvation in Strong\n}\n",
+          "status": "pair",
+          "trace": "{\"version\":2,\"sha256\":\"a71d6d39795faa45b0ed0312890474511192d136a631095ffb0c0533dff8ed74\",\"payload\":{\"source_sha256\":\"6c20cbd72b350e078452e8501e6a71abf771c17c644df54840d7901aebfc9927\",\"model\":\"FairLock\",\"scenario\":\"Strong\",\"property\":\"NoStarvation\",\"bindings\":[],\"witness\":{\"initial\":[{\"name\":\"phase\",\"value\":{\"kind\":\"map\",\"value\":[[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"alice\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Idle\"}}],[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"bob\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Idle\"}}]]}}],\"steps\":[{\"action\":\"request\",\"arguments\":[{\"name\":\"c\",\"value\":{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"alice\"}}}],\"destination\":[{\"name\":\"phase\",\"value\":{\"kind\":\"map\",\"value\":[[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"alice\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Waiting\"}}],[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"bob\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Idle\"}}]]}}]},{\"action\":\"@stutter\",\"arguments\":[],\"destination\":[{\"name\":\"phase\",\"value\":{\"kind\":\"map\",\"value\":[[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"alice\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Waiting\"}}],[{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"bob\"}},{\"kind\":\"atom\",\"value\":{\"sort\":\"Phase\",\"name\":\"Idle\"}}]]}}]}]},\"lasso\":{\"grounding\":[{\"name\":\"c\",\"value\":{\"kind\":\"atom\",\"value\":{\"sort\":\"Client\",\"name\":\"alice\"}}}],\"trigger\":1,\"loop_start\":1}}}"
+        },
+        "ordinal": 2
+      }
+    }
+  },
+  "request": {
+    "evidence_row": 2,
+    "instance": "{\"version\":1,\"sha256\":\"e4473019300b22d35ff01573add22a927b986125c1b0ecbabc173f4facdfbc8d\",\"payload\":{\"source_sha256\":\"d1d11a5d11b2f600d96ff71ad6efe9b5c2512b81da7b78742f3837a8c3cc76e0\",\"model\":\"FairLock\",\"origin_scenario\":\"Weak\",\"instance\":{\"scope\":{\"Client\":[\"alice\",\"bob\"],\"Phase\":[\"Idle\",\"Waiting\",\"Critical\"]},\"bindings\":[]}}}",
+    "operation": "relax_fairness",
+    "property": "NoStarvation",
+    "scenario": "Strong",
+    "source": "model FairLock {\n  sig Client\n  enum Phase { Idle, Waiting, Critical }\n\n  var phase: TotalMap<Client, Phase>\n\n  init { all c in Client: phase[c] == Idle }\n\n  predicate LockFree = all c in Client: phase[c] != Critical\n  predicate BothWaiting = all c in Client: phase[c] == Waiting\n\n  action request(c: Client) when phase[c] == Idle {\n    phase := put(phase, c, Waiting)\n  }\n\n  // This predicate constrains the entire next-state map. It defines the same\n  // step as a guarded assignment of put(phase, c, Critical).\n  action acquire(c: Client) where {\n    phase[c] == Waiting and LockFree\n    and phase' == put(phase, c, Critical)\n  }\n\n  action release(c: Client) when phase[c] == Critical {\n    phase := put(phase, c, Idle)\n  }\n\n  invariant MutualExclusion =\n    all a in Client: all b in Client:\n      (phase[a] == Critical and phase[b] == Critical) implies a == b\n\n  temporal NoStarvation =\n    all c in Client:\n      always((phase[c] == Waiting) implies eventually(phase[c] == Critical))\n\n  scenario Weak {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n    assume all c in Client: weak_fair(acquire(c))\n  }\n\n  scenario Strong {\n    scope Client = {alice, bob}\n    assume all c in Client: weak_fair(release(c))\n    assume Acquisition: all c in Client: strong_fair(acquire(c))\n  }\n\n  find reachable BothWaiting in Weak\n  check MutualExclusion in Weak\n  check MutualExclusion in Strong\n  check NoStarvation in Weak\n  check NoStarvation in Strong\n}\n",
+    "work_limit": "500000"
+  }
+}
