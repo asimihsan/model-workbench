@@ -1,8 +1,8 @@
 //! Adapt a bounded safety group to the existing per-query presentation checks.
 use crate::state::{Inputs, Query};
 use model_workbench_protocol::check::v2::{
-    BatchFilters, Check, STUDY_BATCH_MAX_ROWS, SolverMode, StudyBatchArguments, StudyBatchReport,
-    StudyBatchRequest, StudyBatchTrace,
+    BatchFilters, Check, SafetyGroupQuery, SolverMode, StudyBatchArguments, StudyBatchReport,
+    StudyBatchRequest, StudyBatchTrace, safety_group_prefix,
 };
 use model_workbench_protocol::{WorkUnits, strict_json::Strict, wire::WireReply};
 use serde::Deserialize;
@@ -15,25 +15,12 @@ pub(crate) fn prefix(queries: &[Query], position: usize, inputs: &Inputs) -> usi
     ) {
         return 1;
     }
-    let first = &queries[position];
-    // A name filter would also select a duplicate outside this chunk.
-    let unique = |q: &Query| {
-        queries
-            .iter()
-            .filter(|other| other.scenario == q.scenario && other.property == q.property)
-            .count()
-            == 1
-    };
-    let count = queries[position..]
-        .iter()
-        .take(STUDY_BATCH_MAX_ROWS)
-        .take_while(|q| {
-            first.scenario == q.scenario
-                && matches!(q.kind.as_str(), "invariant" | "transition_invariant")
-                && unique(q)
-        })
-        .count();
-    count.max(1)
+    safety_group_prefix(queries, position, |query| SafetyGroupQuery {
+        scenario: &query.scenario,
+        property: &query.property,
+        kind: &query.kind,
+    })
+    .max(1)
 }
 
 pub(crate) fn request(queries: &[Query], inputs: &Inputs) -> Result<Value, &'static str> {
