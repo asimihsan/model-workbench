@@ -8,8 +8,8 @@ import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
-import { installObservation } from "../continuation-observation.mts";
-import type { Observation, Operation } from "../continuation-observation.mts";
+import { installObservation } from "./continuation-observation.mts";
+import type { Observation, Operation } from "./continuation-observation.mts";
 import type { Page } from "@playwright/test";
 import type { ContinuationRequest } from "@workbench/continuation-request";
 import type { ContinuationReply } from "@workbench/continuation-reply";
@@ -376,7 +376,7 @@ async function main(base?: string, revision?: string, output?: string, trustedDi
   }
   const harnessSha256 = {
     "continuation-benchmark.mts": hash(await readFile(new URL(import.meta.url))),
-    "continuation-observation.mts": hash(await readFile(new URL("../continuation-observation.mts",import.meta.url))),
+    "continuation-observation.mts": hash(await readFile(new URL("./continuation-observation.mts",import.meta.url))),
     "benchmark-build-identity.mts": hash(await readFile(new URL("../benchmark-build-identity.mts",import.meta.url))),
   };
   await writeFile(output, JSON.stringify({
