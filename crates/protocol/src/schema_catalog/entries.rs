@@ -614,6 +614,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-recording-request",
+        for_deserialize::<crate::wire::recording::RecordingRequest<'static>>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-reduced-check-reply",
         crate::wire::reduction::reduced_check_reply_schema,
         Serialize,

@@ -5,13 +5,15 @@ use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
 };
 use model_workbench_protocol::wire::observation::ObservationArguments;
+#[cfg(feature = "model-session-study")]
+use model_workbench_protocol::wire::recording::{
+    CheckRecordingArguments, RecordingContinuationArguments, RecordingResponseArguments,
+};
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-#[cfg(feature = "model-session-study")]
-use super::recording_check;
 use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,31 +62,11 @@ requests! {
     Contrast => "contrast" (model_workbench_protocol::wire::contrast::ContrastArguments<'static>),
     Continuation => "continuation" (ContinuationArguments<'static>),
     #[cfg(feature = "model-session-study")]
-    CheckRecording => "check_recording" {
-        source: String,
-        scenario: String,
-        mapping_kind: recording_check::MappingKind,
-        mapping: String,
-        recording: String,
-        work_limit: Option<String>,
-    },
+    CheckRecording => "check_recording" (CheckRecordingArguments<'static>),
     #[cfg(feature = "model-session-study")]
-    RecordingResponse => "recording_response" {
-        source: String,
-        recording_report: String,
-        property: String,
-        grounding: Json,
-        work_limit: Option<String>,
-    },
+    RecordingResponse => "recording_response" (RecordingResponseArguments<'static>),
     #[cfg(feature = "model-session-study")]
-    RecordingContinuation => "recording_continuation" {
-        source: String,
-        recording_report: String,
-        property: String,
-        grounding: Json,
-        trigger: u32,
-        work_limit: Option<String>,
-    },
+    RecordingContinuation => "recording_continuation" (RecordingContinuationArguments<'static>),
     ShortenLoop => "shorten_loop" (model_workbench_protocol::wire::replay::ShortenLoopArguments<'static>),
     ReplayDiagram => "replay_diagram" (model_workbench_protocol::wire::replay::ReplayDiagramArguments<'static>),
     Replay => "replay" (model_workbench_protocol::wire::replay::ReplayArguments<'static>),
@@ -107,21 +89,6 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
         return Err(bad("request records must be JSON objects"));
     }
     serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
-}
-
-#[cfg(any(test, feature = "model-session-study"))]
-pub(super) fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
-    value
-        .map(|value| {
-            let parsed = value
-                .parse::<u64>()
-                .map_err(|_| bad("work_limit requires a decimal u64 string"))?;
-            if parsed.to_string() != value {
-                return Err(bad("work_limit requires a canonical decimal u64 string"));
-            }
-            Ok(parsed)
-        })
-        .transpose()
 }
 
 #[cfg(test)]

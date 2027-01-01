@@ -1,15 +1,9 @@
 //! Check original observation bytes using the same bounded engines as the CLI.
 use crate::{Diagnostic, DiagnosticKind, Document};
-use model_workbench_protocol::recording::{RECORDING_CHECK_BYTE_LIMIT, SavedRecordingCheck};
-use serde::Deserialize;
+use model_workbench_protocol::recording::{
+    MappingKind, RECORDING_CHECK_BYTE_LIMIT, SavedRecordingCheck,
+};
 use serde_json::Value as Json;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum MappingKind {
-    Observation,
-    Operation,
-}
 
 pub(super) fn execute(
     document: &Document,

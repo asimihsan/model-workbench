@@ -15,6 +15,10 @@ use model_workbench_protocol::wire::observation::COVERAGE_PRESENTATION;
 use model_workbench_protocol::wire::observation::{
     INSPECT_PROPERTY_PRESENTATION, ObservationArguments,
 };
+#[cfg(feature = "model-session-study")]
+use model_workbench_protocol::wire::recording::{
+    CheckRecordingArguments, RecordingContinuationArguments, RecordingResponseArguments,
+};
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
 use serde_json::{Value as Json, json};
@@ -47,8 +51,6 @@ pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
 mod request;
-#[cfg(any(test, feature = "model-session-study"))]
-use request::limit;
 pub use request::{OPERATIONS, Operation};
 use request::{Request, decode_request};
 mod response;
@@ -338,51 +340,54 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             });
         }
         #[cfg(feature = "model-session-study")]
-        Request::CheckRecording {
+        Request::CheckRecording(CheckRecordingArguments {
             source,
             scenario,
             mapping_kind,
             mapping,
             recording,
             work_limit,
-        } => recording_check::execute(
+        }) => recording_check::execute(
             session.document(&source)?,
             &scenario,
             mapping_kind,
             &mapping,
             &recording,
-            limit(work_limit)?.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+            work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
         ),
         #[cfg(feature = "model-session-study")]
-        Request::RecordingResponse {
+        Request::RecordingResponse(RecordingResponseArguments {
             source,
             recording_report,
             property,
             grounding,
             work_limit,
-        } => recording_response::execute(
+        }) => recording_response::execute(
             session.document(&source)?,
             &recording_report,
             &property,
             grounding,
-            limit(work_limit)?.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+            work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
         ),
         #[cfg(feature = "model-session-study")]
-        Request::RecordingContinuation {
-            source,
-            recording_report,
-            property,
-            grounding,
+        Request::RecordingContinuation(RecordingContinuationArguments {
+            response:
+                RecordingResponseArguments {
+                    source,
+                    recording_report,
+                    property,
+                    grounding,
+                    work_limit,
+                },
             trigger,
-            work_limit,
-        } => recording_response::continue_response(
+        }) => recording_response::continue_response(
             session.document(&source)?,
             &recording_report,
             &property,
             grounding,
             trigger,
             &crate::ReplayOptions {
-                work_limit: limit(work_limit)?,
+                work_limit: work_limit.map(|units| units.0),
                 storage,
             },
         ),
@@ -443,7 +448,12 @@ mod tests {
     #[test]
     fn wire_preserves_all_u64_digits() {
         for value in [0, (1u64 << 53) - 1, 1u64 << 53, (1u64 << 53) + 1, u64::MAX] {
-            assert_eq!(limit(Some(value.to_string())).unwrap(), Some(value));
+            assert_eq!(
+                serde_json::from_value::<crate::WorkUnits>(json!(value.to_string()))
+                    .unwrap()
+                    .0,
+                value
+            );
             let stats = crate::Stats {
                 work: value,
                 structural_work: value,
@@ -462,7 +472,7 @@ mod tests {
             }
         }
         for invalid in ["-1", "+1", "01", "18446744073709551616", "", "1.0"] {
-            assert!(limit(Some(invalid.into())).is_err());
+            assert!(serde_json::from_value::<crate::WorkUnits>(json!(invalid)).is_err());
         }
     }
 }

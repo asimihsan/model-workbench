@@ -26,13 +26,7 @@ pub struct ConformanceInventory<'a> {
     pub recordings: Vec<RecordingEvidence>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum MappingKind {
-    Observation,
-    Operation,
-}
+pub use crate::recording::MappingKind;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]

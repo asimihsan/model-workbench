@@ -78,6 +78,7 @@ wire-observation-request
 wire-ordinary-check-reply
 wire-pending-coverage-reply
 wire-property-influence-reply
+wire-recording-request
 wire-reduced-check-reply
 wire-reduction-plan-reply
 wire-reduction-request

@@ -22,6 +22,14 @@ pub const EXPECTED_OBSERVATION_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum MappingKind {
+    Observation,
+    Operation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum MappingSchema {
     #[serde(rename = "model-workbench/observation-mapping/v1")]
     V1,
