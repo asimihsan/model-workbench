@@ -9,7 +9,7 @@ declare global {
   interface Document {
     readonly modelContext?: {
       getTools(): Promise<BrowserTool[]>;
-      executeTool(tool: BrowserTool, args: VerifiedCheckToolArguments): Promise<unknown>;
+      executeTool(tool: BrowserTool, args: unknown): Promise<unknown>;
     };
   }
 }
@@ -64,8 +64,9 @@ export async function checkSummary(page: Page, source: string) {
         }
       };
       try {
-        const raw = await api.executeTool(tool, {source, scenario:"fifo", property:"ConvergedWhenQuiescent",
-          solver:"auto", work_limit:"5000000"});
+        const request = {source, scenario:"fifo", property:"ConvergedWhenQuiescent",
+          solver:"auto", work_limit:"5000000"} satisfies VerifiedCheckToolArguments;
+        const raw = await api.executeTool(tool, request);
         const result: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
         if (!record(result) || typeof result["status"] !== "string") throw Error("Invalid verified check response");
         if (result["status"] !== "execution_error") accepted.push([field, result["status"], reportedResult(result)?.["verdict"]]);
