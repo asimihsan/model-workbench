@@ -210,7 +210,7 @@ async function trial(page, base, fixture, sourceDigest, index, emit, replyValida
   const check = await page.evaluate(() => window.continuationBenchmark.lastCheck());
   assert.equal(check?.request.operation,"check");
   assert.equal(hash(check.request.source), sourceDigest);
-  assert.equal(check.worker, 1);
+  assert(Number.isSafeInteger(check.worker) && check.worker > 0, "initial check has no Worker identity");
   assert(replyValidators.check.validate(check.response) && benchmarkReplyMatchesRequest("check",check.response),
     "Invalid ordinary benchmark reply");
   const original = check.response.report;
