@@ -4,6 +4,6 @@ set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
-mise run web:stage-runtime -- "$temporary"
+bash mise-tasks/web/stage-runtime "$temporary"
 bash mise-tasks/contracts/wire-inventory > "$temporary/wire-operations.json"
-WORKBENCH_RUNTIME_DIR="$temporary" node --test scripts/webmcp-*.test.mjs
+WORKBENCH_RUNTIME_DIR="$temporary" node --test scripts/webmcp-*.test.mjs scripts/webmcp-*.test.mts

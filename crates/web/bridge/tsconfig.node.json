@@ -4,5 +4,5 @@
     "lib": ["ES2023"],
     "types": ["node"]
   },
-  "include": ["*.mts"]
+  "include": ["*.mts", "../../../scripts/webmcp-summary.test.mts"]
 }
