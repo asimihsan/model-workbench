@@ -64,6 +64,15 @@ for row in "${families[@]}"; do
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit --allowJs --checkJs "${sources[@]}"
+# Lesson smoke tests run in Node and serialize their callbacks to the browser.
+cat > "$working/lessons-tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.playwright.json",
+  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
+  "files": ["../../scripts/site-lesson-receipts.mts"]
+}
+JSON
+node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
 # Keep Node types out of the separate browser transport source check above.
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \

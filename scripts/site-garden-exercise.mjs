@@ -1,4 +1,4 @@
-import {refreshLessonSummaries} from "./site-lesson-receipts.mjs";
+import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 

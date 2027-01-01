@@ -1,4 +1,4 @@
-import {rejectUnboundLesson} from "./site-lesson-receipts.mjs";
+import {rejectUnboundLesson} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 

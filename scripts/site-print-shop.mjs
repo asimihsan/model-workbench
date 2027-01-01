@@ -1,4 +1,4 @@
-import {refreshLessonSummaries} from "./site-lesson-receipts.mjs";
+import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 
 export async function investigatePrintShop(page,expect,origin,mount) {

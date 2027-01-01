@@ -1,4 +1,4 @@
-import {rejectUnboundLesson,refreshLessonSummaries} from "./site-lesson-receipts.mjs";
+import {rejectUnboundLesson,refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 export async function investigateBundle(page,expect) {
   await expect(page.locator("#can-you-reuse-a-trace-after-adding-a-release")).toHaveCount(1);
