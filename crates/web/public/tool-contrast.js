@@ -1,5 +1,13 @@
 import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evidence-checks.js";
 
+/** @typedef {import("./contrast-request.mjs").ContrastRequest} ContrastRequest */
+/** @typedef {Extract<import("./contrast-reply.mjs").ContrastReply, {ok: true}>["report"]} ContrastReport */
+/** @typedef {ContrastReport["baseline"] | ContrastReport["alternative"]} Side */
+/** @typedef {NonNullable<Side["replay"]>} Replay */
+/** @typedef {NonNullable<ContrastReport["selected_state"]>} SelectedState */
+/** @typedef {{matches_observations(observables: string, assessment: string, calls?: number): boolean}} ObservationVerifier */
+
+/** @param {Replay | null} replay @param {ContrastReport} report @param {string} scenario */
 function replayMatchesSide(replay, report, scenario) {
   if (!record(replay) || replay.status !== "verified" || !paid(replay.work,report.work) ||
       !Number.isSafeInteger(replay.calls) || replay.calls < 0) return false;
@@ -9,10 +17,11 @@ function replayMatchesSide(replay, report, scenario) {
     const payload = tracePayload(replay.trace);
     return payload.source_sha256 === report.source_sha256 && payload.scenario === scenario &&
       payload.property === report.property && sameJson(payload.lasso ?? null,replay.lasso) &&
-      Array.isArray(payload.witness.steps) && payload.witness.steps.length === replay.calls;
+      record(payload.witness) && Array.isArray(payload.witness.steps) && payload.witness.steps.length === replay.calls;
   } catch { return false; }
 }
 
+/** @param {Side} side @param {string} scenario @param {ContrastReport} report @param {string | null} [supplied] */
 function sideMatches(side, scenario, report, supplied) {
   if (!record(side)) return false;
   const {search_status:status, result, replay} = side;
@@ -38,6 +47,7 @@ function sideMatches(side, scenario, report, supplied) {
 
 // The finite trace reader also accepts positional records. Use the typed
 // replay's field order for those records, never object insertion order.
+/** @param {unknown} raw @param {unknown} typed @returns {boolean} */
 function traceValueMatches(raw, typed) {
   if (Array.isArray(raw) && record(typed)) {
     const fields = "sort" in typed ? ["sort","name"] : "kind" in typed ? ["kind","value"] : ["name","value"];
@@ -51,31 +61,41 @@ function traceValueMatches(raw, typed) {
   return raw === typed;
 }
 
+/** @param {SelectedState} selected @param {Replay} replay */
 function selectedTraceMatches(selected, replay) {
   if (replay.trace_omitted) return true;
-  const {initial,steps} = tracePayload(replay.trace).witness;
+  if (typeof replay.trace !== "string") return false;
+  const witness = tracePayload(replay.trace).witness;
+  if (!record(witness) || !Array.isArray(witness.steps)) return false;
+  const {initial,steps} = witness;
+  /** @type {unknown} */
   const step = steps[selected.state-1];
-  const [action,args,destination] = Array.isArray(step) ? step :
-    [step?.action,step?.arguments,step?.destination];
+  const [action,args,destination] = Array.isArray(step) ? step : record(step) ?
+    [step.action,step.arguments,step.destination] : [];
   return (selected.baseline_omitted || traceValueMatches(selected.state ? destination : initial,selected.baseline)) &&
     (!selected.state || selected.incoming_call_omitted ||
-      (action === selected.incoming_call.action && traceValueMatches(args,selected.incoming_call.arguments)));
+      (selected.incoming_call !== null && action === selected.incoming_call.action &&
+        traceValueMatches(args,selected.incoming_call.arguments)));
 }
 
+/** @param {ContrastRequest} request @param {ContrastReport} report @param {string} sourceHash */
 function contrastSelectionMatches(request, report, sourceHash) {
   if (request.instance !== undefined) {
-    const pin = JSON.parse(request.instance).payload;
-    if (request.mode !== "fairness" || pin.source_sha256 !== sourceHash ||
-        !sameJson(pin.instance,report.instance)) return false;
+    if (request.mode !== "fairness" || typeof request.instance !== "string") return false;
+    /** @type {unknown} */
+    const envelope = JSON.parse(request.instance);
+    if (!record(envelope) || !record(envelope.payload) || !record(envelope.payload.instance)) return false;
+    const {instance} = envelope.payload;
+    if (envelope.payload.source_sha256 !== sourceHash || !sameJson(instance,report.instance)) return false;
     for (const side of [report.baseline,report.alternative]) {
       // Selection bindings describe scenario declarations, which may be
       // partial. The assumption inspection carries the complete assignment.
       if (side.assumptions === null ? report.status === "complete" :
-          !sameJson(side.assumptions.instance,pin.instance)) return false;
-      if (side.result && !sameJson(side.result.selection.scope,pin.instance.scope)) return false;
+          !sameJson(side.assumptions.instance,instance)) return false;
+      if (side.result && !sameJson(side.result.selection.scope,instance.scope)) return false;
       if (side.replay?.trace) {
         const payload = tracePayload(side.replay.trace);
-        if (!sameJson(payload.bindings,pin.instance.bindings)) return false;
+        if (!sameJson(payload.bindings,instance.bindings)) return false;
       }
     }
   } else if (report.instance !== null) return false;
@@ -92,8 +112,9 @@ function contrastSelectionMatches(request, report, sourceHash) {
   if (selected.baseline_omitted ? selected.baseline !== null : !Array.isArray(selected.baseline)) return false;
   if (selected.difference !== null && selected.difference.state !== request.state) return false;
   const path = report.assessment?.path;
-  if (selected.difference !== null && (!Number.isSafeInteger(path?.first_different_state) ||
-      path.first_different_state < 0 || path.first_different_state > request.state)) return false;
+  const firstDifferentState = path?.first_different_state;
+  if (selected.difference !== null && (typeof firstDifferentState !== "number" ||
+      !Number.isSafeInteger(firstDifferentState) || firstDifferentState < 0 || firstDifferentState > request.state)) return false;
   if (path?.first_different_state === request.state && !sameJson(path.first_difference,selected.difference)) return false;
   const reached = selected.alternative_reached;
   if (path === undefined) {
@@ -104,7 +125,7 @@ function contrastSelectionMatches(request, report, sourceHash) {
         path.completed_steps > replay.calls) return false;
     switch (path.status) {
       case "blocked":
-        if (path.blocked_step.call !== path.completed_steps+1 ||
+        if (!path.blocked_step || path.blocked_step.call !== path.completed_steps+1 ||
             reached !== (request.state < path.blocked_step.call)) return false;
         break;
       case "completed":
@@ -125,6 +146,7 @@ function contrastSelectionMatches(request, report, sourceHash) {
     typeof selected.incoming_call?.action === "string" && Array.isArray(selected.incoming_call.arguments);
 }
 
+/** @param {ContrastReport} report */
 function blockedCallMatches(report) {
   const {status,disposition,path} = report.assessment;
   const blocked = path?.blocked_step;
@@ -132,6 +154,7 @@ function blockedCallMatches(report) {
   const replay = report.baseline.replay;
   const index = path.completed_steps;
   const property = report.assessment.property;
+  if (!blocked || !replay || !property) return false;
   const failure = property.first_false_state;
   if (replay.lasso == null) {
     if (!Object.hasOwn(property,"first_false_state") || Object.hasOwn(property,"trigger")) return false;
@@ -145,11 +168,21 @@ function blockedCallMatches(report) {
       blocked.source_state !== index || blocked.call !== index+1 ||
       typeof blocked.action !== "string" || !Array.isArray(blocked.arguments)) return false;
   if (replay.trace_omitted) return true;
-  const step = tracePayload(replay.trace).witness.steps[index];
-  const [action,args] = Array.isArray(step) ? step : [step.action,step.arguments];
+  if (typeof replay.trace !== "string") return false;
+  const witness = tracePayload(replay.trace).witness;
+  if (!record(witness) || !Array.isArray(witness.steps)) return false;
+  /** @type {unknown} */
+  const step = witness.steps[index];
+  const [action,args] = Array.isArray(step) ? step : record(step) ? [step.action,step.arguments] : [];
   return action === blocked.action && traceValueMatches(args,blocked.arguments);
 }
 
+/**
+ * @param {ContrastRequest} request
+ * @param {ContrastReport} report
+ * @param {string} sourceHash
+ * @param {ObservationVerifier} [session]
+ */
 export function contrastMatches(request, report, sourceHash, session) {
   if (report.kind !== "contrast" || report.source_sha256 !== sourceHash ||
       report.mode !== request.mode || report.property !== request.property ||
@@ -164,7 +197,7 @@ export function contrastMatches(request, report, sourceHash, session) {
       const calls = report.baseline.replay?.calls;
       if (request.mode !== "behavior" ||
           (calls !== undefined && (!Number.isSafeInteger(calls) || calls < 0 || calls > 4294967295)) ||
-          !session.matches_observations(JSON.stringify(request.observables),
+          !session?.matches_observations(JSON.stringify(request.observables),
             JSON.stringify(report.assessment),calls)) return false;
     } else if (report.assessment?.observations !== undefined) return false;
   } catch { return false; }
@@ -176,7 +209,7 @@ export function contrastMatches(request, report, sourceHash, session) {
     report.baseline.result?.outcome === "holds";
   if (status !== "complete") return report.status !== "complete" &&
     ["unstarted","cutoff","error"].includes(status) && disposition === null;
-  return report.baseline.replay?.status === "verified" && record(path) &&
+  return report.baseline.replay?.status === "verified" && record(path) && disposition !== null &&
     ["initial_rejected","blocked","loop_open","trigger_absent","response_seen",
       "excluded_by_fairness","survives","no_violation_on_path"].includes(disposition);
 }

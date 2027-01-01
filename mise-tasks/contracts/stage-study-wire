@@ -51,6 +51,7 @@ evidence_sources=(
   tool-fairness-evidence.js
   tool-continuation-evidence.js
   tool-recording-evidence.js
+  tool-contrast.js
 )
 sources=("$working/wire-operation-types.mts")
 for module in "${evidence_sources[@]}"; do
