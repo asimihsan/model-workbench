@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import {createRequire} from "node:module";
 import os from "node:os";
 import path from "node:path";
-import {guidedJourney, observeWorker, workspaceJourney} from "./rollback-benchmark-page.mjs";
+import {guidedJourney, observeWorker, workspaceJourney} from "./rollback-benchmark-page.mts";
 import {serveSite} from "./site-server.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
@@ -92,7 +92,7 @@ const environment = {
   sameWorkerBytes:engineFiles.every(name => base.assets[name] === candidate.assets[name]),
   modelSha256:sha256(base.source),
   harness:await digestAt(new URL(import.meta.url)),
-  pageHarness:await digestAt(new URL("./rollback-benchmark-page.mjs", import.meta.url)),
+  pageHarness:await digestAt(new URL("./rollback-benchmark-page.mts", import.meta.url)),
   server:await digestAt(new URL("./site-server.mjs", import.meta.url)),
   cpu:os.cpus()[0].model, cores:os.availableParallelism(), os:os.release(), node:process.version,
   playwright:require("@playwright/test/package.json").version,

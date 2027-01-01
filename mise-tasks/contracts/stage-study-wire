@@ -118,6 +118,7 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
+    "../../scripts/bench-rollback.mts",
     "../../scripts/check-safety-orbit-study.mts",
     "../../scripts/safety-orbit-study-sample.test.mts",
     "../../crates/web/bridge/benchmarks/capacity.mts",

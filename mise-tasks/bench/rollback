@@ -5,4 +5,4 @@ if (( $# != 3 )); then
   echo "Usage: mise run bench:rollback -- SITE_DIRECTORY FULL_REVISION NEW_RESULTS_FILE" >&2
   exit 2
 fi
-exec node "${MISE_PROJECT_ROOT:?}/scripts/bench-rollback.mjs" "$@"
+exec node "${MISE_PROJECT_ROOT:?}/scripts/bench-rollback.mts" "$@"
