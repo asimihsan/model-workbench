@@ -143,6 +143,7 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
     serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
 }
 
+#[cfg(any(test, feature = "model-session-study"))]
 pub(super) fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
     value
         .map(|value| {

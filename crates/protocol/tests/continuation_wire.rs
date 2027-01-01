@@ -98,3 +98,39 @@ fn exported_request_uses_a_bounded_limit_and_typed_selected_step() {
     );
     assert_eq!(defs["Step"]["additionalProperties"], false);
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn reply_schema_preserves_the_choice_cap_and_only_fair_failure_has_a_trace() {
+    let entry = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-continuation-reply")
+        .unwrap();
+    let root: Value = serde_json::from_slice(&entry.bytes().unwrap()).unwrap();
+    let branches = root["$defs"]["ContinuationReport"]["oneOf"]
+        .as_array()
+        .unwrap();
+    assert_eq!(branches.len(), 7);
+    assert_eq!(branches[0]["properties"]["choices"]["maxItems"], 64);
+    let expected = [
+        ("disabled", "null"),
+        ("not_yet_triggered", "null"),
+        ("discharged", "null"),
+        ("no_fair_failure", "null"),
+        ("fair_failure", "string"),
+        ("cutoff", "null"),
+    ];
+    for (branch, (outcome, trace_type)) in branches[1..].iter().zip(expected) {
+        assert_eq!(branch["properties"]["outcome"]["const"], outcome);
+        assert_eq!(branch["properties"]["failure_trace"]["type"], trace_type);
+        assert_eq!(branch["properties"]["selected"]["$ref"], "#/$defs/Step");
+        assert_eq!(branch["additionalProperties"], false);
+        assert!(branch.get("unevaluatedProperties").is_none());
+        assert!(
+            branch["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("failure_trace"))
+        );
+    }
+}

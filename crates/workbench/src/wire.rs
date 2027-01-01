@@ -5,7 +5,7 @@ use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
-use model_workbench_protocol::wire::continuation::ContinuationArguments;
+use model_workbench_protocol::wire::continuation::CONTINUATION_PRESENTATION;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
     RelaxFairnessArguments,
@@ -40,8 +40,10 @@ pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
 mod request;
+#[cfg(any(test, feature = "model-session-study"))]
+use request::limit;
 pub use request::{OPERATIONS, Operation};
-use request::{Request, decode_request, limit};
+use request::{Request, decode_request};
 mod response;
 use response::{EngineReport, WireFailure};
 mod session;
@@ -65,7 +67,7 @@ pub fn execute_json(request: &str) -> String {
 
 fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFailure> {
     let storage = session.storage;
-    match decode_request(request)? {
+    let report: Result<Json, Diagnostic> = match decode_request(request)? {
         Request::ResolveBundle { entry, bundle } => {
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
@@ -298,34 +300,12 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 receipt: model_workbench_protocol::wire::contrast::CONTRAST_PRESENTATION,
             });
         }
-        Request::Continuation(ContinuationArguments {
-            source,
-            scenario,
-            property,
-            instance,
-            trace,
-            through,
-            command,
-            work_limit,
-        }) => {
-            let document = session.document(&source)?;
-            let instance = crate::decode_instance(document, instance.as_bytes())
-                .map_err(crate::trace::replay_input)?;
-            continuation::execute(
-                document,
-                &crate::TemporalBranchPoint {
-                    trace: trace.as_bytes(),
-                    scenario: &scenario,
-                    property: &property,
-                    instance: &instance,
-                    through: through as usize,
-                },
-                command,
-                &crate::ReplayOptions {
-                    work_limit: work_limit.map(|limit| limit.0),
-                    storage,
-                },
-            )
+        Request::Continuation(request) => {
+            let report = continuation::execute(session, request)?;
+            return Ok(EngineReport::Json {
+                report: response::canonical_report(report)?,
+                receipt: CONTINUATION_PRESENTATION,
+            });
         }
         #[cfg(feature = "model-session-study")]
         Request::CheckRecording {
@@ -389,12 +369,13 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             let report = replay::diagram(session, request)?;
             return Ok(EngineReport::ReplayDiagram(report));
         }
-    }
-    .map(|report| {
-        let receipt = response::requires_presentation(&report);
-        EngineReport::Json { report, receipt }
-    })
-    .map_err(WireFailure::from)
+    };
+    report
+        .map(|report| {
+            let receipt = response::requires_presentation(&report);
+            EngineReport::Json { report, receipt }
+        })
+        .map_err(WireFailure::from)
 }
 fn check_options(options: WireCheckOptions, storage: crate::StorageMode) -> CheckOptions {
     use model_workbench_protocol::check::v2::ExecutionMode;

@@ -9,6 +9,9 @@ use crate::{
     strict_json::{Strict, binding_shapes},
 };
 
+mod reply;
+pub use reply::*;
+
 /// Maximum number of exact destinations returned by one request.
 pub const CONTINUATION_CHOICE_LIMIT: usize = 64;
 

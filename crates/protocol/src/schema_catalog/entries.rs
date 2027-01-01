@@ -433,8 +433,15 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-continuation-reply",
+        crate::wire::continuation::reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-continuation-request",
-        for_deserialize::<crate::wire::continuation::ContinuationRequest<'static>>,
+        crate::wire::continuation::request_schema,
         Deserialize,
         Native,
         false
