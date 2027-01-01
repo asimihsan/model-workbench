@@ -52,7 +52,8 @@ function route(path) {
   const [, index, file] = profile;
   if (file === "") return ["text/html", '<meta charset="utf-8"><title>Fairness contract fixture</title>'];
   if (file === "browser-fairness-fixture.mjs") return ["text/javascript", harness];
-  if (!/^(?:pkg\/)?[\w-]+\.(?:js|wasm)$/.test(file)) return;
+  // Serve the same generated validators the packaged Worker imports in production.
+  if (!/^(?:pkg\/|check-bindings\/)?[\w-]+\.(?:m?js|wasm)$/.test(file)) return;
   const bytes = packageAsset(Number(index), file);
   if (bytes) return [file.endsWith(".wasm") ? "application/wasm" : "text/javascript", bytes];
 }
