@@ -1,75 +1,10 @@
+import {registerShorteningCases} from "./browser-shorten-cases.mts";
 import {registerArtifactCases} from "./browser-artifact-cases.mts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
-  test("shorten the Fair Lock loop without replacing the seven-step witness", async ({page}) => {
-    await page.setViewportSize({width:390,height:844});
-    await ready(page,"/nested/workbench/?example=fair-lock");
-    await run(page,"violation");
-    await page.locator("#step-index").fill("6");
-    await page.locator("#step-index").press("Tab");
-    const shorten = page.getByRole("button",{name:"Shorten repeated loop"});
-    await shorten.click();
-    const panel=page.locator(".replay-diagram");
-    await expect(panel).toContainText("Reduced 7 steps to 4");
-    await expect(panel).toContainText("A shorter path may exist");
-    await expect(page.locator("#step-index")).toHaveValue("6");
-    const capture=async (button,filename)=>{
-      const download=page.waitForEvent("download");
-      await button.click();
-      const file=await download;
-      if(filename) expect(file.suggestedFilename()).toBe(filename);
-      return readFileSync(await file.path(),"utf8");
-    };
-    const trace=await capture(panel.getByRole("button",{name:"Save shorter trace"}),"shorter.trace.json");
-    await page.locator(".advanced summary").click();
-    const original=JSON.parse(await capture(page.locator("#save-trace"))).payload;
-    const kept=JSON.parse(trace).payload;
-    expect(original.witness.steps.length).toBe(7);
-    expect(kept).toEqual({...original,witness:{...original.witness,steps:original.witness.steps.slice(0,4)}});
-    await page.locator("#trace-file").setInputFiles({name:"shorter.trace.json",mimeType:"application/json",buffer:Buffer.from(trace)});
-    await expect(page.locator("#stale-result")).toBeVisible();
-    await expect(panel).toHaveCount(0);
-    await page.locator("#replay").click();
-    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
-    await expect(page.locator("#check-evidence")).toBeFocused({timeout:2000});
-    await expect(page.locator("#verdict")).toBeInViewport({ratio:1});
-    await shorten.click();
-    await expect(panel).toContainText("No exact loop repetition found");
-    await expect(panel.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
-  });
-
-  test("loop shortening limits the final tool result without double escaping", async ({page}) => {
-    await ready(page,"/nested/workbench/?example=fair-lock");
-    const results=await page.evaluate(async()=>{
-      const {executeTool}=await import("./webmcp.js");
-      const source=await (await fetch("./examples/fair-lock/fair_lock.model")).text();
-      const work_limit="5000000";
-      const checked=await executeTool("check_verified",{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit});
-      const encoder=new TextEncoder();
-      const measure=async copies=>{
-        const trace=JSON.parse(checked.report.trace);
-        const steps=trace.payload.witness.steps;
-        const period=steps.slice(1,4);
-        steps.splice(1,0,...Array(copies).fill(period).flat());
-        trace.payload.lasso.loop_start+=copies*period.length;
-        const hash=await crypto.subtle.digest("SHA-256",encoder.encode(JSON.stringify(trace.payload)));
-        trace.sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
-        const result=await executeTool("shorten_loop",{source,trace:JSON.stringify(trace),work_limit});
-        return {status:result.status,bytes:encoder.encode(JSON.stringify(result)).length,
-          steps:result.report?.outcome?.retained_steps};
-      };
-      return [await measure(30),await measure(41),await measure(42)];
-    });
-    expect(results[0]).toMatchObject({status:"shortened",steps:94});
-    expect(results[0].bytes).toBeLessThanOrEqual(65536);
-    expect(results[1]).toMatchObject({status:"shortened",steps:127});
-    expect(results[1].bytes).toBeGreaterThan(65000);
-    expect(results[1].bytes).toBeLessThanOrEqual(65536);
-    expect(results[2].status).toBe("output_limit");
-  });
-
+  registerShorteningCases({test, expect, ready, run});
   registerArtifactCases({test, expect, ready, run});
 
   test("late sticky navigation measurement keeps the focused lease guide readable", async ({page}) => {
