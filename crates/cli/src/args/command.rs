@@ -22,7 +22,7 @@ commands! {
         before: PathBuf,
         after: PathBuf,
     },
-    Bundle(crate::bundle::Request),
+    Bundle(crate::bundle::Arguments),
     Check(crate::check::Request),
     VerifiedCheck(crate::check::versioned::Request),
     #[cfg(feature = "behavioral-reduction-study")]

@@ -101,13 +101,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "bundle",
-        available: true,
-        about: "Resolve a model bundle entry",
-        forms: &["model-workbench bundle MANIFEST ENTRY"],
-        notes: &[],
-    },
-    Topic {
         name: "replay-refinement",
         available: true,
         about: "Verify saved refinement evidence",
@@ -265,9 +258,10 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 3] {
+pub(crate) fn library_commands() -> [clap::Command; 4] {
     [
         crate::args::check::Arguments::command(),
+        crate::bundle::Arguments::command(),
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]

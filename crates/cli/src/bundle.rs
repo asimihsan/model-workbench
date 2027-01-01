@@ -1,24 +1,32 @@
-use std::{ffi::OsString, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
+
+use clap::Parser;
 
 use model_workbench::{BUNDLE_MANIFEST_BYTE_LIMIT, BundleManifest, Diagnostic, DiagnosticKind};
 
-use crate::{args, files, output_error};
+use crate::{files, output_error};
 
-pub(crate) struct Request {
+#[derive(Parser)]
+#[command(
+    name = "bundle",
+    bin_name = "model-workbench bundle",
+    about = "Resolve a model bundle entry",
+    after_long_help = concat!(
+        "Print the selected model, with its dependencies, to standard output.\n\n",
+        "Examples:\n  model-workbench bundle examples/rollback/releases.bundle.json \\\n",
+        "    deployment"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Source bundle manifest to read.
+    #[arg(value_name = "MANIFEST")]
     path: PathBuf,
+    /// Entry to resolve, including its dependencies.
+    #[arg(value_name = "ENTRY")]
     entry: String,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let path = args::required(&mut args, "MANIFEST")?.into();
-    let entry = args::text(&mut args, "ENTRY")?;
-    if args.next().is_some() {
-        return Err(args::input("bundle accepts one manifest and one entry"));
-    }
-    Ok(Request { path, entry })
-}
-
-pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+pub(crate) fn run(out: &mut impl Write, request: Arguments) -> Result<u8, Diagnostic> {
     let bytes = files::read(
         &request.path,
         BUNDLE_MANIFEST_BYTE_LIMIT,

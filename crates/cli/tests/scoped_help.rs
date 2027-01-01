@@ -18,7 +18,7 @@ fn each_public_command_explains_itself_without_opening_inputs() {
         ("replay-refinement", "EVIDENCE"),
         ("replay-proof", "--phase"),
         ("replay", "--explain-guards"),
-        ("bundle", "MANIFEST ENTRY"),
+        ("bundle", "<MANIFEST> <ENTRY>"),
         ("quality", "MODEL MANIFEST"),
         ("inspect-property", "--influence"),
         ("fairness", "--reuse-graph"),

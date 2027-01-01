@@ -3,6 +3,7 @@ use std::{fs, path::Path, process::Command};
 const CLI: &str = env!("CARGO_BIN_EXE_model-workbench");
 const LOCK: &str = "examples/fair-lock/fair_lock.model";
 const ROLLBACK: &str = "examples/rollback/rollback.model";
+const BUNDLE_MANIFEST: &str = "examples/rollback/releases.bundle.json";
 const TRACE: &str = "waiting trace.json";
 
 struct Example {
@@ -79,10 +80,20 @@ const COMPARE: &[Example] = &[Example {
     creates: None,
 }];
 
-const COVERED: &[(&str, &[Example])] =
-    &[("check", CHECK), ("replay", REPLAY), ("compare", COMPARE)];
+const BUNDLE: &[Example] = &[Example {
+    args: &["bundle", BUNDLE_MANIFEST, "deployment"],
+    status: 0,
+    marker: "// model-workbench bundle v1 ",
+    creates: None,
+}];
+
+const COVERED: &[(&str, &[Example])] = &[
+    ("check", CHECK),
+    ("replay", REPLAY),
+    ("compare", COMPARE),
+    ("bundle", BUNDLE),
+];
 const PENDING: &[&str] = &[
-    "bundle",
     "check-recording",
     "compare-runs",
     "contrast",
@@ -167,7 +178,7 @@ fn run(dir: &Path, args: &[String], case: &Example) -> Result<(), String> {
 fn covered_examples_run_as_printed() {
     let dir = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for fixture in [LOCK, ROLLBACK] {
+    for fixture in [LOCK, ROLLBACK, BUNDLE_MANIFEST] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(root.join(fixture), destination).unwrap();

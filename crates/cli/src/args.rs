@@ -38,7 +38,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("enumerate") => crate::enumeration::parse(args).map(Command::Enumerate),
         Some("replay-proof") => crate::proof_replay::parse(args).map(Command::ReplayProof),
         Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
-        Some("bundle") => crate::bundle::parse(args).map(Command::Bundle),
         Some("refine") => crate::refinement::parse(args).map(Command::Refine),
         Some("replay-refinement") => {
             crate::refinement::parse_replay(args).map(Command::ReplayRefinement)

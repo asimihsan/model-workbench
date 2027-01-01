@@ -57,6 +57,9 @@ fn main() -> ExitCode {
     let name = arguments.first().and_then(|name| name.to_str());
     let checking = name == Some("check");
     let parsed = match name {
+        Some("bundle") => {
+            bundle::Arguments::try_parse_from(arguments).map(|args| Ok(Command::Bundle(args)))
+        }
         Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("replay") => args::replay::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
