@@ -2,6 +2,10 @@
 #MISE description="Check the retained protocol schemas and deterministic bulk generation"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
+if (($# > 1)) || [[ ${1:---browser} != --browser ]]; then
+  echo 'Usage: mise run contracts:check [--browser]' >&2
+  exit 2
+fi
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
 run_exporter() {
@@ -42,7 +46,40 @@ cargo run --quiet --locked -p model-workbench-cli --example schema_oracle \
   < "$temporary/corpus.jsonl" > "$temporary/original.txt"
 node crates/web/bridge/contracts/check-projection.mjs check "$temporary/corpus.jsonl" \
   "$temporary/projected-first" "$temporary/original.txt"
-cp crates/web/bridge/contracts/{study-batch,owned-enumeration}-types.mts "$temporary/projected-first/"
+for copy in first second; do
+  node crates/web/bridge/contracts/generate-check-bindings.mjs generate \
+    "$temporary/projected-$copy" "$temporary/check-bindings-$copy"
+done
+diff -r -- "$temporary/check-bindings-first" "$temporary/check-bindings-second"
+verify_check_bindings() {
+  node crates/web/bridge/contracts/generate-check-bindings.mjs verify \
+    "$temporary/projected-$1" "$temporary/check-bindings-$1"
+}
+verify_check_bindings first
+touch "$temporary/check-bindings-second/orphan.mjs"
+if verify_check_bindings second > "$temporary/orphan.log" 2>&1 ||
+  ! grep -Fq 'missing or orphaned check binding artifact' "$temporary/orphan.log"; then
+  cat "$temporary/orphan.log" >&2
+  exit 1
+fi
+rm "$temporary/check-bindings-second/orphan.mjs"
+printf '\n' >> "$temporary/check-bindings-second/check-v2.mjs"
+if verify_check_bindings second > "$temporary/stale-check.log" 2>&1 ||
+  ! grep -Fq 'stale check binding input or artifact' "$temporary/stale-check.log"; then
+  cat "$temporary/stale-check.log" >&2
+  exit 1
+fi
+cargo test --locked -p model-workbench-protocol --test check_envelope_v2 -- \
+  standalone_check_bindings_match_native_uint32_bounds --nocapture |
+  sed -n 's/^[^{}]*SCHEMA_CASE //p' > "$temporary/portable-bounds.jsonl"
+node crates/web/bridge/contracts/check-standalone-reports.mjs "$temporary/check-bindings-first" \
+  "$temporary/corpus.jsonl" "$temporary/portable-bounds.jsonl"
+if (($#)); then
+  node crates/web/bridge/contracts/check-offline-bindings.mjs "$temporary/check-bindings-first" "$temporary/corpus.jsonl"
+fi
+cp crates/web/bridge/contracts/{check-report-types,study-batch-types}.mts "$temporary/check-bindings-first/"
+cp crates/web/bridge/contracts/owned-enumeration-types.mts "$temporary/projected-first/"
 node crates/web/bridge/node_modules/typescript/bin/tsc --strict --exactOptionalPropertyTypes \
   --noUncheckedIndexedAccess --noEmit --module NodeNext \
-  "$temporary/projected-first/"{study-batch,owned-enumeration}-types.mts
+  "$temporary/check-bindings-first/"{check-report-types,study-batch-types}.mts \
+  "$temporary/projected-first/owned-enumeration-types.mts"

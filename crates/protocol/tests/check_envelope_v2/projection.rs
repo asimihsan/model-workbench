@@ -1,5 +1,5 @@
 use super::{batch, generated_batch, pinned_report, projection_case, single, streamed};
-use model_workbench_protocol::check::v2::Envelope;
+use model_workbench_protocol::check::v2::{Envelope, Report};
 use serde_json::{Value, json};
 
 #[test]
@@ -136,4 +136,26 @@ fn projection_controls_cover_check_branches_and_selected_filters() {
         false,
         false,
     );
+}
+
+#[test]
+fn standalone_check_bindings_match_native_uint32_bounds() {
+    for (actions, accepted) in [
+        (json!(0), true),
+        (json!(u32::MAX), true),
+        (json!(u64::from(u32::MAX) + 1), false),
+        (json!(1.5), false),
+    ] {
+        let mut single = single();
+        single["result"]["evidence"]["execution"]["direct_actions"] = actions.clone();
+        let bytes = serde_json::to_vec(&single).unwrap();
+        assert_eq!(Report::decode(&bytes).is_ok(), accepted, "{actions}");
+        projection_case("check-v2", &bytes, accepted, false);
+
+        let mut batch = batch();
+        batch["rows"][0]["result"]["evidence"]["execution"]["direct_actions"] = actions;
+        let bytes = serde_json::to_vec(&batch).unwrap();
+        assert_eq!(Envelope::decode(&bytes).is_ok(), accepted);
+        projection_case("check-all-v2", &bytes, accepted, false);
+    }
 }
