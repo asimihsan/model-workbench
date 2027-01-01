@@ -18,19 +18,6 @@ pub(crate) struct Topic {
 
 const TOPICS: &[Topic] = &[
     Topic {
-        name: "skill",
-        available: true,
-        about: "Export the embedded modeling skill",
-        forms: &[
-            "model-workbench skill show",
-            "model-workbench skill write DIR [--check | --force]",
-        ],
-        notes: &[
-            "Export the embedded modeling skill and its build manifest without network access.",
-            "--check compares the installed files without writing. --force replaces conflicting skill files.",
-        ],
-    },
-    Topic {
         name: "review",
         available: true,
         about: "Collect and verify review evidence",
@@ -86,7 +73,7 @@ fn is_help(value: &OsStr) -> bool {
 }
 
 fn is_family(name: &str) -> bool {
-    matches!(name, "review" | "skill")
+    name == "review"
 }
 
 fn form_action(form: &str) -> Option<&str> {
@@ -118,13 +105,8 @@ fn leaf(name: &str, action: &str) -> Option<Topic> {
         .forms
         .iter()
         .position(|form| form_action(form) == Some(action))?;
-    let notes = match (name, action) {
-        ("skill", "show") => &topic.notes[..1],
-        _ => topic.notes,
-    };
     Some(Topic {
         forms: &topic.forms[index..=index],
-        notes,
         ..topic
     })
 }
@@ -162,6 +144,7 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::args::fairness::Arguments::command(),
         crate::contrast::Arguments::command(),
         crate::sensitivity::Arguments::command(),
+        crate::skill::Arguments::command(),
         crate::refinement::Request::command(),
         crate::refinement::ReplayRequest::command(),
         crate::enumeration::Request::command(),

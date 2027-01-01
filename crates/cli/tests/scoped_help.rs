@@ -63,7 +63,10 @@ fn nested_and_model_help_resolve_before_file_access() {
                 ["review", "verify", flag],
                 "model-workbench review verify MODEL",
             ),
-            (["skill", "write", flag], "model-workbench skill write DIR"),
+            (
+                ["skill", "write", flag],
+                "Usage: model-workbench skill write [OPTIONS] <DIR>",
+            ),
             (
                 ["compare", "absent.model", flag],
                 "Usage: model-workbench compare",

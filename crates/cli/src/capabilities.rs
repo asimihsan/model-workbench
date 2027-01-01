@@ -48,17 +48,7 @@ pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
     }
 
     for (command, available) in help::library_commands() {
-        leaves.push(Leaf {
-            path: command.get_name().to_owned(),
-            available,
-            options: command
-                .get_arguments()
-                .filter(|argument| !argument.is_hide_set())
-                .filter_map(clap::Arg::get_long)
-                .filter(|option| *option != "help")
-                .map(|option| format!("--{option}"))
-                .collect(),
-        });
+        collect_clap_leaves(&command, None, available, &mut leaves);
     }
 
     let report = Inventory {
@@ -77,6 +67,36 @@ pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
         .map_err(|error| output_error(std::io::Error::other(error)))?;
     writeln!(out).map_err(output_error)?;
     Ok(0)
+}
+
+fn collect_clap_leaves(
+    command: &clap::Command,
+    parent: Option<&str>,
+    available: bool,
+    leaves: &mut Vec<Leaf>,
+) {
+    let name = command.get_name();
+    let path = parent.map_or_else(|| name.to_owned(), |parent| format!("{parent} {name}"));
+    if command.has_subcommands() {
+        for child in command
+            .get_subcommands()
+            .filter(|child| !child.is_hide_set())
+        {
+            collect_clap_leaves(child, Some(&path), available, leaves);
+        }
+    } else {
+        leaves.push(Leaf {
+            path,
+            available,
+            options: command
+                .get_arguments()
+                .filter(|argument| !argument.is_hide_set())
+                .filter_map(clap::Arg::get_long)
+                .filter(|option| *option != "help")
+                .map(|option| format!("--{option}"))
+                .collect(),
+        });
+    }
 }
 
 // Legacy help owns advertised long options until the corresponding parser migrates.

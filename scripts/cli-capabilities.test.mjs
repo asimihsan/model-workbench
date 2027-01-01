@@ -46,6 +46,8 @@ const coveredOptions = {
   ],
   "replay-proof": () => ["--json", "--phase", "--property", "--scenario", "--work-limit"],
   "replay-refinement": () => ["--work-limit"],
+  "skill show": () => [],
+  "skill write": () => ["--check", "--force"],
   replay: () => [
     "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
     "--lane", "--mermaid", "--shorten-loop", "--work-limit",
@@ -56,8 +58,6 @@ const pendingOptionOwners = {
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",
-  "skill show": "J38",
-  "skill write": "J38",
 };
 const routes = [
   "Bundle", "Check", "CheckAll", "CheckRecording", "Compare", "CompareRuns", "Contrast",

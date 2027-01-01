@@ -2,11 +2,11 @@
 mod directory;
 
 use std::{
-    ffi::OsString,
     io::{self, Write},
     path::{Component, Path, PathBuf},
 };
 
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use model_workbench::Diagnostic;
 use model_workbench_protocol::skill::{Manifest, Member, Schema};
 
@@ -43,38 +43,78 @@ pub(crate) enum Mode {
     Replace,
 }
 
-pub(crate) fn parse(mut flags: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    match args::text(&mut flags, "show or write")?.as_str() {
-        "show" if flags.next().is_none() => Ok(Request::Show),
-        "write" => {
-            let directory = PathBuf::from(args::required(&mut flags, "DIR")?);
-            if directory.as_os_str().is_empty()
-                || directory.as_os_str().to_string_lossy().starts_with('-')
-            {
-                return Err(args::input("skill write requires DIR before any options"));
-            }
-            if directory
-                .components()
-                .any(|part| part == Component::ParentDir)
-            {
-                return Err(args::input(
-                    "use the destination path without .. components",
-                ));
-            }
-            let mode = match flags.next() {
-                None => Mode::Preserve,
-                Some(flag) if flag == "--check" => Mode::Check,
-                Some(flag) if flag == "--force" => Mode::Replace,
-                _ => return Err(args::input("skill write DIR accepts --check or --force")),
-            };
-            if flags.next().is_some() {
-                return Err(args::input("skill write DIR accepts a single option"));
-            }
-            Ok(Request::Write { directory, mode })
+#[derive(Parser)]
+#[command(
+    name = "skill",
+    bin_name = "model-workbench skill",
+    about = "Export the embedded modeling skill",
+    disable_help_subcommand = true
+)]
+pub(crate) struct Arguments {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Print the embedded skill instructions.
+    #[command(after_long_help = "Examples:\n  model-workbench skill show")]
+    Show,
+    /// Export the skill, references and build manifest.
+    #[command(after_long_help = concat!(
+        "Examples:\n  model-workbench skill write \"exported skill\"\n",
+        "  model-workbench skill write \"exported skill\" --check"
+    ))]
+    Write(WriteArguments),
+}
+
+#[derive(Args)]
+#[command(group(ArgGroup::new("write_mode").args(["check", "force"])))]
+struct WriteArguments {
+    /// Directory where the skill and references are installed.
+    #[arg(value_name = "DIR")]
+    directory: PathBuf,
+    /// Compare installed files without writing.
+    #[arg(long)]
+    check: bool,
+    /// Replace conflicting files belonging to this skill.
+    #[arg(long)]
+    force: bool,
+}
+
+impl TryFrom<Arguments> for Request {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: Arguments) -> Result<Self, Diagnostic> {
+        let Action::Write(WriteArguments {
+            directory,
+            check,
+            force,
+        }) = arguments.action
+        else {
+            return Ok(Self::Show);
+        };
+        if directory.as_os_str().is_empty()
+            || directory.as_os_str().to_string_lossy().starts_with('-')
+        {
+            return Err(args::input("skill write requires a destination directory"));
         }
-        _ => Err(args::input(
-            "use skill show or skill write DIR [--check | --force]",
-        )),
+        if directory
+            .components()
+            .any(|part| part == Component::ParentDir)
+        {
+            return Err(args::input(
+                "use the destination path without .. components",
+            ));
+        }
+        let mode = if check {
+            Mode::Check
+        } else if force {
+            Mode::Replace
+        } else {
+            Mode::Preserve
+        };
+        Ok(Self::Write { directory, mode })
     }
 }
 
@@ -290,4 +330,48 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         }
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_routes_preserve_explicit_export_modes() {
+        let show: Request = Arguments::try_parse_from(["skill", "show"])
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert!(matches!(show, Request::Show));
+        for (extra, expected) in [
+            (&[][..], Mode::Preserve),
+            (&["--check"], Mode::Check),
+            (&["--force"], Mode::Replace),
+        ] {
+            let request: Request = Arguments::try_parse_from(
+                [&["skill", "write", "exported skill"][..], extra].concat(),
+            )
+            .unwrap()
+            .try_into()
+            .unwrap();
+            match request {
+                Request::Write { directory, mode } => {
+                    assert_eq!(directory, PathBuf::from("exported skill"));
+                    assert!(mode == expected);
+                }
+                Request::Show => panic!("expected a write request"),
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_destinations_and_conflicting_modes_fail_during_conversion() {
+        assert!(Arguments::try_parse_from(["skill", "write"]).is_err());
+        assert!(
+            Arguments::try_parse_from(["skill", "write", "dir", "--check", "--force"]).is_err()
+        );
+        let parent = Arguments::try_parse_from(["skill", "write", "dir/../other"]).unwrap();
+        let diagnostic = Request::try_from(parent).err().unwrap();
+        assert!(diagnostic.message.contains("without .. components"));
+    }
 }

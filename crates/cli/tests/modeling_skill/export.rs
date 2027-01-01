@@ -198,5 +198,17 @@ fn malformed_requests_do_not_change_the_destination() {
     assert_eq!(root.path().read_dir().unwrap().count(), 0);
     let help = cli().args(["skill", "--help"]).output().unwrap();
     assert!(help.status.success(), "{help:?}");
-    assert!(text(help).contains("skill write DIR"));
+    let family = text(help);
+    let commands = family.split_once("Commands:\n").unwrap().1;
+    for action in ["show", "write"] {
+        assert!(
+            commands
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(action)),
+            "{family}"
+        );
+    }
+    let usage = cli().args(["skill", "write", "--help"]).output().unwrap();
+    assert!(usage.status.success(), "{usage:?}");
+    assert!(text(usage).contains("Usage: model-workbench skill write [OPTIONS] <DIR>"));
 }
