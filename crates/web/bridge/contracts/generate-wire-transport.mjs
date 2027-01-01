@@ -16,6 +16,10 @@ const roots = [
   {root: "verified-check-reply", type: "VerifiedCheckReply", native: "WireReply", validator: "validate-verified-check-reply"},
   {root: "contrast-request", type: "ContrastRequest", validator: "validate-contrast-request"},
   {root: "contrast-reply", type: "ContrastReply", native: "WireReply", validator: "validate-contrast-reply"},
+  {root: "fairness-request", type: "FairnessRequest", validator: "validate-fairness-request"},
+  {root: "fairness-comparison-reply", type: "FairnessComparisonReply", native: "WireReply", validator: "validate-fairness-comparison-reply"},
+  {root: "fairness-inspection-reply", type: "FairnessInspectionReply", native: "WireReply", validator: "validate-fairness-inspection-reply"},
+  {root: "fairness-relaxation-reply", type: "FairnessRelaxationReply", native: "WireReply", validator: "validate-fairness-relaxation-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
   {root: "replay-request", type: "ReplayRequest", validator: "validate-replay-request"},
@@ -65,6 +69,19 @@ for (const {root, type, validator, native = type} of roots) {
     delete raw[field];
     await writeFile(join(output, "contrast-policy.mts"),
       `export const contrastPresentation = ${JSON.stringify(policy.contrast)};\n`, {flag: "wx"});
+  }
+  if (root === "fairness-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}).sort(), ["compare_fairness", "inspect_fairness", "relax_fairness"]);
+    assert.ok(Object.values(policy).every(required => typeof required === "boolean"));
+    delete raw[field];
+    await writeFile(join(output, "fairness-policy.mts"),
+      `import type {FairnessRequest} from "./fairness-request.mjs";
+` +
+      `export const fairnessPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<FairnessRequest["operation"], boolean>>;
+`,
+      {flag: "wx"});
   }
   if (root === "replay-request") {
     const field = "x-workbench-presentation-policy";

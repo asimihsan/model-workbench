@@ -120,15 +120,17 @@ export async function checkInspectionPin(page,source) {
   const alter = async route => {
     const response = await route.fetch();
     const script = await response.text();
-    const call = "const raw = session.execute(JSON.stringify(request));";
-    assert.equal(script.split(call).length,2,"Expected one engine call site");
-    await route.fulfill({response,body:script.replace(call,`
-      const sent = {...request};
-      if (sent.operation === "inspect_fairness") {
+    await route.fulfill({response,body:script + `
+      const executeForInspectionPin = WorkbenchSession.prototype.execute;
+      WorkbenchSession.prototype.execute = function (text) {
+        const sent = JSON.parse(text);
+        if (sent.operation !== "inspect_fairness") {
+          return executeForInspectionPin.call(this,text);
+        }
         if (sent.work_limit === "4999999") {
           sent.scenario = "MissingControl";
         } else if (sent.instance === undefined) {
-          const result = JSON.parse(session.execute(JSON.stringify({
+          const result = JSON.parse(executeForInspectionPin.call(this,JSON.stringify({
             operation:"check_verified",source:sent.source,scenario:"Weak",property:"NoStarvation",
             solver:"auto",options:{work_limit:"5000000"}
           })));
@@ -138,9 +140,9 @@ export async function checkInspectionPin(page,source) {
         } else {
           delete sent.instance;
         }
-      }
-      const raw = session.execute(JSON.stringify(sent));
-    `)});
+        return executeForInspectionPin.call(this,JSON.stringify(sent));
+      };
+    `});
   };
   const pin = await page.evaluate(async source=>{
     const api = document.modelContext;

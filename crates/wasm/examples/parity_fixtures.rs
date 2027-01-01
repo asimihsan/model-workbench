@@ -7,6 +7,8 @@ mod continuation;
 mod contrast;
 #[path = "parity_fixtures/coverage.rs"]
 mod coverage;
+#[path = "parity_fixtures/fairness.rs"]
+mod fairness;
 use serde_json::{Value, json};
 fn add(fixtures: &mut Vec<Value>, request: Value) -> Value {
     let request = serde_json::to_string(&request).unwrap();
@@ -20,6 +22,7 @@ fn main() {
     let lock = include_str!("../../../examples/fair-lock/fair_lock.model");
     let mut cases = Vec::new();
     contrast::fixtures(&mut cases, lock);
+    fairness::fixtures(&mut cases, lock);
     continuation::fixtures(&mut cases);
     bundle::fixtures(&mut cases);
     let generated = add(
