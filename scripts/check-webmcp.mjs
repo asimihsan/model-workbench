@@ -4,6 +4,7 @@ import {checkColdReduction} from "./check-webmcp-reduction.mts";
 // Exercise the browser registration surface against the actual packaged engine.
 import {checkSelectedPin} from "./check-webmcp-pair.mts";
 import {checkCoverage} from "./check-webmcp-coverage.mts";
+import {checkFairnessReports} from "./check-webmcp-fairness-reports.mts";
 import {checkPolicy} from "./check-webmcp-policy.mts";
 import {checkBatch} from "./check-webmcp-batch.mts";
 import {checkRecording} from "./check-webmcp-recording.mts";
@@ -62,7 +63,8 @@ try {
   const garden = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
   const printShop = await readFile(new URL("../examples/print-shop/print_shop.model",import.meta.url),"utf8");
   const outbox = await readFile(new URL("../examples/transactional-outbox/outbox.model",import.meta.url),"utf8");
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden,outbox,printShop}) => {
+  await checkFairnessReports(page,{source,fair,outbox,printShop});
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -97,73 +99,6 @@ try {
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
-    const inspect = {source:fair,scenario:"Strong",property:"NoStarvation",work_limit:"5000000"};
-    {
-      const matrix={source:outbox,property:"EventuallyFulfilled",work_limit:"100000",
-        scenarios:["WeakRelay","UnscheduledConsumer","ScheduledRelay"]};
-      const compared=await invoke("compare_fairness",matrix);
-      const {rows,summary}=compared.report.comparison;
-      if (compared.status!=="compared" || summary.sufficient.ordinal!==2 ||
-          rows.map(r=>r.result.verdict).join()!=="violation,violation,holds") throw Error("Wrong ordered fairness results");
-      const partial=await invoke("compare_fairness",{...matrix,reuse_graph:false,work_limit:summary.check_work});
-      if(partial.status!=="incomplete" || partial.report.comparison.summary.comparison!=="complete" ||
-          partial.report.comparison.rows[0].evidence.status!=="unstarted") throw Error("Invented replay");
-      const ranked=await invoke("compare_fairness",{...matrix,coordinates:[[0,1],[1,0],[1,1]]});
-      if (ranked.report.comparison.rows.map(r=>r.setting.minimality).join()!=="violates,violates,minimal_among_listed")
-        throw Error("Incorrect listed minima");
-      const reversed={source:fair,property:"NoStarvation",scenarios:["Strong","Weak"],coordinates:[[1],[0]],work_limit:"100000"};
-      const full=await invoke("compare_fairness",reversed);
-      const prefix=await invoke("compare_fairness",{...reversed,work_limit:full.report.comparison.rows[0].work});
-      const setting=prefix.report.comparison.rows[0].setting;
-      if (setting.minimality!=="unresolved_predecessor" || setting.predecessor.ordinal!==1)
-        throw Error("Unstarted predecessor cannot establish minimality");
-      const repeated=await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","WeakRelay"]});
-      if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
-      if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")
-        throw Error("Mixed configurations");
-    }
-    {
-      const labeled={...inspect,scenario:"Weak",source:fair.replace(
-        "assume all c in Client: weak_fair(release(c))","assume Unlock: all c in Client: strong_fair(release(c))")};
-      const pin=(await invoke("check_verified",{...labeled,solver:"auto"})).report.instance_artifact;
-      if(typeof pin!=="string") throw Error("No labelled scheduling pin");
-      const pinned=await invoke("relax_fairness",{...labeled,instance:pin});
-      const edits=pinned.report.relaxation.rows.map(r=>r.edit.operation);
-      if(pinned.status!=="compared" || edits.join()!=="baseline,weaken,drop" ||
-          pinned.report.relaxation.unlabeled_untested!==1) throw Error("Lost pinned strong rule");
-      const request={source:printShop,scenario:"RoutineInspection",property:"AllOrdersPrinted",work_limit:"5000000"};
-      const result=await invoke("relax_fairness",request);
-      const report=result.report.relaxation;
-      if (result.status!=="compared" || report.rows.map(r=>r.assessment.result.verdict).join()!=="holds,violation,holds,violation" ||
-          report.rows.slice(1).map(r=>r.edit.label).join()!=="Warmup,BellHandling,LedgerInspection")
-        throw Error("Incorrect Print Shop relaxation");
-      const short=String(BigInt(report.check_work)+BigInt(report.verified_replay_work)-1n);
-      const partial=await invoke("relax_fairness",{...request,work_limit:short});
-      if (partial.status!=="incomplete" || partial.report.relaxation.comparison!=="complete" ||
-          partial.report.relaxation.evidence!=="partial") throw Error("Missing relaxation replay cutoff");
-      for(const [evidence_row,expected] of [[0,"no_violation"],[1,"pair"],[3,"replay_unavailable"],[63,"missing_row"]]) {
-        const selection=await invoke("relax_fairness",{...request,work_limit:short,evidence_row});
-        const {ordinal,artifact}=selection.report.selected_evidence;
-        if(ordinal!==evidence_row || artifact.status!==expected ||
-            JSON.stringify(selection.report.relaxation)!==JSON.stringify(partial.report.relaxation))
-          throw Error("Selecting evidence changed the comparison");
-        if(expected==="pair"){
-          const replay=await invoke("replay",{source:artifact.source,trace:artifact.trace,work_limit:request.work_limit});
-          if(replay.status!=="valid_replay" || replay.report.lasso.loop_start!==1)
-            throw Error("Failed to replay the first scheduling change");
-        }
-      }
-      if ((await invoke("relax_fairness",args)).status!=="diagnostic") throw Error("Accepted non-temporal relaxation");
-    }
-    const assumptionReply = await invoke("inspect_fairness",inspect);
-    const {groups,obligations,work} = assumptionReply.report.assumptions;
-    if (assumptionReply.status !== "inspected" || groups.length !== 2 || obligations.length !== 4 ||
-        obligations.map(o=>o.strength+":"+o.action).join() !==
-          "weak:release,weak:release,strong:acquire,strong:acquire" ||
-        JSON.stringify(groups.map(g=>g.obligation_indices)) !== "[[0,1],[2,3]]") throw Error("Incorrect grounded assumptions");
-    if ((await invoke("inspect_fairness",{...inspect,work_limit:work})).status !== "inspected" ||
-        (await invoke("inspect_fairness",{...inspect,work_limit:String(Number(work)-1)})).kind !== "cutoff" ||
-        (await invoke("inspect_fairness",args)).kind !== "unsupported") throw Error("Unverified assumption scope");
     {
       const plan={source:"model Peers { enum Peer { A, B, C } var p: Peer var spare: Bool init { not spare } action pick(x: Peer) when true { p := x spare := not spare } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }",
         scenario:"S",property:"Same",work_limit:"5000000",classes:[{sort:"Peer",members:["A","B"]}]};
@@ -597,7 +532,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,delivery,garden,outbox,printShop});
+  },{source,changed,fair,publishing,backup,delivery,garden});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
