@@ -25,6 +25,10 @@ const coveredOptions = {
     "--influence", "--json", "--property", "--scenario", "--work-limit",
     ...(full ? ["--analysis-work-limit", "--explain-search", "--symmetry-class"] : []),
   ]),
+  fairness: () => [
+    "--instance", "--json", "--property", "--relax", "--reuse-graph", "--scenario", "--setting",
+    "--trace-dir", "--work-limit",
+  ],
   refine: () => [
     "--abstract-property", "--abstract-scenario", "--evidence-dir", "--json",
     "--property", "--scenario", "--work-limit",
@@ -39,7 +43,6 @@ const coveredOptions = {
 const pendingOptionOwners = {
   "check-recording": "J38",
   contrast: "J40",
-  fairness: "J40",
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",

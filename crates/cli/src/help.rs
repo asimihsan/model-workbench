@@ -82,20 +82,6 @@ const TOPICS: &[Topic] = &[
         ],
         notes: &[],
     },
-    Topic {
-        name: "fairness",
-        available: true,
-        about: "Evaluate scheduling assumptions",
-        forms: &[
-            "model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]",
-            "model-workbench fairness MODEL --property P --scenario S --relax",
-            "model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1] [--json]",
-        ],
-        notes: &[
-            "Setting coordinates define the order of the checks. Setting mode accepts --instance, --trace-dir and --work-limit.",
-            "Scenario and setting comparisons accept --reuse-graph.",
-        ],
-    },
 ];
 
 fn topic(name: &str) -> Option<Topic> {
@@ -111,7 +97,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "contrast" | "fairness" | "sensitivity" | "check-recording"
+                "contrast" | "sensitivity" | "check-recording"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
                     topic(name)?
@@ -202,6 +188,7 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::bundle::Arguments::command(),
         crate::compare_runs::Arguments::command(),
         crate::quality::Arguments::command(),
+        crate::args::fairness::Arguments::command(),
         crate::refinement::Request::command(),
         crate::refinement::ReplayRequest::command(),
         crate::enumeration::Request::command(),

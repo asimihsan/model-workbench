@@ -622,9 +622,11 @@ fn fairness_json_graph_reuse_preserves_exact_rows_and_budget_boundaries() {
             .unwrap();
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains("cannot be used with"), "{diagnostic}");
         assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains(&format!("--relax and {flag} are mutually exclusive"))
+            diagnostic.contains("--relax") && diagnostic.contains(flag),
+            "{diagnostic}"
         );
     }
 }

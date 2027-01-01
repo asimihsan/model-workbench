@@ -216,6 +216,23 @@ const REPLAY_PROOF: &[Example] = &[
     },
 ];
 
+const FAIRNESS: &[Example] = &[Example {
+    args: &[
+        "fairness",
+        LOCK,
+        "--property",
+        "NoStarvation",
+        "--scenario",
+        "Weak",
+        "--scenario",
+        "Strong",
+        "--reuse-graph",
+    ],
+    status: 0,
+    marker: "scenario=Strong verdict=holds",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -226,6 +243,7 @@ const COVERED: &[(&str, &[Example])] = &[
     ("enumerate", ENUMERATE),
     ("inspect-property", INSPECT),
     ("refine", REFINE),
+    ("fairness", FAIRNESS),
     ("replay-refinement", REPLAY_REFINEMENT),
     #[cfg(feature = "owned-structural-solver")]
     ("replay-proof", REPLAY_PROOF),
@@ -233,7 +251,6 @@ const COVERED: &[(&str, &[Example])] = &[
 const PENDING: &[&str] = &[
     "check-recording",
     "contrast",
-    "fairness",
     #[cfg(not(feature = "owned-structural-solver"))]
     "replay-proof",
     "review draft",

@@ -1,7 +1,7 @@
 pub(crate) mod check;
 mod command;
 mod diagram;
-mod fairness;
+pub(crate) mod fairness;
 pub(crate) mod replay;
 mod versioned;
 
@@ -29,10 +29,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             .map(Command::Contrast),
         Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
         Some("check-recording") => crate::recording::parse(args).map(Command::CheckRecording),
-        Some("fairness") => {
-            let model = required(&mut args, "MODEL")?.into();
-            fairness::parse(model, args).map(Command::Fairness)
-        }
         _ => Err(input(
             "expected a command. Run model-workbench --help for usage.",
         )),

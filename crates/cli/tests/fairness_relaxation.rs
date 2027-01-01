@@ -190,9 +190,11 @@ fn relax_rejects_the_graph_reuse_policy() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("cannot be used with"), "{diagnostic}");
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("--relax and --reuse-graph are mutually exclusive")
+        diagnostic.contains("--relax") && diagnostic.contains("--reuse-graph"),
+        "{diagnostic}"
     );
 }
 
