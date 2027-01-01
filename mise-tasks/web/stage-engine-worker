@@ -38,4 +38,22 @@ if [[ $# -eq 1 ]]; then
     bun build engine-worker.mts --outfile "$output/engine-worker.js" \
       --format esm --target browser --external "*/engine.js"
   )
+else
+  # Playwright runs the spec in Node with callbacks serialized into the browser.
+  cat > "$working/playwright-tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "typeRoots": ["../../crates/web/bridge/node_modules/@types"],
+    "paths": {
+      "@workbench/worker-request": ["./worker-request.d.mts"],
+      "@workbench/worker-response": ["./worker-response.d.mts"]
+    }
+  },
+  "files": ["../../scripts/check-browser-worker-transport.spec.mts"]
+}
+JSON
+  node "$bridge/node_modules/typescript/bin/tsc" -p "$working/playwright-tsconfig.json"
 fi

@@ -1,12 +1,33 @@
+import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
-import {expect, test} from "../crates/web/bridge/node_modules/@playwright/test/index.mjs";
+import playwright, {type Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import fixture from "../crates/protocol/tests/fixtures/worker-envelopes.json" with {type: "json"};
+import type {WorkerRequest} from "@workbench/worker-request";
+import type {WorkerResponse} from "@workbench/worker-response";
 
-const fixture = JSON.parse(readFileSync(new URL(
-  "../crates/protocol/tests/fixtures/worker-envelopes.json", import.meta.url), "utf8"));
+const {expect, test} = playwright;
+
+declare global {
+  var workerTransportProbe: string[];
+}
+
+function responseText(value: unknown): string {
+  assert.ok(typeof value === "object" && value !== null &&
+    "response" in value && typeof value.response === "string");
+  return value.response;
+}
+
+function reportKind(text: string): unknown {
+  const reply: unknown = JSON.parse(text);
+  assert.ok(typeof reply === "object" && reply !== null && "report" in reply);
+  assert.ok(typeof reply.report === "object" && reply.report !== null && "kind" in reply.report);
+  return reply.report.kind;
+}
+
 const source = readFileSync(new URL("../examples/fair-lock/fair_lock.model", import.meta.url), "utf8");
 
-async function isolatedWorkerPage(page) {
+async function isolatedWorkerPage(page: Page) {
   await page.route("**/worker-transport-test", route => route.fulfill({
     body: "<!DOCTYPE html><title>Workbench Worker transport</title>",
     contentType: "text/html",
@@ -17,13 +38,16 @@ async function isolatedWorkerPage(page) {
 
 test("packaged Worker reports transport failures and recovers in the same session", {tag: "@worker-transport"}, async ({page}) => {
   await isolatedWorkerPage(page);
+  const setup = fixture.requests.valid[0];
+  assert.ok(setup);
+  const request = setup satisfies WorkerRequest;
   const rows = await page.evaluate(async ({source, setup}) => {
     const worker = new Worker("/pkg/engine-worker.js", {type: "module"});
-    const messages = [];
-    let onMessage;
-    let rejectMessage;
-    worker.onmessage = ({data}) => {
-      const message = JSON.parse(data);
+    const messages: unknown[] = [];
+    let onMessage: ((message: unknown) => void) | undefined;
+    let rejectMessage: ((error: Error) => void) | undefined;
+    worker.onmessage = ({data}: MessageEvent<string>) => {
+      const message: unknown = JSON.parse(data);
       if (onMessage) {
         const resolve = onMessage;
         onMessage = undefined;
@@ -33,15 +57,16 @@ test("packaged Worker reports transport failures and recovers in the same sessio
       }
     };
     worker.onerror = event => rejectMessage?.(new Error(event.message));
-    const next = () => {
+    const next = (): Promise<unknown> => {
       if (messages.length) return Promise.resolve(messages.shift());
       return new Promise((resolve, reject) => { onMessage = resolve; rejectMessage = reject; });
     };
-    const send = request => worker.postMessage(JSON.stringify(request));
+    const send = (request: WorkerRequest) => worker.postMessage(JSON.stringify(request));
     try {
       const ready = await next();
       worker.postMessage("not JSON");
       const malformed = await next();
+      // @ts-expect-error A request must carry the original JSON text.
       send({...setup, request: 42});
       const wrongShape = await next();
       send({...setup, request: JSON.stringify({operation: "describe", source})});
@@ -57,18 +82,19 @@ test("packaged Worker reports transport failures and recovers in the same sessio
     } finally {
       worker.terminate();
     }
-  }, {source, setup: fixture.requests.valid[0]});
-  const {id, revision} = fixture.requests.valid[0];
+  }, {source, setup: request});
+  const {id, revision} = request;
   expect(rows.ready).toEqual(fixture.responses.valid[0]);
   expect(rows.malformed).toEqual({type: "error", message: expect.any(String)});
   expect(rows.wrongShape).toEqual({type: "error", id, revision, message: "TypeError: Invalid Worker request envelope"});
-  expect(rows.started).toEqual({type: "started", id, revision});
+  expect(rows.started).toEqual({type: "started", id, revision} satisfies WorkerResponse);
   expect(rows.description).toEqual({type: "result", id, revision, response: expect.any(String)});
-  expect(JSON.parse(rows.description.response).report.kind).toBe("description");
-  expect(rows.sharedStarted).toEqual({type: "started", id: "shared", revision});
+  expect(reportKind(responseText(rows.description))).toBe("description");
+  expect(rows.sharedStarted).toEqual({type: "started", id: "shared", revision} satisfies WorkerResponse);
+  const sharedResponse = responseText(rows.shared);
   expect(rows.shared).toEqual({type: "result", id: "shared", revision, response: expect.any(String),
-    presentation_sha256: createHash("sha256").update(rows.shared.response).digest("hex")});
-  expect(JSON.parse(rows.shared.response).report.kind).toBe("study_safety_batch_v1");
+    presentation_sha256: createHash("sha256").update(sharedResponse).digest("hex")});
+  expect(reportKind(sharedResponse)).toBe("study_safety_batch_v1");
 });
 
 test("an engine initialization failure is a Worker error without an identity", {tag: "@worker-transport"}, async ({page}) => {
@@ -87,25 +113,35 @@ test("stale and duplicate Worker replies leave the current check intact", {tag: 
   await page.addInitScript(() => {
     const send = Worker.prototype.postMessage;
     globalThis.workerTransportProbe = [];
-    Worker.prototype.postMessage = function (message, ...options) {
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...options: unknown[]) {
       if (typeof message === "string") {
-        const packet = JSON.parse(message);
-        const {operation} = JSON.parse(packet.request);
+        const packet: unknown = JSON.parse(message);
+        if (typeof packet !== "object" || packet === null ||
+            !("id" in packet) || typeof packet.id !== "string" ||
+            !("revision" in packet) || typeof packet.revision !== "string" ||
+            !("request" in packet) || typeof packet.request !== "string") {
+          return Reflect.apply(send, this, [message, ...options]);
+        }
+        const {id, revision, request} = packet;
+        const parsed: unknown = JSON.parse(request);
+        const operation = typeof parsed === "object" && parsed !== null && "operation" in parsed
+          ? parsed.operation : undefined;
         if (operation === "check" || operation === "check_verified") {
-          const deliver = (data, label) => {
+          const deliver = (data: unknown, label: string) => {
             globalThis.workerTransportProbe.push(label);
             this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(data)}));
           };
-          const fault = {type: "error", message: "Injected stale Worker error", id: packet.id,
-            revision: packet.revision};
+          const fault = {type: "error", message: "Injected stale Worker error", id, revision} satisfies WorkerResponse;
           queueMicrotask(() => {
-            deliver({type: "result", id: `${packet.id}-retired`, revision: 9}, "malformed stale id");
-            deliver({...fault, id: `${packet.id}-retired`}, "wrong id");
-            deliver({...fault, revision: `${packet.revision}-retired`}, "stale revision");
+            deliver({type: "result", id: `${id}-retired`, revision: 9}, "malformed stale id");
+            deliver({...fault, id: `${id}-retired`}, "wrong id");
+            deliver({...fault, revision: `${revision}-retired`}, "stale revision");
           });
-          const afterResult = ({data}) => {
-            const reply = JSON.parse(data);
-            if (reply.type === "result" && reply.id === packet.id && reply.revision === packet.revision) {
+          const afterResult = ({data}: MessageEvent<string>) => {
+            const reply: unknown = JSON.parse(data);
+            if (typeof reply === "object" && reply !== null &&
+                "type" in reply && reply.type === "result" &&
+                "id" in reply && reply.id === id && "revision" in reply && reply.revision === revision) {
               this.removeEventListener("message", afterResult);
               queueMicrotask(() => deliver(fault, "duplicate terminal"));
             }
@@ -113,7 +149,7 @@ test("stale and duplicate Worker replies leave the current check intact", {tag: 
           this.addEventListener("message", afterResult);
         }
       }
-      return send.call(this, message, ...options);
+      return Reflect.apply(send, this, [message, ...options]);
     };
   });
   await page.goto("/?example=rollback");

@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: "../../../scripts",
   testMatch: [
     "check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs",
-    "check-browser-recorded-operation.spec.mjs", "check-browser-worker-transport.spec.mjs",
+    "check-browser-recorded-operation.spec.mjs", "check-browser-worker-transport.spec.mts",
     "check-browser-study-transport.spec.mjs",
   ],
   timeout: 60_000,
