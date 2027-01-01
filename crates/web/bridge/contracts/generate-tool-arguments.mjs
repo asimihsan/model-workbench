@@ -35,6 +35,19 @@ async function schema(name) {
     assert.deepEqual(value["x-workbench-presentation-policy"]?.replay, ["explain_fairness"]);
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "reduction-request") {
+    assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
+      ["check_reduced_safety", "inspect_reduction"]);
+    delete value["x-workbench-presentation-policy"];
+  }
+  if (name === "inspect-reduction-tool-arguments" || name === "check-reduced-safety-tool-arguments") {
+    const maxSwaps = value["x-workbench-max-reduction-swaps"];
+    assert.ok(Number.isSafeInteger(maxSwaps) && maxSwaps > 0);
+    delete value["x-workbench-max-reduction-swaps"];
+    await writeFile(join(output, name.replace("-tool-arguments", "-policy.mts")),
+      `export const maxSwaps = ${maxSwaps};
+`, {flag:"wx"});
+  }
   return projectSchema(value, {target: "wasm32"});
 }
 
@@ -84,6 +97,7 @@ const continuation = await schema("continuation-request");
 await types("continuation-request", "ContinuationRequest", continuation);
 await standaloneTool("continuation-request", "continuation-request", "ContinuationRequest", continuation, []);
 
+await types("reduction-request", "ReductionRequest", await schema("reduction-request"));
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
@@ -93,6 +107,8 @@ for (const [tool, type] of [
   ["check-all", "CheckAllToolArguments"],
   ["compare-scenarios", "CompareScenariosToolArguments"],
   ["contrast", "ContrastToolArguments"],
+  ["inspect-reduction", "InspectReductionToolArguments"],
+  ["check-reduced-safety", "CheckReducedSafetyToolArguments"],
   ["continuation-choices", "ContinuationChoicesToolArguments"],
   ["continuation-check", "ContinuationCheckToolArguments"],
   ["compare-fairness", "CompareFairnessToolArguments"],
@@ -125,7 +141,7 @@ function registrationFor(tool, definition) {
       assert.ok(Object.keys(field).every(keyword => arrayKeywords.has(keyword)),
         `${tool} registration cannot represent ${key}`);
       assert.ok(Number.isSafeInteger(field.minItems) && Number.isSafeInteger(field.maxItems));
-      assert.ok(field.minItems > 0 && field.minItems <= field.maxItems);
+      assert.ok(field.minItems >= 0 && field.minItems <= field.maxItems);
       assert.ok(field.uniqueItems === undefined || typeof field.uniqueItems === "boolean");
       if (field.items.type === "array") {
         const vector = field.items;
@@ -135,6 +151,25 @@ function registrationFor(tool, definition) {
         assert.equal(vector.items.type,"integer");
         assert.ok(Number.isSafeInteger(vector.items.minimum) && Number.isSafeInteger(vector.items.maximum) &&
           vector.items.minimum <= vector.items.maximum);
+      } else if (field.items.type === "object") {
+        const record = field.items;
+        assert.ok(Object.keys(record).every(keyword =>
+          ["type","properties","required","additionalProperties","description"].includes(keyword)));
+        assert.equal(record.additionalProperties,false);
+        assert.deepEqual(Object.keys(record.properties).sort(),["members","sort"]);
+        assert.deepEqual([...record.required].sort(),["members","sort"]);
+        const {members,sort} = record.properties;
+        assert.equal(sort.type,"string");
+        assert.ok(Object.keys(sort).every(keyword => schemaKeywords.has(keyword)));
+        assert.ok(Number.isSafeInteger(sort.maxLength) && sort.minLength === 1);
+        assert.equal(members.type,"array");
+        assert.ok(Object.keys(members).every(keyword => arrayKeywords.has(keyword)));
+        assert.ok(Number.isSafeInteger(members.minItems) && Number.isSafeInteger(members.maxItems) &&
+          members.minItems >= 2 && members.minItems <= members.maxItems && members.uniqueItems === true);
+        assert.equal(members.items.type,"string");
+        assert.ok(Object.keys(members.items).every(keyword => schemaKeywords.has(keyword)));
+        assert.ok(Number.isSafeInteger(members.items.maxLength) && members.items.minLength === 1);
+        boundedText.push([key,"items","properties","sort"],[key,"items","properties","members","items"]);
       } else {
         assert.equal(field.items.type, "string");
         assert.ok(Object.keys(field.items).every(keyword => schemaKeywords.has(keyword)));
@@ -186,10 +221,9 @@ async function standaloneTool(tool, root, type, schema, boundedText) {
     // by the adapter. Ajv would otherwise import a deep equality runtime.
     if (field.type === "array" && field.items?.type === "array") delete field.uniqueItems;
   }
-  for (const [field, child] of boundedText) {
+  for (const path of boundedText) {
     // The adapter makes the stricter UTF-8 byte and nonblank checks.
-    const parent = structural.properties[field];
-    const text = child ? parent[child] : parent;
+    const text = path.reduce((record, field) => record[field], structural.properties);
     delete text.minLength;
     delete text.maxLength;
   }

@@ -57,6 +57,16 @@ test("registration and page lifetime own every agent worker", async () => {
     assert.equal((await plan.execute({...request,scenario:"A",property:"B",work_limit:"5",classes})).status,"invalid_input");
   }
   const count = tools.length;
+  const workersBeforeInvalidMemberLengths = workers.length;
+  for (const length of ["2",2.5]) {
+    const members = new Proxy(["x","y","z"],{
+      get(target,key,receiver) { return key === "length" ? length : Reflect.get(target,key,receiver); },
+    });
+    const result = await plan.execute({...request,scenario:"A",property:"B",work_limit:"5",
+      classes:[{sort:"S",members}]});
+    assert.equal(result.status,"invalid_input");
+  }
+  assert.equal(workers.length,workersBeforeInvalidMemberLengths);
   const comparison = tools.find(t=>t.name==="model_workbench_compare_fairness");
   for (const bad of [{scenarios:[]},{scenarios:Array(65).fill("X")},{scenarios:[" "]},
       {scenarios:[1]},{coordinates:null},{coordinates:[]},{coordinates:[[0.5]]},

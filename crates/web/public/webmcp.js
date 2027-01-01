@@ -9,6 +9,8 @@ import {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInput
   relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.js";
 import {continuationChoicesInputSchema, continuationChoicesRequest,
   continuationCheckInputSchema, continuationCheckRequest} from "./continuation-tools.js";
+import {inspectReductionInputSchema, inspectReductionRequest,
+  checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -39,15 +41,6 @@ const recorded = {
   grounding:{type:"string",minLength:2,maxLength:65536,
     description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
 };
-const optional = {
-  check_reduced_safety:["classes","analysis_work_limit"],
-  inspect_reduction:["classes","analysis_work_limit"],
-};
-const required = (operation,key) => !optional[operation]?.includes(key);
-const reduction = {source,scenario:name,property:name,work_limit,analysis_work_limit:work_limit,
-    classes:{type:"array",minItems:0,maxItems:16,items:{type:"object",additionalProperties:false,
-      required:["sort","members"],properties:{sort:name,members:{type:"array",items:name,
-        minItems:2,maxItems:17,uniqueItems:true}}}}};
 const fields = {
   describe: describeInputSchema.properties,
   check: ordinaryCheckInputSchema.properties,
@@ -60,8 +53,8 @@ const fields = {
   continuation_choices:continuationChoicesInputSchema.properties,
   continuation_check:continuationCheckInputSchema.properties,
   inspect_fairness:inspectFairnessInputSchema.properties,
-  inspect_reduction:reduction,
-  check_reduced_safety:reduction,
+  inspect_reduction:inspectReductionInputSchema.properties,
+  check_reduced_safety:checkReducedSafetyInputSchema.properties,
   inspect_property:{source, scenario:name, property:name, work_limit},
   recording_response:recorded,
   recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
@@ -106,6 +99,7 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  inspect_reduction:inspectReductionInputSchema, check_reduced_safety:checkReducedSafetyInputSchema,
   continuation_choices:continuationChoicesInputSchema, continuation_check:continuationCheckInputSchema,
   compare_fairness:compareFairnessInputSchema, inspect_fairness:inspectFairnessInputSchema,
   relax_fairness:relaxFairnessInputSchema,
@@ -137,53 +131,23 @@ function request(operation, args) {
   if (operation === "compare_fairness") return compareFairnessRequest(args);
   if (operation === "continuation_choices") return continuationChoicesRequest(args);
   if (operation === "continuation_check") return continuationCheckRequest(args);
+  if (operation === "inspect_reduction") return inspectReductionRequest(args);
+  if (operation === "check_reduced_safety") return checkReducedSafetyRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
   const input = {operation};
   for (const [key, spec] of entries) {
-    if (!Object.hasOwn(args,key)) {
-      if (!required(operation,key)) continue;
-      return;
-    }
+    if (!Object.hasOwn(args,key)) return;
     const value = args[key];
     if (spec === work_limit) {
       if (typeof value !== "string" || !workLimitPattern.test(value)) return;
-    } else if (key === "classes") {
-      if (!Array.isArray(value) || value.length>16) return;
-      const sorts = new Set();
-      let swaps = 0;
-      input.classes = [];
-      for (const group of value) {
-        if (!group || typeof group!=="object" || Array.isArray(group) ||
-            !Object.hasOwn(group,"sort") || !Object.hasOwn(group,"members") ||
-            Object.keys(group).length!==2) return;
-        const {sort,members} = group;
-        if (!validText(sort,name.maxLength) || sorts.has(sort) || !Array.isArray(members) ||
-            members.length<2 || members.length>17 || new Set(members).size!==members.length ||
-            !Array.from(members).every(member=>validText(member,name.maxLength))) return;
-        swaps += members.length-1;
-        if (swaps>16) return;
-        sorts.add(sort);
-        input.classes.push({sort,members:[...members]});
-      }
-      continue;
-    } else if (spec.type === "array") {
-      if (!Array.isArray(value) || value.length < spec.minItems ||
-          value.length > spec.maxItems || (spec.uniqueItems && new Set(value).size !== value.length) ||
-          !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
-    } else if (spec.type === "boolean") {
-      if (typeof value !== "boolean") return;
     } else if (spec.type === "integer") {
       if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
     } else if (spec.enum) {
       if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = Array.isArray(value) ? [...value] : value;
-  }
-  if (operation === "inspect_reduction" || operation === "check_reduced_safety") {
-    const {source,operation:op,classes=[],...selection} = input;
-    return {operation:op,source,request:{...selection,classes}};
   }
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
   if (operation === "recording_response" || operation === "recording_continuation") {
@@ -262,7 +226,7 @@ async function register(context, controller) {
         name:"model_workbench_" + operation,
         description:descriptions[operation],
         inputSchema:generatedInputSchemas[operation] ??
-          {type:"object",properties,required:Object.keys(properties).filter(key => required(operation,key)),additionalProperties:false},
+          {type:"object",properties,required:Object.keys(properties),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {
           if (!ready || controller.signal.aborted) return {status:"unavailable"};

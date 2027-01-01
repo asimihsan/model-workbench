@@ -33,7 +33,7 @@ interface TextListBounds {
 export function ownTextList(value: unknown, bounds: TextListBounds): string[] | undefined {
   if (!Array.isArray(value)) return;
   const count = value.length;
-  if (count < bounds.minItems || count > bounds.maxItems) return;
+  if (!Number.isSafeInteger(count) || count < bounds.minItems || count > bounds.maxItems) return;
   const list: string[] = [];
   for (let index = 0; index < count; index++) {
     const item: unknown = Object.hasOwn(value,index) ? value[index] : undefined;
