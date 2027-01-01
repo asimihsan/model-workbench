@@ -124,13 +124,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "compare-runs",
-        available: true,
-        about: "Compare two saved reports",
-        forms: &["model-workbench compare-runs BEFORE AFTER"],
-        notes: &[],
-    },
-    Topic {
         name: "fairness",
         available: true,
         about: "Evaluate scheduling assumptions",
@@ -258,10 +251,11 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 4] {
+pub(crate) fn library_commands() -> [clap::Command; 5] {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
+        crate::compare_runs::Arguments::command(),
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]

@@ -87,15 +87,22 @@ const BUNDLE: &[Example] = &[Example {
     creates: None,
 }];
 
+const COMPARE_RUNS: &[Example] = &[Example {
+    args: &["compare-runs", "before.json", "after.json"],
+    status: 0,
+    marker: "comparison=completed_after_cutoff before=cutoff after=holds",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
     ("compare", COMPARE),
     ("bundle", BUNDLE),
+    ("compare-runs", COMPARE_RUNS),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
-    "compare-runs",
     "contrast",
     "enumerate",
     "fairness",
@@ -182,6 +189,27 @@ fn covered_examples_run_as_printed() {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(root.join(fixture), destination).unwrap();
+    }
+    for (file, extra, status) in [
+        ("before.json", &["--work-limit", "0"][..], 3),
+        ("after.json", &[][..], 0),
+    ] {
+        let report = Command::new(CLI)
+            .current_dir(dir.path())
+            .args([
+                "check",
+                LOCK,
+                "--scenario",
+                "Strong",
+                "--property",
+                "NoStarvation",
+                "--json",
+            ])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(report.status.code(), Some(status), "{report:?}");
+        fs::write(dir.path().join(file), report.stdout).unwrap();
     }
     for &(leaf, cases) in COVERED {
         let text = help(leaf);

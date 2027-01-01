@@ -22,14 +22,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Ok(Command::Version)
         }
-        Some("compare-runs") => {
-            let before = required(&mut args, "BEFORE")?.into();
-            let after = required(&mut args, "AFTER")?.into();
-            if args.next().is_some() {
-                return Err(input("compare-runs accepts exactly two report files"));
-            }
-            Ok(Command::CompareRuns { before, after })
-        }
         Some("skill") => crate::skill::parse(args).map(Command::Skill),
         Some("review") => crate::review::parse(args).map(Command::Review),
         Some("contrast") => crate::contrast::parse(args)

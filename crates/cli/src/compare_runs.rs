@@ -1,4 +1,10 @@
-use std::{collections::BTreeMap, io::Write, path::Path};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use clap::Parser;
 
 use model_workbench::{
     Binding, CanonicalRows, Diagnostic, DiagnosticKind, ExecutionMode, GenerationMode, Instance,
@@ -10,6 +16,26 @@ use crate::{args, files, output_error};
 
 mod presentation;
 mod versioned;
+
+#[derive(Parser)]
+#[command(
+    name = "compare-runs",
+    bin_name = "model-workbench compare-runs",
+    about = "Compare two saved reports",
+    after_long_help = concat!(
+        "Save two JSON check reports as before.json and after.json in the current directory. ",
+        "The comparison shows changed options, verdicts and missing queries.\n\n",
+        "Examples:\n  model-workbench compare-runs before.json after.json"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Earlier single or batch check report.
+    #[arg(value_name = "BEFORE")]
+    before: PathBuf,
+    /// Report to compare with the earlier check.
+    #[arg(value_name = "AFTER")]
+    after: PathBuf,
+}
 
 const RESULT_LIMIT: usize = 32 * 1024 * 1024;
 
@@ -353,7 +379,7 @@ fn validate_selection(selector: &Selector, result: Option<&ResultRow>) -> Result
     Ok(())
 }
 
-pub(crate) fn run(out: &mut impl Write, before: &Path, after: &Path) -> Result<u8, Diagnostic> {
+pub(crate) fn run(out: &mut impl Write, request: Arguments) -> Result<u8, Diagnostic> {
     let read = |path: &Path| {
         let bytes = files::read(path, RESULT_LIMIT, DiagnosticKind::Input)?;
         let invalid = |error: &dyn std::fmt::Display| {
@@ -366,8 +392,8 @@ pub(crate) fn run(out: &mut impl Write, before: &Path, after: &Path) -> Result<u
         }
         Run::from_report(report).map_err(|error| invalid(&error))
     };
-    let before = read(before)?;
-    let after = read(after)?;
+    let before = read(&request.before)?;
+    let after = read(&request.after)?;
     presentation::compare(out, &before, &after).map_err(output_error)?;
     Ok(0)
 }

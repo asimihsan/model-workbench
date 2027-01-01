@@ -10,7 +10,7 @@ fn each_public_command_explains_itself_without_opening_inputs() {
         ("check-recording", "--explain-path"),
         ("review", "review verify"),
         ("compare", "--scenario"),
-        ("compare-runs", "BEFORE AFTER"),
+        ("compare-runs", "<BEFORE> <AFTER>"),
         ("contrast", "--mode"),
         ("enumerate", "--after"),
         ("sensitivity", "--events"),

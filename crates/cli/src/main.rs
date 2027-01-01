@@ -62,6 +62,8 @@ fn main() -> ExitCode {
         }
         Some("check") => args::check::Arguments::try_parse_from(arguments).map(Command::try_from),
         Some("replay") => args::replay::Arguments::try_parse_from(arguments).map(Command::try_from),
+        Some("compare-runs") => compare_runs::Arguments::try_parse_from(arguments)
+            .map(|args| Ok(Command::CompareRuns(args))),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
             .map(|input| input.try_into().map(Command::Compare)),
         _ => Ok(help::select(&arguments).map_or_else(|| args::parse(arguments.into_iter()), Ok)),
@@ -126,7 +128,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::CheckRecording(request) => recording::run(&mut out, request),
         Command::Review(request) => review::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
-        Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
+        Command::CompareRuns(request) => compare_runs::run(&mut out, request),
         Command::Check(request) => check::run(&mut out, request),
         #[cfg(feature = "behavioral-reduction-study")]
         Command::ReducedCheck(request) => check::reduced::run(&mut out, request),

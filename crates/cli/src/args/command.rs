@@ -1,7 +1,5 @@
 //! CLI execution routes and their inventory, declared together.
 
-use std::path::PathBuf;
-
 macro_rules! commands {
     ($($(#[cfg($condition:meta)])? $name:ident $(($payload:ty))? $({$($fields:tt)*})?,)*) => {
         pub(crate) enum Command {
@@ -18,10 +16,7 @@ commands! {
     Help(Option<crate::help::Topic>),
     Version,
     Skill(crate::skill::Request),
-    CompareRuns {
-        before: PathBuf,
-        after: PathBuf,
-    },
+    CompareRuns(crate::compare_runs::Arguments),
     Bundle(crate::bundle::Arguments),
     Check(crate::check::Request),
     VerifiedCheck(crate::check::versioned::Request),
