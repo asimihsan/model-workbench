@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {stagedModule} from "./staged-web-runtime.mjs";
-const {diagramMatches,receiptResult,replayMatches,usesReceipt} = await stagedModule("tool-evidence.js", {wire: true});
+const {diagramMatches,lessonWitnessMatches,receiptResult,replayMatches,usesReceipt} = await stagedModule("tool-evidence.js", {wire: true});
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
   const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
@@ -44,6 +44,23 @@ test("replay identity requires actual witness steps and keeps positional trace s
     const trace = JSON.stringify({payload:{...payload,witness:{...witness,steps}}});
     assert.equal(replayMatches(report,trace,"s","t","3"),false);
   }
+});
+
+test("lesson witness binding requires the same named trace and actual assignment", () => {
+  const bindings = [{name:"choice",value:{kind:"bool",value:true}}];
+  const selection = {model:"Queue",scenario:"S",property:"P",scope:{},bindings:[]};
+  const witness = {initial:[],steps:[{action:"leave"}]};
+  const instance = {scope:{},bindings};
+  const check = {selection,instance,evidence:{witness}};
+  const replay = {selection,instance,witness,lasso:null};
+  const payload = {witness,bindings};
+  const trace = JSON.stringify({payload});
+  assert(lessonWitnessMatches(trace,check,replay));
+  for (const raw of [null,{payload:null},{payload:{...payload,bindings:[]}},
+    {payload:{...payload,witness:{...witness,steps:[]}}}]) {
+    assert.equal(lessonWitnessMatches(JSON.stringify(raw),check,replay),false);
+  }
+  assert.equal(lessonWitnessMatches(trace,check,{...replay,instance:{...instance,bindings:[]}}),false);
 });
 
 test("the closing note can wrap immediately after replayed", () => {

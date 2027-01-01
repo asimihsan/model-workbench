@@ -2,6 +2,7 @@ import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evi
 
 /** @typedef {Extract<import("./replay-diagram-reply.mjs").ReplayDiagramReply, {ok: true}>["report"]} DiagramReport */
 /** @typedef {Extract<import("./replay-reply.mjs").ReplayReply, {ok: true}>["report"]} ReplayReport */
+/** @typedef {Extract<import("./verified-check-reply.mjs").VerifiedCheckReply, {ok: true}>["report"]["result"]} VerifiedResult */
 /** @typedef {Pick<ReplayReport | DiagramReport, "trace_sha256" | "selection" | "work">} ReplayIdentity */
 
 // Check identities and completeness at the transport boundary. The engine
@@ -115,4 +116,22 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
 /** @param {ReturnType<typeof tracePayload>} payload */
 function traceSteps(payload) {
   return record(payload.witness) ? payload.witness.steps : undefined;
+}
+
+
+// First-party lessons compare the engine's named trace. Ordinary replay
+// additionally accepts positional artifacts, which need Rust normalization.
+/** @param {string} trace @param {VerifiedResult} check @param {ReplayReport} replay */
+export function lessonWitnessMatches(trace, check, replay) {
+  /** @type {unknown} */
+  const envelope = JSON.parse(trace);
+  if (!record(envelope) || !record(envelope.payload)) return false;
+  const payload = envelope.payload;
+  return record(payload.witness) && sameJson(payload.witness,check.evidence.witness) &&
+    sameJson(payload.lasso ?? null,check.evidence.lasso ?? null) &&
+    sameJson(payload.lasso ?? null,replay.lasso ?? null) &&
+    sameJson(payload.witness,replay.witness) && Array.isArray(payload.bindings) &&
+    sameJson(payload.bindings,check.instance?.bindings) &&
+    sameJson(payload.bindings,replay.instance?.bindings) &&
+    Array.isArray(check.selection.bindings) && sameJson(check.selection.bindings,replay.selection.bindings);
 }

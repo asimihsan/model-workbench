@@ -1,4 +1,4 @@
-import {record, sameJson} from "./tool-evidence-checks.js";
+import {sameJson} from "./tool-evidence-checks.js";
 import {completeDiagram, diagramReceiptMatches} from "./tool-replay-evidence.js";
 import {ordinaryInstanceMatches, ordinaryTraceMatches} from "./tool-ordinary-attachments.js";
 import {ordinarySummary} from "./tool-ordinary-summary.js";
@@ -7,22 +7,9 @@ export {recordingMatches} from "./tool-recording-evidence.js";
 export {continuationMatches} from "./tool-continuation-evidence.js";
 export {fairnessInspectionMatches} from "./tool-fairness-evidence.js";
 export {contrastMatches} from "./tool-contrast.js";
-export {diagramMatches, replayMatches} from "./tool-replay-evidence.js";
+export {diagramMatches, lessonWitnessMatches, replayMatches} from "./tool-replay-evidence.js";
 export {ordinaryTraceMatches} from "./tool-ordinary-attachments.js";
 export {generationMatches, ordinarySummary} from "./tool-ordinary-summary.js";
-
-// First-party exercises use the engine's named trace format. Ordinary
-// replay also accepts positional artifacts, which need Rust normalization.
-export function lessonWitnessMatches(trace, check, replay) {
-  const payload = JSON.parse(trace).payload;
-  return record(payload?.witness) && sameJson(payload.witness,check.evidence.witness) &&
-    sameJson(payload.lasso ?? null,check.evidence.lasso ?? null) &&
-    sameJson(payload.lasso ?? null,replay.lasso ?? null) &&
-    sameJson(payload.witness,replay.witness) && Array.isArray(payload.bindings) &&
-    sameJson(payload.bindings,check.instance?.bindings) &&
-    sameJson(payload.bindings,replay.instance?.bindings) &&
-    Array.isArray(check.selection.bindings) && sameJson(check.selection.bindings,replay.selection.bindings);
-}
 
 // Verify the final Worker hop before exposing a replacement artifact.
 // The digest detects transport drift. The engine performs strict replay.
