@@ -174,8 +174,8 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function artifactPayload(text: string): Record<string, unknown> {
   const envelope: unknown = JSON.parse(text);
-  if (!object(envelope) || !object(envelope.payload)) throw Error("Invalid fairness evidence envelope");
-  return envelope.payload;
+  if (!object(envelope) || !object(envelope["payload"])) throw Error("Invalid fairness evidence envelope");
+  return envelope["payload"];
 }
 
 async function verifySelection(
@@ -208,9 +208,9 @@ async function verifySelection(
         await digest(artifact.source) !== source_sha256 ||
         await digest(artifact.trace) !== replay.trace_sha256) throw Error("Invalid fairness evidence pair");
     const payload = artifactPayload(artifact.trace);
-    if (payload.source_sha256 !== source_sha256 || payload.scenario !== report.relaxation.scenario ||
-        payload.property !== report.relaxation.property || !Array.isArray(payload.bindings) ||
-        !sameJson(payload.bindings, report.relaxation.instance.bindings)) throw Error("Fairness evidence changed in transit");
+    if (payload["source_sha256"] !== source_sha256 || payload["scenario"] !== report.relaxation.scenario ||
+        payload["property"] !== report.relaxation.property || !Array.isArray(payload["bindings"]) ||
+        !sameJson(payload["bindings"], report.relaxation.instance.bindings)) throw Error("Fairness evidence changed in transit");
     return;
   }
   if (artifact.status !== expected) throw Error("Incorrect fairness evidence status");
@@ -237,8 +237,8 @@ export async function relaxationReceipt(
       units(receipt.inspection_work) > 5000000n || receipt.combinations_tested !== false) throw Error();
   if (request.instance !== undefined) {
     const supplied = artifactPayload(request.instance);
-    if (supplied.source_sha256 !== receipt.source_sha256 ||
-        !sameJson(supplied.instance,receipt.instance)) throw Error();
+    if (supplied["source_sha256"] !== receipt.source_sha256 ||
+        !sameJson(supplied["instance"],receipt.instance)) throw Error();
   }
   const result: RelaxationResult = {status: checkRows(receipt), report, source_sha256: receipt.source_sha256};
   await verifySelection(report,request.evidence_row,digest,sameJson);
