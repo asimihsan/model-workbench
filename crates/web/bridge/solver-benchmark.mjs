@@ -188,6 +188,7 @@ try {
   const require = createRequire(import.meta.url);
   const harness = {
     benchmark: sha256(await readFile(new URL(import.meta.url))),
+    build_identity: sha256(await readFile(new URL("./benchmark-build-identity.mts", import.meta.url))),
     instrumentation: sha256(worker),
   };
   console.log(JSON.stringify({ revision, trials, builds, browsers, harness, memoryCeilingBytes,

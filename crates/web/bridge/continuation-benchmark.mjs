@@ -268,7 +268,7 @@ async function main(base, revision, output) {
     }
   }
   const harnessSha256 = {};
-  for (const file of ["continuation-benchmark.mjs", "continuation-observation.mjs"]) {
+  for (const file of ["continuation-benchmark.mjs", "continuation-observation.mjs", "benchmark-build-identity.mts"]) {
     harnessSha256[file] = hash(await readFile(new URL(file, import.meta.url)));
   }
   await writeFile(output, JSON.stringify({
