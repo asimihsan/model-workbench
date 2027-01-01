@@ -2,7 +2,7 @@ import {stagedModule} from "./staged-web-runtime.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const {generationMatches,continuationMatches,receiptResult,ordinarySummary,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
+const {generationMatches,fairnessInspectionMatches,continuationMatches,receiptResult,ordinarySummary,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
 const {tracePayload} = await stagedModule("tool-evidence-checks.js");
 
@@ -112,6 +112,26 @@ function triggerCoverage(holds) {
   return {status:"observed",exhaustive:holds,admissible_instances:"1",initialized_instances:"1",
     responses:[{immediate:"0",no_trigger:holds?"1":"0",pending:holds?"0":"1",pending_seeds:holds?"0":"1"}]};
 }
+
+test("fairness inspection binds the pin, byte spans and first occurrence of obligations", () => {
+  const instance = {scope:{Peer:["P"]},bindings:[]};
+  const request = {operation:"inspect_fairness",source:"éw",scenario:"S",property:"P",work_limit:"3",
+    instance:JSON.stringify({payload:{source_sha256:"s",instance}})};
+  const weak = {strength:"weak",span:{start:"0",end:"3"},obligation_indices:[0,0,1]};
+  const empty = {strength:"strong",span:{start:"0",end:"2"},obligation_indices:[]};
+  const report = {kind:"fairness_assumptions_v1",source_sha256:"s",scenario:"S",property:"P",work_limit:"3",
+    assumptions:{instance,work:"3",groups:[weak,empty],obligations:[{strength:"weak"},{strength:"weak"}]}};
+  assert(fairnessInspectionMatches(request,report,"s"));
+  const accepts = changed => fairnessInspectionMatches(request,{...report,assumptions:{...report.assumptions,...changed}},"s");
+  for (const group of [{...weak,obligation_indices:[1,0]},{...weak,obligation_indices:[0]},
+    {...weak,strength:"strong"},{...weak,span:{start:"3",end:"3"}},{...weak,span:{start:"0",end:"4"}}]) {
+    assert.equal(accepts({groups:[group,empty]}),false);
+  }
+  for (const pin of [null,{}, {payload:false}, {payload:{source_sha256:"other",instance}},
+    {payload:{source_sha256:"s",instance:{...instance,scope:{}}}}]) {
+    assert.equal(fairnessInspectionMatches({...request,instance:JSON.stringify(pin)},report,"s"),false);
+  }
+});
 
 test("single edits bind the baseline, scenario, property, pin and allowance",async()=>{
   const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
