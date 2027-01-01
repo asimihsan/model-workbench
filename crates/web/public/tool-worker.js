@@ -109,6 +109,11 @@ async function engineReply(session,request) {
     const result = await checkReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (["replay","replay_diagram","shorten_loop"].includes(request.operation)) {
+    const {replayReply} = await import("./replay-transport.js");
+    const result = await replayReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   const raw = session.execute(JSON.stringify(request));
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);

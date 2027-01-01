@@ -19,13 +19,17 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" write wire-check-request "$working/check-request.json"
 "${exporter[@]}" write wire-ordinary-check-reply "$working/ordinary-check-reply.json"
 "${exporter[@]}" write wire-verified-check-reply "$working/verified-check-reply.json"
+for replay_root in replay-request replay-reply replay-diagram-reply shorten-loop-reply; do
+  "${exporter[@]}" write "wire-$replay_root" "$working/$replay_root.json"
+done
 node "$bridge/contracts/generate-wire-transport.mjs" "$working"
 cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
   "$bridge/describe/"{describe-transport.mts,describe-types.mts} \
   "$bridge/check/"{check-transport.mts,check-types.mts} \
+  "$bridge/replay/"{replay-transport.mts,replay-types.mts} \
   "$bridge/contracts/parse-wire-json.mts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts}
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts,check-transport.mts,check-types.mts,replay-transport.mts,replay-types.mts}
 (
   cd -- "$working"
   for family in study describe; do
@@ -33,13 +37,18 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
   done
   bun build check-transport.mts --outfile check-transport.mjs --format esm --target browser \
     --external ./validate-ordinary-check-reply.mjs --external ./validate-verified-check-reply.mjs
+  bun build replay-transport.mts --outfile replay-transport.mjs --format esm --target browser \
+    --external ./validate-replay-reply.mjs --external ./validate-replay-diagram-reply.mjs \
+    --external ./validate-shorten-loop-reply.mjs
 )
 WORKBENCH_STUDY_WIRE="$working/study-transport.mjs" node --test scripts/study-transport.test.mjs
 WORKBENCH_DESCRIBE_WIRE="$working/describe-transport.mjs" node --test scripts/describe-transport.test.mjs
 WORKBENCH_CHECK_WIRE="$working/check-transport.mjs" node --test scripts/check-transport.test.mjs
+WORKBENCH_REPLAY_WIRE="$working/replay-transport.mjs" node --test scripts/replay-transport.test.mjs
 if [[ $# -eq 1 ]]; then
-  for family in study describe check; do
+  for family in study describe check replay; do
     cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
   done
-  cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs "$1/"
+  cp -- "$working/"validate-{ordinary,verified}-check-reply.mjs \
+    "$working/"validate-{replay,replay-diagram,shorten-loop}-reply.mjs "$1/"
 fi

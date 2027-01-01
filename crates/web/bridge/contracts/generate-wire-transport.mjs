@@ -16,6 +16,10 @@ const roots = [
   {root: "verified-check-reply", type: "VerifiedCheckReply", native: "WireReply", validator: "validate-verified-check-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
+  {root: "replay-request", type: "ReplayRequest", validator: "validate-replay-request"},
+  {root: "replay-reply", type: "ReplayReply", native: "WireReply", validator: "validate-replay-reply"},
+  {root: "replay-diagram-reply", type: "ReplayDiagramReply", native: "WireReply", validator: "validate-replay-diagram-reply"},
+  {root: "shorten-loop-reply", type: "ShortenLoopReply", native: "WireReply", validator: "validate-shorten-loop-reply"},
 ];
 for (const {root, type, validator, native = type} of roots) {
   const raw = JSON.parse(await readFile(join(output, `${root}.json`), "utf8"));
@@ -49,6 +53,21 @@ for (const {root, type, validator, native = type} of roots) {
 ` +
       `export const checkPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<CheckRequest["operation"], boolean | readonly Flags[]>>;
 `,
+      {flag: "wx"});
+  }
+  if (root === "replay-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.ok(policy && typeof policy === "object", "expected replay presentation policy");
+    assert.ok(Array.isArray(policy.replay) && policy.replay.length === 1 &&
+      policy.replay.every(flag => typeof flag === "string"));
+    assert.equal(typeof policy.replay_diagram, "boolean");
+    assert.equal(typeof policy.shorten_loop, "boolean");
+    delete raw[field];
+    await writeFile(join(output, "replay-policy.mts"),
+      `import type {ReplayRequest} from "./replay-request.mjs";\n` +
+      `type Flags = keyof Extract<ReplayRequest, {operation:"replay"}>;\n` +
+      `export const replayPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<ReplayRequest["operation"], boolean | readonly Flags[]>>;\n`,
       {flag: "wx"});
   }
   const schema = projectSchema(raw, {target: "wasm32"});
