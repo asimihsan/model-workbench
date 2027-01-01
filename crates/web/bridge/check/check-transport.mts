@@ -24,7 +24,7 @@ function ordinaryMatches(request: Exclude<CheckRequest, {operation: "check_verif
   const report = reply.report;
   if (request.operation === "check_pinned") return report.kind === "check";
   if (request.include_instance) {
-    return report.kind === "check_artifacts_v1" && ("trace" in report) === (request.include_trace === true);
+    return report.kind === "check_artifacts_v1" && Object.hasOwn(report,"trace") === (request.include_trace === true);
   }
   return report.kind === (request.include_trace ? "check_trace_v1" : "check");
 }
@@ -84,7 +84,7 @@ interface AttachmentEvidence {
 }
 
 function hasTrace(report: AttachmentReport): report is TraceReport {
-  return report.trace !== undefined;
+  return Object.hasOwn(report,"trace") && report.trace !== undefined;
 }
 
 async function attachmentDigestMatches(value: string | null, expected: string | null, digest: Digest) {
@@ -106,7 +106,7 @@ export async function ordinaryAttachmentReceipt(
   }
   const result = {...evidence.summarize(report,request),source_sha256};
   const trace = hasTrace(report) ? report : undefined;
-  const instance = "instance_artifact" in report ? report : undefined;
+  const instance = report.kind === "check_artifacts_v1" ? report : undefined;
   if ((trace && !await attachmentDigestMatches(trace.trace,trace.trace_sha256,digest)) ||
       (instance && !await attachmentDigestMatches(instance.instance_artifact,instance.instance_sha256,digest))) {
     throw Error("Ordinary attachment bytes changed in transit");

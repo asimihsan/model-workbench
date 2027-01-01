@@ -77,6 +77,35 @@ test("ordinary phases distinguish full reports and each requested attachment pai
   }
 });
 
+test("ordinary receipts ignore inherited fields for unrequested attachments", async () => {
+  const cases = [
+    {
+      flags:{include_trace:true}, report:{kind:"check_trace_v1",...ordinary,...attachment,...trace},
+      inherited:instance, expected:{trace:null},
+    },
+    {
+      flags:{include_instance:true}, report:{kind:"check_artifacts_v1",...ordinary,...attachment,...instance},
+      inherited:trace, expected:{instance_artifact:null},
+    },
+  ] as const;
+  for (const {flags,report,inherited,expected} of cases) {
+    const raw = rawReply(report);
+    const saved = Object.keys(inherited).map(key => [key,Object.getOwnPropertyDescriptor(Object.prototype,key)] as const);
+    try {
+      for (const key of Object.keys(inherited)) {
+        Object.defineProperty(Object.prototype,key,{configurable:true,writable:true,value:null});
+      }
+      assert.deepEqual(await ordinaryAttachmentReceipt(raw,{...receiptRequest,...flags},digest,evidence),
+        {status:"cutoff",source_sha256:attachment.source_sha256,...expected});
+    } finally {
+      for (const [key,descriptor] of saved) {
+        if (descriptor) Object.defineProperty(Object.prototype,key,descriptor);
+        else assert.equal(Reflect.deleteProperty(Object.prototype,key),true);
+      }
+    }
+  }
+});
+
 test("checks bind a successful receipt to the original serialized bytes", async () => {
   const verifiedRequest: CheckRequest = {...request, operation: "check_verified", solver: "exhaustive"};
   const result: VerifiedReport["result"] = {source_sha256: "digest", selection,

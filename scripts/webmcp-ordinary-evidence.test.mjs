@@ -87,5 +87,13 @@ test("ordinary attachment projections reject malformed records and keep native r
   assert(await ordinaryInstanceMatches({...report,instance_artifact,trace:trace(bindings)},"s",digest,validate));
   assert.equal(await ordinaryInstanceMatches({...report,instance_artifact,trace:trace([])},"s",digest,validate),false);
   assert.equal(await ordinaryInstanceMatches({...report,instance_artifact:envelope(1,null)},"s",digest,validate),false);
-  assert.deepEqual(validated,[instance_artifact,instance_artifact]);
+  const prior = Object.getOwnPropertyDescriptor(Object.prototype,"trace");
+  Object.defineProperty(Object.prototype,"trace",{configurable:true,writable:true,value:trace([])});
+  try {
+    assert(await ordinaryInstanceMatches({...report,instance_artifact},"s",digest,validate));
+  } finally {
+    if (prior) Object.defineProperty(Object.prototype,"trace",prior);
+    else assert.equal(Reflect.deleteProperty(Object.prototype,"trace"),true);
+  }
+  assert.deepEqual(validated,[instance_artifact,instance_artifact,instance_artifact]);
 });

@@ -13,7 +13,7 @@ import {record, sameJson, tracePayload} from "./tool-evidence-checks.js";
  */
 export async function ordinaryInstanceMatches(report, sourceHash, digest, validate) {
   const {instance_artifact,selection,outcome} = report;
-  const trace = "trace" in report ? report.trace : undefined;
+  const trace = Object.hasOwn(report,"trace") ? report.trace : undefined;
   const selected = ["instance_found","violation","found"].includes(outcome);
   if (instance_artifact === null) return !selected;
   if (!selected) return false;
