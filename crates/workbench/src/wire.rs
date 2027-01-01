@@ -1,6 +1,10 @@
 //! Stable JSON gateway shared by native callers and thin WASM bindings.
 //! All semantic `u64` quantities use decimal strings, including work limits.
 use crate::{CheckOptions, Diagnostic, DiagnosticKind};
+use model_workbench_protocol::wire::check::{
+    CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PinnedCheckArguments,
+    VerifiedCheckArguments,
+};
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
@@ -110,12 +114,6 @@ fn decode_request(request: &str) -> Result<Request, Diagnostic> {
         || json
             .get("filters")
             .is_some_and(|filters| !filters.is_object())
-        || json.get("options").is_some_and(|options| {
-            !options.is_object()
-                || options
-                    .get("symmetry")
-                    .is_some_and(|symmetry| !symmetry.is_null() && !symmetry.is_object())
-        })
     {
         return Err(bad("request records must be JSON objects"));
     }
@@ -134,15 +132,6 @@ fn decode_request(request: &str) -> Result<Request, Diagnostic> {
     {
         return Err(bad(
             "a supplied fairness instance must be an artifact string",
-        ));
-    }
-    if json["operation"] == "check_verified"
-        && json
-            .get("instance")
-            .is_some_and(|instance| !instance.is_string())
-    {
-        return Err(bad(
-            "a supplied verified-check instance must be an artifact string",
         ));
     }
     #[cfg(feature = "behavioral-reduction-study")]
@@ -297,16 +286,16 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             work_limit,
             storage,
         ),
-        Request::Check {
+        Request::Check(OrdinaryCheckArguments {
             include_trace,
             include_instance,
             source,
             scenario,
             property,
             options,
-        } => {
+        }) => {
             let document = session.document(&source)?;
-            let options = options.decode(storage)?;
+            let options = check_options(options, storage);
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
             let response = ordinary::present(report, &options, include_trace, include_instance)?;
             Ok(with_canonical_keys(response, &options))
@@ -329,13 +318,13 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             )
             .map(EngineReport::StudySafetyBatch);
         }
-        Request::CheckPinned {
+        Request::CheckPinned(PinnedCheckArguments {
             source,
             scenario,
             property,
             instance,
             options,
-        } => {
+        }) => {
             let document = session.document(&source)?;
             let instance = crate::decode_instance(document, instance.as_bytes())?;
             let report = crate::check_instance_with_options(
@@ -343,18 +332,18 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &scenario,
                 &property,
                 &instance,
-                &options.decode(storage)?,
+                &check_options(options, storage),
             )?;
             checked(report)
         }
-        Request::CheckVerified {
+        Request::CheckVerified(VerifiedCheckArguments {
             source,
             scenario,
             property,
             solver,
             instance,
             options,
-        } => {
+        }) => {
             let document = session.document(&source)?;
             verified_check::execute(
                 document,
@@ -362,7 +351,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &property,
                 solver,
                 instance.as_deref(),
-                &options.decode(storage)?,
+                &check_options(options, storage),
             )
         }
         Request::Contrast {
@@ -514,6 +503,20 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
     })
     .map_err(WireFailure::from)
 }
+fn check_options(options: WireCheckOptions, storage: crate::StorageMode) -> CheckOptions {
+    use model_workbench_protocol::check::v2::ExecutionMode;
+    CheckOptions {
+        storage,
+        work_limit: options.work_limit.map(|limit| limit.0),
+        generation: options.generation,
+        symmetry: options.symmetry,
+        execution: match options.execution {
+            ExecutionMode::Auto => crate::ExecutionMode::Auto,
+            ExecutionMode::Enumerate => crate::ExecutionMode::Enumerate,
+        },
+    }
+}
+
 // The order can affect the first witness and the exact cutoff. Preserve
 // the request even if the search never reaches canonical certification.
 fn with_canonical_keys(mut response: Json, options: &CheckOptions) -> Json {

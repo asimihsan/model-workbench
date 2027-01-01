@@ -4,11 +4,9 @@ use model_workbench_protocol::fairness::relaxation::{EvidenceOrdinal, supplied_e
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
-use crate::{CanonicalRows, CheckOptions, Diagnostic, GenerationMode};
-
 #[cfg(feature = "model-session-study")]
 use super::recording_check;
-use super::{continuation, contrast, limit};
+use super::{continuation, contrast};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Operation {
@@ -93,36 +91,11 @@ requests! {
         property: String,
         work_limit: crate::WorkUnits,
     },
-    Check => "check" {
-        #[serde(default)]
-        include_trace: bool,
-        #[serde(default)]
-        include_instance: bool,
-        source: String,
-        scenario: String,
-        property: String,
-        #[serde(default)]
-        options: Options,
-    },
+    Check => "check" (model_workbench_protocol::wire::check::OrdinaryCheckArguments<'static>),
     #[cfg(feature = "shared-safety-study")]
     StudySafetyBatch => "study_safety_batch" (model_workbench_protocol::check::v2::StudyBatchArguments),
-    CheckPinned => "check_pinned" {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: String,
-        #[serde(default)]
-        options: Options,
-    },
-    CheckVerified => "check_verified" {
-        source: String,
-        scenario: String,
-        property: String,
-        solver: model_workbench_protocol::check::v2::SolverMode,
-        instance: Option<String>,
-        #[serde(default)]
-        options: Options,
-    },
+    CheckPinned => "check_pinned" (model_workbench_protocol::wire::check::PinnedCheckArguments<'static>),
+    CheckVerified => "check_verified" (model_workbench_protocol::wire::check::VerifiedCheckArguments<'static>),
     Contrast => "contrast" {
         source: String,
         mode: contrast::Mode,
@@ -192,28 +165,6 @@ requests! {
         trace: String,
         work_limit: Option<String>,
     },
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Options {
-    work_limit: Option<String>,
-    #[serde(default)]
-    generation: GenerationMode,
-    symmetry: Option<CanonicalRows>,
-    #[serde(default)]
-    execution: crate::ExecutionMode,
-}
-impl Options {
-    pub(super) fn decode(self, storage: crate::StorageMode) -> Result<CheckOptions, Diagnostic> {
-        Ok(CheckOptions {
-            storage,
-            work_limit: limit(self.work_limit)?,
-            generation: self.generation,
-            symmetry: self.symmetry,
-            execution: self.execution,
-        })
-    }
 }
 
 fn reuse_by_default() -> bool {

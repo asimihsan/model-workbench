@@ -213,3 +213,112 @@ fn describe_schema_roots_export_the_directional_contract() {
         assert!(report["properties"].get(field).is_some(), "{field}");
     }
 }
+
+#[test]
+fn check_request_preserves_default_options_and_exact_decimal_limits() {
+    use model_workbench_protocol::{
+        WorkUnits,
+        check::v2::{ExecutionMode, GenerationMode},
+        wire::check::CheckRequest,
+    };
+    let input = json!({"operation":"check","source":"m","scenario":"S","property":"P"});
+    let CheckRequest::Check(ordinary) = serde_json::from_value(input.clone()).unwrap() else {
+        panic!("expected ordinary check");
+    };
+    assert!(ordinary.options.work_limit.is_none());
+    assert_eq!(ordinary.options.execution, ExecutionMode::Auto);
+    assert_eq!(ordinary.options.generation, GenerationMode::Auto);
+    assert!(!ordinary.include_trace && !ordinary.include_instance);
+    for limit in [0, 1, u32::MAX.into(), u64::MAX] {
+        let mut row = input.clone();
+        row["options"] = json!({"work_limit": limit.to_string()});
+        let decoded: CheckRequest<'_> = serde_json::from_value(row).unwrap();
+        let value = serde_json::to_value(&decoded).unwrap();
+        assert_eq!(value["options"]["work_limit"], limit.to_string());
+        let CheckRequest::Check(ordinary) = decoded else {
+            panic!("expected ordinary check");
+        };
+        assert_eq!(ordinary.options.work_limit, Some(WorkUnits(limit)));
+    }
+}
+
+#[test]
+fn check_request_rejects_positional_records_and_ambiguous_policy_fields() {
+    use model_workbench_protocol::wire::check::CheckRequest;
+
+    let input = json!({"operation":"check_verified","source":"m","scenario":"S","property":"P","solver":"auto"});
+    for (name, value) in [
+        ("options", json!(null)),
+        ("options", json!([null, "auto", "auto", null])),
+        ("options", json!({"symmetry":[["k"]]})),
+        ("options", json!({"generation":{"auto":null}})),
+        ("options", json!({"execution":{"auto":null}})),
+        ("options", json!({"work_limit":"18446744073709551616"})),
+        ("options", json!({"work_limit":"001"})),
+        ("options", json!({"work_limit":1})),
+        ("solver", json!({"auto":null})),
+        ("instance", json!(null)),
+    ] {
+        let mut invalid = input.clone();
+        invalid[name] = value;
+        assert!(
+            serde_json::from_value::<CheckRequest<'_>>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(serde_json::from_str::<CheckRequest<'_>>(
+        r#"{"operation":"check","source":"m","scenario":"S","property":"P","options":{"work_limit":"1","work_limit":"0"}}"#,
+    ).is_err());
+}
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn check_request_schema_keeps_branch_specific_options_and_canonical_work() {
+    let root = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-check-request")
+        .unwrap();
+    let schema: Value = serde_json::from_slice(&root.bytes().unwrap()).unwrap();
+    let options = &schema["$defs"]["CheckOptions"];
+    assert_eq!(options["type"], "object");
+    assert_eq!(options["additionalProperties"], false);
+    let work = &schema["$defs"]["WorkUnits"];
+    assert_eq!(work["type"], "string");
+    let pattern = work["pattern"].as_str().unwrap();
+    assert!(pattern.starts_with("^(0|") && pattern.contains(&u64::MAX.to_string()));
+
+    let branches = schema["oneOf"].as_array().unwrap();
+    assert_eq!(branches.len(), 3);
+    for (branch, operation) in branches
+        .iter()
+        .zip(["check", "check_pinned", "check_verified"])
+    {
+        let properties = &branch["properties"];
+        let required = branch["required"].as_array().unwrap();
+        assert_eq!(branch["type"], "object");
+        assert_eq!(branch["additionalProperties"], false);
+        assert_eq!(properties["operation"]["const"], operation);
+        assert!(required.contains(&json!("source")));
+        assert!(!required.contains(&json!("options")));
+        assert_eq!(properties["options"]["$ref"], "#/$defs/CheckOptions");
+        assert_eq!(
+            properties.get("include_trace").is_some(),
+            operation == "check"
+        );
+        assert_eq!(
+            properties.get("include_instance").is_some(),
+            operation == "check"
+        );
+        assert_eq!(
+            required.contains(&json!("instance")),
+            operation == "check_pinned"
+        );
+        assert_eq!(
+            required.contains(&json!("solver")),
+            operation == "check_verified"
+        );
+        if operation != "check" {
+            assert_eq!(properties["instance"]["type"], "string");
+        }
+    }
+}

@@ -43,6 +43,7 @@ review-verification-v1
 rule-removals-v4
 rule-subsets-v3
 skill-manifest-v1
+wire-check-request
 wire-describe-reply
 wire-describe-request
 wire-reply

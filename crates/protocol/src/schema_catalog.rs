@@ -406,6 +406,13 @@ pub const ENTRIES: &[Entry] = &[
         Review
     ),
     root!(
+        "wire-check-request",
+        for_deserialize::<crate::wire::check::CheckRequest<'static>>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-describe-reply",
         crate::report_schema::for_serialize::<
             crate::wire::WireReply<crate::wire::describe::DescribeReport<'static>>,
