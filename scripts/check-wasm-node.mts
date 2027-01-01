@@ -37,6 +37,7 @@ try {
     assert.deepStrictEqual(actual,fixture["expected"],`WASM/native parity case ${index}`);
     assert(record(actual) && typeof actual["ok"] === "boolean", `Expected engine envelope in case ${index}`);
     const report = actual["report"];
+    if (actual["ok"]) assert(record(report), `Missing successful engine report in case ${index}`);
     const kind = record(report) ? report["kind"] : undefined;
     const bytes = session.execute(request);
     if (kind === "study_safety_batch_v1" || !actual["ok"]) {

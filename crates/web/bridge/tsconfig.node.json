@@ -8,6 +8,7 @@
   "include": [
     "*.mts",
     "../../../scripts/check-wasm-node.mts",
+    "../../../scripts/check-wasm-node.test.mts",
     "../../../scripts/webmcp-summary.test.mts",
     "../../../scripts/webmcp-inventory.test.mts",
     "../../../scripts/cli-capabilities.test.mts"
