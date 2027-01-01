@@ -2,7 +2,6 @@ import type playwright from "../crates/web/bridge/node_modules/@playwright/test/
 import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {CheckRequest} from "@workbench/check-request";
 import type {StudyBatchRequest} from "@workbench/study-batch-request";
-import {checkBatch} from "./check-webmcp-batch.mjs";
 
 type VerifiedCheck = Extract<CheckRequest, {operation: "check_verified"}>;
 
@@ -15,6 +14,7 @@ interface Hooks {
   source(name: string): string;
   openSource(page: Page, source: string): Promise<void>;
   run(page: Page, outcome: string): Promise<void>;
+  checkBatch(page: Page, source: string, options: {owned: boolean}): Promise<void>;
 }
 
 declare global {
@@ -24,7 +24,7 @@ declare global {
   }
 }
 
-export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run}: Hooks) {
+export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run, checkBatch}: Hooks) {
   if (process.env["WORKBENCH_EXPECT_OWNED_SOLVER"] === "0") {
     test("verified solver keeps shared behavioral tools available", async ({playwright,browserName,baseURL}) => {
       test.skip(browserName !== "chromium", "Native WebMCP requires Chromium");

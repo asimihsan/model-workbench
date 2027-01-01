@@ -5,7 +5,7 @@ import {checkColdReduction} from "./check-webmcp-reduction.mts";
 import {checkSelectedPin} from "./check-webmcp-pair.mts";
 import {checkCoverage} from "./check-webmcp-coverage.mts";
 import {checkPolicy} from "./check-webmcp-policy.mjs";
-import {checkBatch} from "./check-webmcp-batch.mjs";
+import {checkBatch} from "./check-webmcp-batch.mts";
 import {checkRecording} from "./check-webmcp-recording.mts";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
