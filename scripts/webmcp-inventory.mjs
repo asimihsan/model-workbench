@@ -30,7 +30,7 @@ export const inventory = [
   ["CompareRuns Sensitivity", "", "", "saved reports and sensitivity"],
   ["Refine ReplayRefinement", "", "", "refinement and replay"],
   ["Enumerate Review", "", "", "enumeration and review exports"],
-  ["Help Version Skill", "", "", "reference, provenance and developer integration"]
+  ["Capabilities Version Skill", "", "", "reference, provenance and developer integration"]
 ];
 
 const columns = {cli: 0, wire: 1, tool: 2};

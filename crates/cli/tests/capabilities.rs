@@ -51,9 +51,16 @@ fn executable_inventory_is_stable_and_matches_public_help() {
         inventory.revision.as_deref(),
         option_env!("MODEL_WORKBENCH_REVISION")
     );
-    let malformed = run(dir.path(), &[FLAG, "--help"]);
-    assert_eq!(malformed.status.code(), Some(2), "{malformed:?}");
-    assert!(malformed.stdout.is_empty(), "{malformed:?}");
+    for args in [
+        &[FLAG, "--version"][..],
+        &[FLAG, "review"],
+        &["review", FLAG],
+        &["--version", "skill", "show"],
+    ] {
+        let malformed = run(dir.path(), args);
+        assert_eq!(malformed.status.code(), Some(2), "{args:?}: {malformed:?}");
+        assert!(malformed.stdout.is_empty(), "{args:?}: {malformed:?}");
+    }
     let root_help = run(dir.path(), &["--help"]);
     assert!(root_help.status.success(), "{root_help:?}");
     let root_help = String::from_utf8(root_help.stdout).unwrap();

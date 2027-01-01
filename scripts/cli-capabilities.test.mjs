@@ -64,8 +64,8 @@ const coveredOptions = {
   ],
 };
 const routes = [
-  "Bundle", "Check", "CheckAll", "CheckRecording", "Compare", "CompareRuns", "Contrast",
-  "Enumerate", "Fairness", "Help", "InspectProperty", "OwnedCheck", "Quality", "ReducedBatch",
+  "Bundle", "Capabilities", "Check", "CheckAll", "CheckRecording", "Compare", "CompareRuns", "Contrast",
+  "Enumerate", "Fairness", "InspectProperty", "OwnedCheck", "Quality", "ReducedBatch",
   "ReducedCheck", "Refine", "Replay", "ReplayProof", "ReplayRefinement", "Review", "Sensitivity",
   "Skill", "VerifiedBatch", "VerifiedCheck", "Version",
 ];
@@ -148,6 +148,9 @@ test("missing routes, duplicate leaves and disabled flags fail", () => {
   assert.throws(() => verifyProfile(name, {...report, routes: report.routes.slice(1)}, revision), /CLI routes/);
   assert.throws(() => verifyProfile(name, {...report, leaves: [...report.leaves, report.leaves[0]]}, revision),
     /duplicate CLI leaf/);
+  const extra = {path: "obsolete", available: true, options: []};
+  assert.throws(() => verifyProfile(name, {...report, leaves: [...report.leaves, extra]}, revision),
+    /public CLI leaves/);
   const invalid = structuredClone(report);
   const check = invalid.leaves.find(leaf => leaf.path === "check");
   check.options = sorted([...check.options, "--share-safety"]);

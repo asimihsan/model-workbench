@@ -3,29 +3,15 @@ mod command;
 pub(crate) mod diagram;
 pub(crate) mod fairness;
 pub(crate) mod replay;
+mod root;
 mod versioned;
-
-use std::ffi::OsString;
 
 use model_workbench::Diagnostic;
 
 pub(crate) use crate::diagnostic::input;
 pub(crate) use command::{Command, ROUTES};
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
-    let command = args.next();
-    match command.as_deref().and_then(|command| command.to_str()) {
-        Some("--version") => {
-            if args.next().is_some() {
-                return Err(input("--version accepts no arguments"));
-            }
-            Ok(Command::Version)
-        }
-        _ => Err(input(
-            "expected a command. Run model-workbench --help for usage.",
-        )),
-    }
-}
+pub(crate) use root::{library_commands, parse};
 
 pub(crate) fn disabled_option(command: &str, error: &clap::Error) -> Option<Diagnostic> {
     use clap::error::{ContextKind, ContextValue, ErrorKind};

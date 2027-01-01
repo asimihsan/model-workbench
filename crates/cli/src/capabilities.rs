@@ -4,9 +4,9 @@ use std::{collections::BTreeSet, io::Write};
 use model_workbench::Diagnostic;
 use serde::Serialize;
 
-use crate::{args, help, output_error};
+use crate::{args, output_error};
 
-pub(crate) const FLAG: &str = "--capabilities-json";
+pub(crate) const FLAG: &str = "capabilities-json";
 
 #[derive(Serialize)]
 struct Inventory {
@@ -35,7 +35,7 @@ struct Leaf {
 
 pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
     let mut leaves = Vec::new();
-    for (command, available) in help::library_commands() {
+    for (command, available) in args::library_commands() {
         collect_clap_leaves(&command, None, available, &mut leaves);
     }
 

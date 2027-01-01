@@ -20,6 +20,21 @@ models, and build and workflow configuration. It skips deleted files,
 symlinks, prose, vendored and generated material, and dependency locks.
 Blank lines, comments, and a final line without a newline all count.
 
+## Native CLI
+
+Define arguments and scoped help in the command module with clap derives.
+Register the command and its request conversion together in
+`crates/cli/src/args/root.rs`. Put execution in the command handler and
+keep feature availability in the command declaration. The root help and
+capability inventory use the registered grammar.
+
+Add each leaf's printed examples and expected results to
+`crates/cli/tests/help_examples/cases.rs`. Update the independent CLI
+expectations in `scripts/cli-capabilities.test.mjs` and classify new
+execution routes in `scripts/webmcp-inventory.mjs`. Run
+`mise run check:cli-help` to exercise the rendered examples and compare
+the inventory across all four feature profiles.
+
 ## CI tasks
 
 Give reusable checks, measurements, and evidence verification an executable

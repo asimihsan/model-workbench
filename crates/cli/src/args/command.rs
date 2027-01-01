@@ -13,7 +13,7 @@ macro_rules! commands {
 }
 
 commands! {
-    Help,
+    Capabilities,
     Version,
     Skill(crate::skill::Request),
     CompareRuns(crate::compare_runs::Arguments),

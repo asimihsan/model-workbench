@@ -11,7 +11,7 @@ mod preflight;
 mod recordings;
 mod summary;
 
-pub(crate) use arguments::{Arguments, parse};
+pub(crate) use arguments::{Arguments, request_from_matches};
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, Diagnostic, DiagnosticKind, Document, Outcome,
     QueryKind, SolverCheckReport, SolverEvidence, SolverVerdict, WorkUnits, encode_trace,

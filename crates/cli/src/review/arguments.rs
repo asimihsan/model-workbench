@@ -2,7 +2,7 @@
 
 use std::{ffi::OsString, path::PathBuf};
 
-use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{ArgMatches, Args, FromArgMatches, Parser, Subcommand};
 use model_workbench::{DEFAULT_WORK_LIMIT, Diagnostic};
 use model_workbench_protocol::{
     check::v2::BatchFilters,
@@ -100,12 +100,11 @@ struct ReviewArguments {
     temporal_comparison: Vec<PathBuf>,
 }
 
-pub(crate) fn parse(
-    argv: impl IntoIterator<Item = OsString>,
+pub(crate) fn request_from_matches(
+    matches: &ArgMatches,
 ) -> Result<Result<Request, Diagnostic>, clap::Error> {
-    let matches = Arguments::command().try_get_matches_from(argv)?;
     let (_, leaf) = matches.subcommand().expect("review requires a subcommand");
-    let parsed = Arguments::from_arg_matches(&matches)?;
+    let parsed = Arguments::from_arg_matches(matches)?;
     let (common, action, json) = match parsed.action {
         ReviewAction::Inventory(common) => (common, Action::Inventory, false),
         ReviewAction::Draft { common, inventory } => (common, Action::Draft { inventory }, false),
@@ -189,7 +188,13 @@ impl ReviewArguments {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
     use proptest::prelude::*;
+
+    fn parse(argv: Vec<OsString>) -> Result<Result<Request, Diagnostic>, clap::Error> {
+        let matches = Arguments::command().try_get_matches_from(argv)?;
+        request_from_matches(&matches)
+    }
 
     fn argv(action: &str) -> Vec<OsString> {
         let mut argv = vec!["review", action, "model"];
