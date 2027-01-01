@@ -97,3 +97,47 @@ fn enumerate_writes_source_bound_files_and_resumes_the_page() {
         assert!(Report::decode(&serde_json::to_vec(&malformed).unwrap()).is_err());
     }
 }
+
+#[test]
+fn invalid_page_limits_fail_before_opening_the_model() {
+    for limit in ["0", "129", "18446744073709551616"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args([
+                "enumerate",
+                "absent.model",
+                "--scenario",
+                "S",
+                "--property",
+                "P",
+                "--limit",
+                limit,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("--limit requires an integer from 1 to 128"),
+            "{output:?}"
+        );
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .args([
+            "enumerate",
+            "absent.model",
+            "--scenario",
+            "S",
+            "--property",
+            "P",
+            "--limit",
+            "128",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("absent.model"), "{diagnostic}");
+    assert!(!diagnostic.contains("--limit"), "{diagnostic}");
+}

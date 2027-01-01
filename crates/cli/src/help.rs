@@ -45,15 +45,6 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
-        name: "enumerate",
-        available: true,
-        about: "List admissible configurations",
-        forms: &[
-            "model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]",
-        ],
-        notes: &[],
-    },
-    Topic {
         name: "review",
         available: true,
         about: "Collect and verify review evidence",
@@ -158,7 +149,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "contrast" | "enumerate" | "fairness" | "inspect-property" | "sensitivity"
+                "contrast" | "fairness" | "inspect-property" | "sensitivity"
                 | "check-recording" | "replay-proof"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
@@ -244,12 +235,13 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 6] {
+pub(crate) fn library_commands() -> [clap::Command; 7] {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
         crate::compare_runs::Arguments::command(),
         crate::quality::Arguments::command(),
+        crate::enumeration::Request::command(),
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]

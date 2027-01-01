@@ -30,6 +30,22 @@ fn assert_exit(output: &Output, code: i32) {
 }
 
 #[test]
+fn enumeration_help_only_advertises_cursor_paths_when_available() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .args(["enumerate", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success(), "{help:?}");
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert_eq!(
+        help.contains("cursor"),
+        cfg!(feature = "owned-structural-solver"),
+        "{help}"
+    );
+    assert!(help.contains("Resume after a saved instance"), "{help}");
+}
+
+#[test]
 fn explicit_owned_enumeration_requires_an_owned_build() {
     let directory = tempfile::tempdir().unwrap();
     let model = directory.path().join("pages.model");

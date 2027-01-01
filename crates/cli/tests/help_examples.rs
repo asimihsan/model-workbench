@@ -3,6 +3,7 @@ use std::{fs, path::Path, process::Command};
 const CLI: &str = env!("CARGO_BIN_EXE_model-workbench");
 const LOCK: &str = "examples/fair-lock/fair_lock.model";
 const ROLLBACK: &str = "examples/rollback/rollback.model";
+const STARTUP: &str = "examples/startup/startup.model";
 const PRINT_SHOP: &str = "examples/print-shop/print_shop.model";
 const QUALITY_MANIFEST: &str = "examples/print-shop/quality.json";
 const BUNDLE_MANIFEST: &str = "examples/rollback/releases.bundle.json";
@@ -103,6 +104,22 @@ const QUALITY: &[Example] = &[Example {
     creates: None,
 }];
 
+const ENUMERATE: &[Example] = &[Example {
+    args: &[
+        "enumerate",
+        STARTUP,
+        "--scenario",
+        "Fair",
+        "--property",
+        "HasDependency",
+        "--limit",
+        "1",
+    ],
+    status: 0,
+    marker: "\"status\":\"more\"",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -110,11 +127,11 @@ const COVERED: &[(&str, &[Example])] = &[
     ("bundle", BUNDLE),
     ("compare-runs", COMPARE_RUNS),
     ("quality", QUALITY),
+    ("enumerate", ENUMERATE),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
     "contrast",
-    "enumerate",
     "fairness",
     "inspect-property",
     "refine",
@@ -200,6 +217,7 @@ fn covered_examples_run_as_printed() {
         BUNDLE_MANIFEST,
         PRINT_SHOP,
         QUALITY_MANIFEST,
+        STARTUP,
     ] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();

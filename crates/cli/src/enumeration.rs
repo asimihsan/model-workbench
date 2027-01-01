@@ -1,102 +1,89 @@
 use std::{
-    ffi::OsString,
     io::Write,
     num::NonZeroUsize,
     path::{Path, PathBuf},
 };
 
-use model_workbench::{Diagnostic, EnumerationStatus, enumerate_instances};
+use clap::{Parser, ValueEnum};
+use model_workbench::{Diagnostic, EnumerationStatus, INSTANCE_PAGE_LIMIT, enumerate_instances};
 use model_workbench_protocol::{
     WorkUnits,
     configuration::Configuration,
     enumeration::{Coverage, Report, Schema},
 };
 
-use crate::{
-    args::{input, required, text},
-    files, output_error,
-};
+use crate::{args::input, files, output_error};
 
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 
+#[derive(Clone, Copy, ValueEnum)]
 enum Solver {
     Exhaustive,
+    #[value(hide = !cfg!(feature = "owned-structural-solver"))]
     Owned,
 }
 
+#[derive(Parser)]
+#[command(
+    name = "enumerate",
+    bin_name = "model-workbench enumerate",
+    about = "List admissible configurations",
+    after_long_help = concat!(
+        "The report tells you whether enumeration is exhausted, there are more configurations, ",
+        "or the search reached its work limit.\n\n",
+        "Examples:\n  model-workbench enumerate examples/startup/startup.model \\\n",
+        "    --scenario Fair --property HasDependency --limit 1"
+    )
+)]
 pub(crate) struct Request {
+    /// Model file to enumerate.
+    #[arg(value_name = "MODEL")]
     model: PathBuf,
+    /// Declared scenario to use.
+    #[arg(long, value_name = "NAME")]
     scenario: String,
+    /// Declared structural query to enumerate.
+    #[arg(long, value_name = "NAME")]
     property: String,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = NonZeroUsize::MIN,
+        value_parser = page_limit,
+        help = format!("Maximum configurations per page, from 1 to {INSTANCE_PAGE_LIMIT}.")
+    )]
     limit: NonZeroUsize,
+    #[arg(long, value_name = "PATH", help = if cfg!(feature = "owned-structural-solver") {
+        "Resume after a saved instance or an owned solver cursor."
+    } else {
+        "Resume after a saved instance."
+    })]
     after: Option<PathBuf>,
+    #[arg(long, value_name = "DIR", help = if cfg!(feature = "owned-structural-solver") {
+        "Save configurations and any continuation cursor in a new directory."
+    } else {
+        "Save configurations in a new directory."
+    })]
     out_dir: Option<PathBuf>,
+    /// Maximum work to find configurations in this page.
+    #[arg(long, value_name = "N")]
     work_limit: Option<u64>,
+    /// Select the enumeration backend.
+    #[arg(long, value_enum, default_value = "exhaustive")]
     solver: Solver,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = required(&mut args, "MODEL")?.into();
-    let mut scenario = None;
-    let mut property = None;
-    let mut limit = None;
-    let mut after = None;
-    let mut out_dir = None;
-    let mut work_limit = None;
-    let mut solver = None;
-    while let Some(argument) = args.next() {
-        match argument.to_str() {
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(text(&mut args, "--scenario")?)
-            }
-            Some("--property") if property.is_none() => {
-                property = Some(text(&mut args, "--property")?)
-            }
-            Some("--limit") if limit.is_none() => {
-                limit = Some(
-                    text(&mut args, "--limit")?
-                        .parse()
-                        .map_err(|_| input("invalid --limit"))?,
-                );
-            }
-            Some("--after") if after.is_none() => {
-                after = Some(required(&mut args, "--after")?.into())
-            }
-            Some("--out-dir") if out_dir.is_none() => {
-                out_dir = Some(required(&mut args, "--out-dir")?.into())
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| input("invalid --work-limit"))?,
-                );
-            }
-            Some("--solver") if solver.is_none() => {
-                solver = Some(match text(&mut args, "--solver")?.as_str() {
-                    "exhaustive" => Solver::Exhaustive,
-                    "owned" => Solver::Owned,
-                    _ => return Err(input("enumeration solver must be exhaustive or owned")),
-                });
-            }
-            _ => {
-                return Err(input(format!(
-                    "unknown or repeated enumerate option {argument:?}"
-                )));
-            }
-        }
-    }
-    Ok(Request {
-        model,
-        scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
-        property: property.ok_or_else(|| input("missing --property"))?,
-        limit: limit.unwrap_or(NonZeroUsize::MIN),
-        after,
-        out_dir,
-        work_limit,
-        solver: solver.unwrap_or(Solver::Exhaustive),
-    })
+fn page_limit(value: &str) -> Result<NonZeroUsize, Diagnostic> {
+    value
+        .parse::<NonZeroUsize>()
+        .ok()
+        .filter(|limit| limit.get() <= INSTANCE_PAGE_LIMIT)
+        .ok_or_else(|| {
+            input(format!(
+                "--limit requires an integer from 1 to {INSTANCE_PAGE_LIMIT}"
+            ))
+        })
 }
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {

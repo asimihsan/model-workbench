@@ -8,6 +8,7 @@ import {inventory, verifyMappings} from "./webmcp-inventory.mjs";
 // Independent release expectations. The executable does not read these.
 const coveredOptions = {
   bundle: () => [],
+  enumerate: () => ["--after", "--limit", "--out-dir", "--property", "--scenario", "--solver", "--work-limit"],
   quality: () => ["--work-limit"],
   "compare-runs": () => [],
   compare: () => ["--property", "--scenario", "--trace-dir", "--work-limit"],
@@ -28,7 +29,6 @@ const coveredOptions = {
 const pendingOptionOwners = {
   "check-recording": "J38",
   contrast: "J40",
-  enumerate: "J37",
   fairness: "J40",
   "inspect-property": "J37",
   refine: "J37",

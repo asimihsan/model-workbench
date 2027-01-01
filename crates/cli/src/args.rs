@@ -27,7 +27,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("contrast") => crate::contrast::parse(args)
             .map(Box::new)
             .map(Command::Contrast),
-        Some("enumerate") => crate::enumeration::parse(args).map(Command::Enumerate),
         Some("replay-proof") => crate::proof_replay::parse(args).map(Command::ReplayProof),
         Some("sensitivity") => crate::sensitivity::parse(args).map(Command::Sensitivity),
         Some("refine") => crate::refinement::parse(args).map(Command::Refine),
