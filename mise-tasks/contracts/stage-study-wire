@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build and verify the typed shared safety transport adapter"
+#MISE description="Build and verify typed engine transport adapters"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 if (( $# > 1 )) || [[ $# -eq 1 && -z $1 ]]; then
@@ -14,15 +14,24 @@ exporter=(cargo run --quiet --locked -p model-workbench-protocol --features repo
 "${exporter[@]}" study-batch-fixture "$working/study-batch-report.json"
 "${exporter[@]}" write wire-study-safety-batch-request "$working/study-batch-request.json"
 "${exporter[@]}" write wire-reply "$working/wire-reply.json"
+"${exporter[@]}" write wire-describe-request "$working/describe-request.json"
+"${exporter[@]}" write wire-describe-reply "$working/describe-reply.json"
 node "$bridge/contracts/generate-study-wire.mjs" "$working"
-cp -- "$bridge/study/"{study-transport.mts,study-types.mts} "$working/"
+cp -- "$bridge/study/"{study-transport.mts,study-types.mts} \
+  "$bridge/describe/"{describe-transport.mts,describe-types.mts} \
+  "$bridge/contracts/parse-wire-json.mts" "$working/"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts}
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "$working/"{study-transport.mts,study-types.mts,describe-transport.mts,describe-types.mts}
 (
   cd -- "$working"
-  bun build study-transport.mts --outfile study-transport.mjs --format esm --target browser
+  for family in study describe; do
+    bun build "$family-transport.mts" --outfile "$family-transport.mjs" --format esm --target browser
+  done
 )
 WORKBENCH_STUDY_WIRE="$working/study-transport.mjs" node --test scripts/study-transport.test.mjs
+WORKBENCH_DESCRIBE_WIRE="$working/describe-transport.mjs" node --test scripts/describe-transport.test.mjs
 if [[ $# -eq 1 ]]; then
-  cp -- "$working/study-transport.mjs" "$1/study-transport.js"
+  for family in study describe; do
+    cp -- "$working/$family-transport.mjs" "$1/$family-transport.js"
+  done
 fi

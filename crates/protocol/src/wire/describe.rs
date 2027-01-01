@@ -61,6 +61,31 @@ pub struct DescribeArguments<'a> {
     pub filters: BatchFilters,
 }
 
+macro_rules! presentation_policy {
+    ($($flag:ident),+ $(,)?) => {
+        #[cfg(feature = "report-schema")]
+        const PRESENTATION_FLAGS: &[&str] = &[$(stringify!($flag)),+];
+
+        impl DescribeArguments<'_> {
+            pub fn requires_presentation(&self) -> bool {
+                $(self.$flag)||+
+            }
+        }
+    };
+}
+
+presentation_policy!(include_fairness_groups, include_reduction_choices);
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn request_schema() -> schemars::Schema {
+    let mut schema = crate::report_schema::for_deserialize::<DescribeRequest<'static>>();
+    schema.insert(
+        "x-workbench-presentation-flags".into(),
+        serde_json::json!(PRESENTATION_FLAGS),
+    );
+    schema
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]

@@ -11,11 +11,28 @@ const roots = [
   {root: "study-batch-report", type: "StudyBatchReport"},
   {root: "study-batch-request", type: "StudyBatchRequest", validator: "validate-study-request"},
   {root: "wire-reply", type: "WireReply", validator: "validate-wire-reply"},
+  {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
+  {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
 ];
-for (const {root, type, validator} of roots) {
+for (const {root, type, validator, native = type} of roots) {
   const raw = JSON.parse(await readFile(join(output, `${root}.json`), "utf8"));
+  if (root === "describe-request") {
+    const field = "x-workbench-presentation-flags";
+    const flags = raw[field];
+    assert.ok(Array.isArray(flags) && flags.length > 0 &&
+      new Set(flags).size === flags.length && flags.every(flag => typeof flag === "string"),
+    "expected unique Describe presentation fields");
+    delete raw[field];
+    await writeFile(join(output, "describe-policy.mts"),
+      `import type {DescribeRequest} from "./describe-request.mjs";
+` +
+      `export const presentationFlags = ${JSON.stringify(flags)} as const satisfies readonly (keyof DescribeRequest)[];
+`,
+      {flag: "wx"});
+  }
   const schema = projectSchema(raw, {target: "wasm32"});
-  assert.equal(schema.title, type, `unexpected ${root} declaration name`);
+  assert.equal(schema.title, native, `unexpected ${root} declaration name`);
+  schema.title = type;
   await writeFile(join(output, `${root}.d.mts`),
     await compile(schema, type, {$refOptions: {resolve: {external: false}}}), {flag: "wx"});
   if (validator) {

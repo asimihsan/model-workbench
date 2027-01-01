@@ -173,6 +173,10 @@ fn describe_schema_roots_export_the_directional_contract() {
         serde_json::from_slice::<Value>(&root.bytes().unwrap()).unwrap()
     };
     let request = export("wire-describe-request");
+    assert_eq!(
+        request["x-workbench-presentation-flags"],
+        json!(["include_fairness_groups", "include_reduction_choices"]),
+    );
     let request = request["oneOf"]
         .as_array()
         .map_or(&request, |branches| &branches[0]);

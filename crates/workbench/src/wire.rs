@@ -263,8 +263,8 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             Ok(json!(report))
         }
         Request::Describe(request) => {
+            let receipt = request.requires_presentation();
             let report = describe::execute(session, request)?;
-            let receipt = report.fairness_groups.is_some() || report.reduction_choices.is_some();
             // Preserve the established sorted JSON representation and presentation digest.
             return Ok(EngineReport::Json {
                 report: json!(report),

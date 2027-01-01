@@ -416,7 +416,7 @@ pub const ENTRIES: &[Entry] = &[
     ),
     root!(
         "wire-describe-request",
-        for_deserialize::<crate::wire::describe::DescribeRequest<'static>>,
+        crate::wire::describe::request_schema,
         Deserialize,
         Native,
         false

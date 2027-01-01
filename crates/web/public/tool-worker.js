@@ -18,57 +18,6 @@ async function summarize(request, response, sourceHash, session, local = false) 
   }
   const report = response.report;
   if (response.ok !== true) throw Error();
-  if (request.operation === "describe" && report.kind === "description") {
-    const {model,queries} = report.description;
-    if (typeof model !== "string" || !Array.isArray(queries) || !queries.every(q =>
-      typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
-    const {variables} = report;
-    if (!Array.isArray(variables) || !variables.every(v=>typeof v==="string" && v.length) ||
-        new Set(variables).size !== variables.length) throw Error();
-    const declared = {status:"declared",model,queries,variables};
-    if (request.filters) {
-      const {scenarios,properties} = request.filters;
-      const indices = [];
-      const seenScenarios = new Set(), seenProperties = new Set();
-      for (const [index,q] of queries.entries()) {
-        if (scenarios.length && !scenarios.includes(q.scenario)) continue;
-        if (properties.length && !properties.includes(q.property)) continue;
-        indices.push(index);
-        seenScenarios.add(q.scenario);
-        seenProperties.add(q.property);
-      }
-      const missing = Math.max(0, scenarios.length * properties.length - indices.length);
-      if (scenarios.some(s=>!seenScenarios.has(s)) || properties.some(p=>!seenProperties.has(p)) ||
-          JSON.stringify(report.selection?.indices) !== JSON.stringify(indices) ||
-          report.selection.missing_combinations !== String(missing)) throw Error();
-      declared.queries = indices.map(i=>queries[i]);
-      declared.selection = {scenarios,properties,indices,missing_combinations:String(missing)};
-    }
-    if (request.include_reduction_choices) {
-      const choices=report.reduction_choices;
-      if (!choices || typeof choices!=="object" || Array.isArray(choices) ||
-          !Object.entries(choices).every(([sort,members])=>sort && Array.isArray(members) &&
-            members.length>=2 && members.every(m=>typeof m==="string" && m) &&
-            new Set(members).size===members.length)) throw Error();
-      declared.reduction_choices=choices;
-    }
-    if (request.include_fairness_groups) {
-      const groups = report.fairness_groups;
-      if (!Array.isArray(groups) || groups.length !== queries.length ||
-          !groups.every((id,i)=>id===null || (queries[i].kind==="temporal" &&
-            Number.isSafeInteger(id) && id>=0 && id<=i))) throw Error();
-      declared.fairness_groups = groups;
-    }
-    if (request.include_action_locations) {
-      const {locations} = report;
-      const inventory = JSON.stringify(locations);
-      if (encoder.encode(inventory).length > 65536) return {status:"output_limit"};
-      if (locations?.source_sha256 !== sourceHash ||
-          !session.matches_action_locations(request.source,inventory)) throw Error();
-      declared.locations = locations;
-    }
-    return declared;
-  }
   if (request.operation === "inspect_fairness") {
     const pin = request.instance === undefined ? null : await digest(request.instance);
     if (report?.pin_sha256 !== pin || !fairnessInspectionMatches(request,report,sourceHash)) throw Error();
@@ -96,9 +45,13 @@ async function summarize(request, response, sourceHash, session, local = false) 
     return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
   }
   if (request.operation === "recording_response" || request.operation === "recording_continuation") {
-    const model = report.outcome?.status === "fair_failure"
-      ? JSON.parse(session.execute(JSON.stringify({operation:"describe",source:request.source}))).report.description.model
-      : undefined;
+    let model;
+    if (report.outcome?.status === "fair_failure") {
+      const {describeReply} = await import("./describe-transport.js");
+      const description = await describeReply(session,{operation:"describe",source:request.source},digest);
+      if (!description.ok) throw Error();
+      model = description.report.description.model;
+    }
     if (!await recordingMatches(request,report,sourceHash,await digest(request.recording_report),digest,model)) throw Error();
     const status = request.operation === "recording_response"
       ? (report.cutoff ? "cutoff" : "observed") : report.outcome.status;
@@ -153,7 +106,7 @@ async function engineReply(session,request) {
   const raw = session.execute(JSON.stringify(request));
   const reply = JSON.parse(raw);
   const receipt = usesReceipt(request);
-  if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
+  if (reply.ok && (request.operation === "inspect_fairness" ||
       request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
       session.presentation_sha256() !== await digest(raw)) throw Error();
   return {raw,reply,receipt};
@@ -163,6 +116,10 @@ async function engineReply(session,request) {
 // Never return a successful prefix if the full answer would exceed the wire cap.
 async function checkBatch({operation,source,solver,work_limit,scenarios,properties,property,share_safety=true}, sourceHash, session) {
   const execute = async request => {
+    if (request.operation === "describe") {
+      const {describe} = await import("./describe-transport.js");
+      return describe(session,request,sourceHash,digest);
+    }
     const {reply} = await engineReply(session,request);
     return summarize(request,reply,sourceHash,session);
   };
@@ -293,6 +250,9 @@ self.onmessage = async ({data}) => {
     let result;
     if (request.operation === "check_all" || request.operation === "compare_scenarios") {
       result = await checkBatch(request,sourceHash,session);
+    } else if (request.operation === "describe") {
+      const {describe} = await import("./describe-transport.js");
+      result = await describe(session,request,sourceHash,digest);
     } else {
       const {raw,reply,receipt} = await engineReply(session,request);
       if (reply.ok && receipt) {

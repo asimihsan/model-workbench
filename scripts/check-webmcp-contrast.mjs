@@ -74,22 +74,24 @@ export async function checkFairnessTransport(page,source) {
   const change = async route => {
     const response = await route.fetch();
     const script = await response.text();
-    const call = "const raw = session.execute(JSON.stringify(request));";
-    assert.equal(script.split(call).length,2,"Expected one engine call site");
-    await route.fulfill({response,body:script.replace(call,`
-      let raw = session.execute(JSON.stringify(request));
-      const packet = JSON.parse(raw);
-      if (request.operation === "describe" && packet.report?.fairness_groups?.[4] === 0) {
-        packet.report.fairness_groups[4] = 1;
-        raw = JSON.stringify(packet);
-      } else if (request.operation === "inspect_fairness" && packet.report?.assumptions) {
-        packet.report.assumptions.groups[0].declaring_scenario = "Weak";
-        raw = JSON.stringify(packet);
-      } else if (packet.report?.assessment?.fairness?.rejected?.[0]?.enabled_count === 4) {
-        packet.report.assessment.fairness.rejected[0].enabled_count = 3;
-        raw = JSON.stringify(packet);
-      }
-    `)});
+    await route.fulfill({response,body:script + `
+      const executeForFairnessTransport = WorkbenchSession.prototype.execute;
+      WorkbenchSession.prototype.execute = function (text) {
+        const raw = executeForFairnessTransport.call(this,text);
+        const request = JSON.parse(text);
+        const packet = JSON.parse(raw);
+        if (request.operation === "describe" && packet.report?.fairness_groups?.[4] === 0) {
+          packet.report.fairness_groups[4] = 1;
+        } else if (request.operation === "inspect_fairness" && packet.report?.assumptions) {
+          packet.report.assumptions.groups[0].declaring_scenario = "Weak";
+        } else if (packet.report?.assessment?.fairness?.rejected?.[0]?.enabled_count === 4) {
+          packet.report.assessment.fairness.rejected[0].enabled_count = 3;
+        } else {
+          return raw;
+        }
+        return JSON.stringify(packet);
+      };
+    `});
   };
   await page.route(url,change);
   try {
