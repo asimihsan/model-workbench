@@ -1,5 +1,6 @@
 // Opt-in timing for the exact published build with the real browser Worker.
 import assert from "node:assert/strict";
+import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -154,11 +155,7 @@ function browserRss() {
 async function buildIdentity(page, base, revision) {
   const response = await page.request.get(new URL("build.json", base).href);
   assert(response.ok(), "missing build identity");
-  const build = await response.json();
-  assert.equal(build.schema_version, 1);
-  assert.equal(build.revision, revision);
-  assert.equal(build.working_copy_dirty, false);
-  assert.equal(build.engine, "model-workbench-wasm");
+  const build = benchmarkBuildIdentity(await response.json(), revision);
   assert.equal(build.ui, "model-workbench-web");
   for (const name of ["index.html", "pkg/engine-worker.js", "pkg/engine.js", "pkg/engine_bg.wasm"]) {
     assert.match(build.artifacts_sha256[name], /^[a-f0-9]{64}$/);

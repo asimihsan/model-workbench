@@ -1,5 +1,6 @@
 // Compare the production Worker from two builds of the same revision.
 import assert from "node:assert/strict";
+import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -20,11 +21,8 @@ const assets = new Map();
 const builds = {};
 const worker = await readFile(new URL("./capacity-worker.mjs", import.meta.url));
 for (const [variant, directory] of Object.entries(directories)) {
-  const identity = JSON.parse(await readFile(path.join(directory, "build.json"), "utf8"));
-  assert.equal(identity.schema_version, 1);
-  assert.equal(identity.revision, revision);
-  assert.equal(identity.working_copy_dirty, false);
-  assert.equal(identity.engine, "model-workbench-wasm");
+  const identity = benchmarkBuildIdentity(
+    JSON.parse(await readFile(path.join(directory, "build.json"), "utf8")), revision);
   const files = {};
   assets.set(`/${variant}/`, ["text/html", "<!doctype html><title>Solver benchmark</title>"]);
   assets.set(`/${variant}/capacity-worker.mjs`, ["text/javascript", worker]);

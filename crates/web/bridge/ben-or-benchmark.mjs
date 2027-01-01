@@ -1,5 +1,6 @@
 // Measure an exact production Worker against the native campaign receipts.
 import assert from "node:assert/strict";
+import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -16,11 +17,7 @@ const native = JSON.parse(await readFile(path.join(evidence, "native.json")));
 assert.equal(native.revision, revision);
 assert(native.trial_count >= 1 && native.trial_count <= 30 && native.cases.length === 7);
 const buildBytes = await readFile(path.join(distribution, "build.json"));
-const build = JSON.parse(buildBytes);
-assert.equal(build.schema_version, 1);
-assert.equal(build.engine, "model-workbench-wasm");
-assert.equal(build.revision, revision);
-assert.equal(build.working_copy_dirty, false);
+const build = benchmarkBuildIdentity(JSON.parse(buildBytes), revision);
 const instrumentation = await readFile(new URL("./capacity-worker.mjs", import.meta.url));
 const assets = new Map([
   ["/", ["text/html", "<!doctype html><title>Workbench Ben-Or benchmark</title>"]],
