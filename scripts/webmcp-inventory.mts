@@ -1,7 +1,9 @@
 // A row names the equivalent WebMCP tool or the remaining product work.
 import assert from "node:assert/strict";
 
-export const inventory = [
+type Mapping = readonly [cli: string, wire: string, tool: string, gap: string];
+
+export const inventory: readonly Mapping[] = [
   // CLI variants, browser wire variants, tool, remaining scope
   ["", "Describe", "describe", ""],
   ["Check", "Check", "check", "storage selection"],
@@ -33,15 +35,20 @@ export const inventory = [
   ["Capabilities Version Skill", "", "", "reference, provenance and developer integration"]
 ];
 
-const columns = {cli: 0, wire: 1, tool: 2};
+const columns = {cli: 0, wire: 1, tool: 2} as const;
+type Domain = keyof typeof columns;
 
-export function mappedNames(domain, rows = inventory) {
+export function mappedNames(domain: Domain, rows = inventory) {
   return rows.flatMap(row => row[columns[domain]].split(" ").filter(Boolean)).sort();
 }
 
-export function verifyMappings(expected, rows = inventory) {
-  for (const [domain, names] of Object.entries(expected)) {
-    assert.deepEqual(mappedNames(domain, rows), [...names].sort(), `${domain} mappings`);
+export function verifyMappings(expected: Partial<Record<Domain, readonly string[]>>, rows = inventory) {
+  for (const key of Object.keys(expected)) {
+    assert(Object.hasOwn(columns, key), `unknown inventory domain: ${key}`);
+  }
+  for (const domain of ["cli", "wire", "tool"] as const) {
+    const names = expected[domain];
+    if (names) assert.deepEqual(mappedNames(domain, rows), [...names].sort(), `${domain} mappings`);
   }
   for (const [cli, wire, tool, gap] of rows) {
     assert(tool || gap.trim(), `unclassified tool gap for ${cli || wire}`);

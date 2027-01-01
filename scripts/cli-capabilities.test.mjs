@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 
-import {inventory, verifyMappings} from "./webmcp-inventory.mjs";
+import {inventory, verifyMappings} from "./webmcp-inventory.mts";
 
 const reviewOptions = [
   "--operation-recording", "--property", "--recording", "--scenario", "--temporal-comparison", "--work-limit",
@@ -161,6 +161,7 @@ test("missing routes, duplicate leaves and disabled flags fail", () => {
   check.options = report.leaves.find(leaf => leaf.path === "check").options;
   review.options = review.options.filter(option => option !== "--operation-recording");
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for review verify/);
+  assert.throws(() => verifyMappings({cil: routes}), /unknown inventory domain: cil/);
   const unmapped = inventory.filter(row => row[0] !== "Bundle");
   assert.throws(() => verifyMappings({cli: routes}, unmapped), /cli mappings/);
 });

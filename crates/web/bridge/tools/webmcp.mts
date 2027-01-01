@@ -17,17 +17,13 @@ import {checkRecordingInputSchema, checkRecordingRequest, recordingResponseInput
   recordingContinuationInputSchema, recordingContinuationRequest} from "./recording-tools.mjs";
 import {bundleInputSchema, bundleRequest} from "./bundle-tool.mjs";
 import {readSummary, type Summary} from "./tool-summary.js";
+import type {ModelContext, ToolInputSchema} from "./model-context.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 
 // The caller supplies a complete model. No tool receives editor or application state.
 interface ToolDescriptor {
   description: string;
-  inputSchema: {
-    type: string;
-    properties: object;
-    required: string[];
-    additionalProperties: boolean;
-  };
+  inputSchema: ToolInputSchema;
   request(value: unknown): {operation: string} | undefined;
 }
 
@@ -151,21 +147,6 @@ const tools = {
 
 type ToolOperation = keyof typeof tools;
 export type ToolRequest = NonNullable<ReturnType<(typeof tools)[ToolOperation]["request"]>>;
-
-interface ToolOptions {
-  signal?: AbortSignal;
-}
-
-interface ModelContext {
-  registerTool(tool: {
-    name: string;
-    description: string;
-    inputSchema: ToolDescriptor["inputSchema"];
-    annotations: {readOnlyHint: true; untrustedContentHint: true};
-    execute(args: unknown, options?: ToolOptions): Promise<Summary>;
-  }, options: {signal: AbortSignal}): void | Promise<void>;
-  waitForToolsUntil?(registration: Promise<void>): void;
-}
 
 function isToolOperation(operation: unknown): operation is ToolOperation {
   return typeof operation === "string" && Object.hasOwn(tools, operation);
