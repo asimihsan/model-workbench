@@ -1,15 +1,59 @@
+import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {RecordingRequest} from "@workbench/recording-request";
+import type {ReplayRequest} from "@workbench/replay-request";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
-const { test, expect } = require("@playwright/test");
+const { test, expect }: typeof playwright = require("@playwright/test");
+
+type ResponseRequest = Extract<RecordingRequest, {operation: "recording_response"}>;
+type GroundingBinding = NonNullable<ResponseRequest["grounding"]>[number];
+type RequestAtom = Extract<GroundingBinding["value"], {kind: "atom"}>;
+
+const checkRecording = "check_recording" satisfies RecordingRequest["operation"];
+const recordingResponse = "recording_response" satisfies RecordingRequest["operation"];
+const recordingContinuation = "recording_continuation" satisfies RecordingRequest["operation"];
+const replayOperation = "replay" satisfies ReplayRequest["operation"];
+
+declare global {
+  interface Window {
+    delayRecording?: boolean;
+    releaseRecording: () => void;
+  }
+}
+
+function object(value: unknown): Record<string, unknown> {
+  assert(value && typeof value === "object" && !Array.isArray(value), "Expected a fixture object");
+  return value as Record<string, unknown>;
+}
+
+function list(value: unknown): unknown[] {
+  assert(Array.isArray(value), "Expected a fixture list");
+  return value;
+}
+
+function assertRequestAtom(value: unknown): asserts value is RequestAtom {
+  const request = object(value);
+  const atom = object(request["value"]);
+  assert(request["kind"] === "atom" && typeof atom["sort"] === "string" && typeof atom["name"] === "string",
+    "Expected the recorded delivery request atom");
+}
+
+async function readJson(path: string | URL): Promise<unknown> {
+  return JSON.parse(await readFile(path, "utf8"));
+}
 
 test("inspect the model actions within one recorded SQLite delivery", async ({ page }) => {
-  const evidence = process.env.WORKBENCH_BROWSER_OPERATION_FIXTURE;
-  test.skip(!evidence, "Supply the operation recordings from mise run conformance:inbox");
+  const evidence = process.env["WORKBENCH_BROWSER_OPERATION_FIXTURE"];
+  if (!evidence) {
+    test.skip(true, "Supply the operation recordings from mise run conformance:inbox");
+    return;
+  }
   await page.goto("?example=rollback");
   await expect(page.locator("#run")).toBeEnabled();
 
@@ -17,8 +61,8 @@ test("inspect the model actions within one recorded SQLite delivery", async ({ p
   const next = panel.getByRole("button", { name: "Next observation" });
   const report = page.locator("#recording-check-file");
   const recording = page.locator("#conformance-recording-file");
-  const fixture = (name, file) => join(evidence, name, file);
-  async function open(name) {
+  const fixture = (name: string, file: string) => join(evidence, name, file);
+  async function open(name: string) {
     await recording.setInputFiles(fixture(name, "recording.json"));
     await report.setInputFiles(fixture(name, "check.json"));
   }
@@ -38,8 +82,8 @@ test("inspect the model actions within one recorded SQLite delivery", async ({ p
   ]);
   await expect(next).toBeDisabled();
 
-  const stored = JSON.parse(await readFile(fixture("complete", "check.json"), "utf8"));
-  stored.result.command_ends = [1, 2, 3];
+  const stored = object(await readJson(fixture("complete", "check.json")));
+  object(stored["result"])["command_ends"] = [1, 2, 3];
   await report.setInputFiles({
     name: "bad-boundaries.check.json",
     mimeType: "application/json",
@@ -62,9 +106,12 @@ test("inspect the model actions within one recorded SQLite delivery", async ({ p
 });
 
 test("replay an obligation that starts between writes in one recorded command", async ({ page }, info) => {
-  const evidence = process.env.WORKBENCH_BROWSER_OPERATION_FIXTURE;
-  const cli = process.env.WORKBENCH_BROWSER_RECORDING_CLI;
-  test.skip(!evidence || !cli, "Supply the native operation recordings and checker");
+  const evidence = process.env["WORKBENCH_BROWSER_OPERATION_FIXTURE"];
+  const cli = process.env["WORKBENCH_BROWSER_RECORDING_CLI"];
+  if (!evidence || !cli) {
+    test.skip(true, "Supply the native operation recordings and checker");
+    return;
+  }
 
   await page.context().route("**/pkg/engine-worker.js", async (route) => {
     const worker = await route.fetch();
@@ -77,16 +124,16 @@ test("replay an obligation that starts between writes in one recorded command", 
       const envelope = JSON.parse(response);
       if (envelope.ok) {
         const report = envelope.report;
-        if (input.operation === "recording_response" && input.work_limit === "65025") {
+        if (input.operation === "${recordingResponse}" && input.work_limit === "65025") {
           report.observation_work = input.work_limit;
-        } else if (input.operation === "recording_response" && input.work_limit === "18446744073709551615") {
+        } else if (input.operation === "${recordingResponse}" && input.work_limit === "18446744073709551615") {
           report.setup_work = "1";
           report.observation_work = "18446744073709551615";
-        } else if (input.operation === "recording_continuation" && input.work_limit === "65026") {
+        } else if (input.operation === "${recordingContinuation}" && input.work_limit === "65026") {
           report.continuation_work = input.work_limit;
-        } else if (input.operation === "replay" && input.work_limit === "65027") {
+        } else if (input.operation === "${replayOperation}" && input.work_limit === "65027") {
           report.work = "65028";
-        } else if (input.operation === "replay" && input.work_limit === "65028") {
+        } else if (input.operation === "${replayOperation}" && input.work_limit === "65028") {
           delete report.work;
         }
         response = JSON.stringify(envelope);
@@ -108,8 +155,8 @@ test("replay an obligation that starts between writes in one recorded command", 
   expect(source).not.toBe(original);
   const sourceFile = info.outputPath("response.model");
   const recordingFile = info.outputPath("response.recording.json");
-  const recording = JSON.parse(await readFile(join(complete, "recording.json"), "utf8"));
-  recording.source_sha256 = createHash("sha256").update(source).digest("hex");
+  const recording = object(await readJson(join(complete, "recording.json")));
+  recording["source_sha256"] = createHash("sha256").update(source).digest("hex");
   await writeFile(sourceFile, source);
   await writeFile(recordingFile, JSON.stringify(recording));
   const checked = spawnSync(cli, [
@@ -138,8 +185,12 @@ test("replay an obligation that starts between writes in one recorded command", 
   const fairResult = panel.locator("#recording-fair-result");
   await page.getByText("Advanced search options", { exact: true }).click();
   await property.selectOption("MarkerAfterEffect");
-  const request = recording.steps[1].arguments.find(({ name }) => name === "request").value;
-  await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify([{ name: "r", value: request }]));
+  const delivery = object(list(recording["steps"])[1]);
+  const request = list(delivery["arguments"]).map(object).find(argument => argument["name"] === "request");
+  const requestValue = request?.["value"];
+  assertRequestAtom(requestValue);
+  const grounding = [{name: "r", value: requestValue}] satisfies ResponseRequest["grounding"];
+  await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify(grounding));
 
   // Fixture-specific work boundaries separate a truncated observation from a completed one.
   await work.fill("924");
@@ -199,7 +250,7 @@ test("replay an obligation that starts between writes in one recorded command", 
   for (const [limit, message] of [
     ["65027", "reported work outside the requested limit"],
     ["65028", "invalid replay evidence"],
-  ]) {
+  ] as const) {
     await work.fill(limit);
     await observe.click();
     await expect(result).toContainText("Observed 4 states");
@@ -215,7 +266,7 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await page.setViewportSize({width:390,height:844});
   await page.goto("?example=durable-inbox");
   const panel = page.getByRole("region",{name:"Implementation recording"});
-  const button = name=>panel.getByRole("button",{name,exact:true});
+  const button = (name: string)=>panel.getByRole("button",{name,exact:true});
   await expect(button("Check A · Safe")).toBeEnabled();
   await button("Check A · Safe").focus();
   await expect(button("Check A · Safe")).toBeFocused();
@@ -228,9 +279,8 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await button("Save recording check").click();
   const saved = testInfo.outputPath("checked.json");
   await (await pending).saveAs(saved);
-  const read = async path=>JSON.parse(await readFile(path,"utf8"));
-  const historical = await read(new URL("../site/docs/inbox-sample/a.check.json",import.meta.url));
-  expect(await read(saved)).toEqual(historical);
+  const historical = await readJson(new URL("../site/docs/inbox-sample/a.check.json",import.meta.url));
+  expect(await readJson(saved)).toEqual(historical);
   await button("Check B · Safe").click();
   await expect(panel).toContainText("Browser check matched 7 commands");
   await expect(panel).toContainText("Reproduced saved report B");
@@ -258,21 +308,21 @@ test("check raw SQLite observations without uploading a model or a report", asyn
 });
 
 test("raw operation comparison binds the mapping and rejects late results", async ({page})=>{
-  await page.addInitScript(()=>{
+  await page.addInitScript(`(()=>{
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(packet,...args){
       const envelope=typeof packet==="string"?JSON.parse(packet):{};
-      if(window.delayRecording && envelope.request && JSON.parse(envelope.request).operation==="check_recording"){
+      if(window.delayRecording && envelope.request && JSON.parse(envelope.request).operation==="${checkRecording}"){
         window.releaseRecording=()=>post.call(this,packet,...args);
         return;
       }
       return post.call(this,packet,...args);
     };
-  });
+  })();`);
   await page.goto("?example=durable-inbox");
   await page.locator("#scenario").selectOption("Split");
   const panel=page.getByRole("region",{name:"Implementation recording"});
-  const file=async name=>({name,mimeType:"application/json",buffer:await readFile(
+  const file=async (name: string)=>({name,mimeType:"application/json",buffer:await readFile(
     new URL("../examples/durable-inbox/recordings/"+name,import.meta.url))});
   const mapping=page.locator("#recording-mapping-file");
   await page.locator("#conformance-recording-file").setInputFiles(await file("operation.recording.json"));
@@ -325,7 +375,7 @@ test("a changed work charge cannot reproduce a saved Inbox report", async ({page
     await route.fulfill({response:worker,body:altered.replace(call,`
       let response = session.execute(request.request);
       const output = JSON.parse(response);
-      if (output.ok && JSON.parse(request.request).operation === "check_recording") {
+      if (output.ok && JSON.parse(request.request).operation === "${checkRecording}") {
         output.report.work = String(Number(output.report.work) + 1);
         response = JSON.stringify(output);
       }
@@ -346,7 +396,7 @@ test("a one-unit recording check rejects a substituted complete result",async ({
     const body=(await worker.text()).replace(call,`
       const input=JSON.parse(request.request);
       let response=session.execute(request.request);
-      if(input.operation==="check_recording" && input.work_limit==="1"){
+      if(input.operation==="${checkRecording}" && input.work_limit==="1"){
         const full=JSON.parse(session.execute(JSON.stringify({...input,work_limit:"5000000"})));
         full.report.work_limit=full.report.work="1";
         response=JSON.stringify(full);
@@ -388,8 +438,8 @@ test("Inbox lesson places recording and design controls on screen", async ({page
 });
 
 test("Inbox lesson leaves a reader's chosen focus alone during loading", async ({page}) => {
-  let release;
-  const ready = new Promise(resolve => { release = resolve; });
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/durable_inbox.model", async route => {
     await ready;
     await route.continue();
@@ -409,9 +459,9 @@ test("Inbox lesson respects navigation immediately after configuring a check", a
   await page.getByRole("button",{name:"Check C · Split"}).click();
   const link = page.getByRole("link",{name:"Documentation",exact:true});
   await page.getByRole("button",{name:"Use recorded configuration"}).evaluate(async button => {
-    button.click();
-    document.querySelector('a[href="../docs/"]').focus();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    (button as HTMLButtonElement).click();
+    document.querySelector<HTMLAnchorElement>('a[href="../docs/"]')!.focus();
+    await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   await expect(page.locator("#scenario")).toHaveValue("Split");
   await expect(link).toBeFocused({timeout:1000});
