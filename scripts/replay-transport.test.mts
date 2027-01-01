@@ -1,34 +1,39 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {pathToFileURL} from "node:url";
 import test from "node:test";
 
-const path = process.env.WORKBENCH_REPLAY_WIRE;
-assert.ok(path, "run contracts:stage-study-wire to stage the replay adapter");
-const {replayReply} = await import(pathToFileURL(path).href);
+import {replayReply} from "./replay-transport.mjs";
+import type {WireOperationMap} from "./wire-operation-map.mjs";
+
+type Operation = "replay" | "replay_diagram" | "shorten_loop";
+type Request<Op extends Operation> = WireOperationMap[Op]["request"];
+type Report<Op extends Operation> = Extract<WireOperationMap[Op]["reply"], {ok: true}>["report"];
+type Case = {[Op in Operation]: [Request<Op>, Report<Op>, boolean]}[Operation];
+type Failure = Extract<WireOperationMap["replay"]["reply"], {ok: false}>;
+type TestEngine = Parameters<typeof replayReply>[0] & {request: unknown; receiptReads: number};
 
 const source = "m";
 const trace = "trace";
-const digest = async text => createHash("sha256").update(text).digest("hex");
+const digest = async (text: string) => createHash("sha256").update(text).digest("hex");
 const selection = {model:"m",scenario:"S",property:"P",scope:{},bindings:[]};
 const basis = {
   kind:"replay", selection, instance:{scope:{},bindings:[]}, trace_sha256:await digest(trace),
   witness:{initial:[],steps:[]}, lasso:null, work:"3",
-};
-const replay = {operation:"replay",source,trace};
+} satisfies Report<"replay">;
+const replay: Request<"replay"> = {operation:"replay",source,trace};
 const explained = {...replay,explain_fairness:true};
-const diagram = {operation:"replay_diagram",source,trace,detail:"full"};
-const shorten = {operation:"shorten_loop",source,trace,work_limit:"3"};
-const drawing = {
+const diagram: Request<"replay_diagram"> = {operation:"replay_diagram",source,trace,detail:"full"};
+const shorten: Request<"shorten_loop"> = {operation:"shorten_loop",source,trace,work_limit:"3"};
+const drawing: Report<"replay_diagram"> = {
   kind:"replay_diagram_v1", source_sha256:await digest(source), trace_sha256:await digest(trace),
   selection, steps:0, lasso:null, work:"3", mermaid:"sequenceDiagram",
 };
-const shortening = {
+const shortening: Report<"shorten_loop"> = {
   kind:"loop_shortening_v1", source_sha256:await digest(source), trace_sha256:await digest(trace),
   work_limit:"3", work:"3", outcome:{status:"cutoff",phase:"repetition_scan"},
 };
 
-function engine(reply, digestValue) {
+function engine(reply: unknown, digestValue?: string): TestEngine {
   const raw = typeof reply === "string" ? reply : JSON.stringify(reply);
   const receipt = digestValue === undefined ? createHash("sha256").update(raw).digest("hex") : digestValue;
   return {
@@ -44,12 +49,13 @@ test("reply contracts preserve replay variants, raw messages and digest policy",
     [explained,{...basis,fairness:null},true],
     [diagram,drawing,true],
     [shorten,shortening,true],
-  ];
+  ] satisfies Case[];
   for (const [request,report,wantsReceipt] of cases) {
     const answer = {ok:true,report};
+    const expectedRequest = structuredClone(request);
     const mocked = engine(answer);
     const result = await replayReply(mocked,request,digest);
-    assert.deepEqual(mocked.request, request);
+    assert.deepEqual(mocked.request, expectedRequest);
     assert.equal(mocked.receiptReads, wantsReceipt ? 1 : 0);
     assert.deepEqual(result.reply, answer);
     assert.equal(result.raw, JSON.stringify(answer));
@@ -60,7 +66,9 @@ test("reply contracts preserve replay variants, raw messages and digest policy",
 test("invalid requests and reply variants cannot bypass presentation policy", async () => {
   const report = {ok:true,report:basis};
   const unused = engine(report);
-  await assert.rejects(replayReply(unused,{...replay,work_limit:3},digest), /Invalid replay request/);
+  // @ts-expect-error A work limit on the wire is a decimal string.
+  const invalidLimit: Request<"replay"> = {...replay, work_limit: 3};
+  await assert.rejects(replayReply(unused,invalidLimit,digest), /Invalid replay request/);
   assert.equal(unused.request, null);
   await assert.rejects(replayReply(engine(report),explained,digest), /Invalid replay reply/);
   await assert.rejects(replayReply(engine({ok:true,report:{...basis,fairness:null}}),replay,digest), /Invalid replay reply/);
@@ -74,11 +82,12 @@ test("invalid requests and reply variants cannot bypass presentation policy", as
 test("guarded loop explanations require the paid guard details and exact receipt", async () => {
   const report = {...basis,lasso:{grounding:[],trigger:0,loop_start:0},
     fairness:{kind:"replay_fairness_v1",loop_start:0,loop_positions:1,grounded_rules:0,rules:[]},
-    disabling_edges:{kind:"replay_disabling_v1",rules:[]}};
+    disabling_edges:{kind:"replay_disabling_v1",rules:[]}} satisfies Report<"replay">;
   const guarded = {...explained,guard_work_limit:"0"};
   await assert.rejects(replayReply(engine({ok:true,report}),guarded,digest), /Invalid replay reply/);
-  const guards = {kind:"replay_guards_v1",work_limit:"0",work:"0",exhausted:false,unstarted:0,edges:[]};
-  const exact = {ok:true,report:{...report,guards}};
+  const exact = {ok:true,report:{...report,guards:{
+    kind:"replay_guards_v1" as const,work_limit:"0",work:"0",exhausted:false,unstarted:0,edges:[],
+  }}} satisfies WireOperationMap["replay"]["reply"];
   assert.deepEqual((await replayReply(engine(exact),guarded,digest)).reply, exact);
   await assert.rejects(replayReply(engine(exact),explained,digest), /Invalid replay reply/);
 });
@@ -96,21 +105,22 @@ test("wire schemas close fixed selections and guard spans while allowing named s
 
   const looped = {...basis,lasso:{grounding:[],trigger:0,loop_start:0},
     fairness:{kind:"replay_fairness_v1",loop_start:0,loop_positions:1,grounded_rules:0,rules:[]},
-    disabling_edges:{kind:"replay_disabling_v1",rules:[]}};
-  const guard = {rule:0,source:0,evidence:{status:"false_guard",span:{start:0,end:1}}};
+    disabling_edges:{kind:"replay_disabling_v1",rules:[]}} satisfies Report<"replay">;
+  const guard = {rule:0,source:0,evidence:{status:"false_guard" as const,span:{start:0,end:1}}};
   const answer = {ok:true,report:{...looped,guards:{
-    kind:"replay_guards_v1",work_limit:"3",work:"2",exhausted:false,unstarted:0,edges:[guard],
-  }}};
+    kind:"replay_guards_v1" as const,work_limit:"3",work:"2",exhausted:false,unstarted:0,edges:[guard],
+  }}} satisfies WireOperationMap["replay"]["reply"];
   const request = {...explained,guard_work_limit:"3"};
   assert.deepEqual((await replayReply(engine(answer),request,digest)).reply, answer);
-  guard.evidence.span.extra = true;
-  await assert.rejects(replayReply(engine(answer),request,digest), /Invalid replay reply/);
+  const malformedGuard = {...guard, evidence:{...guard.evidence, span:{...guard.evidence.span, extra:true}}};
+  const malformed = {ok:true, report:{...answer.report, guards:{...answer.report.guards, edges:[malformedGuard]}}};
+  await assert.rejects(replayReply(engine(malformed),request,digest), /Invalid replay reply/);
 });
 
 
 test("diagnostics and output limits do not require a success digest", async () => {
-  const error = {ok:false,error:{kind:"input",message:"invalid trace",span:null}};
-  const cutoff = {ok:false,error:{kind:"cutoff",message:"output too large",span:null,limit:"output_bytes"}};
+  const error = {ok:false,error:{kind:"input",message:"invalid trace",span:null}} satisfies Failure;
+  const cutoff = {ok:false,error:{kind:"cutoff",message:"output too large",span:null,limit:"output_bytes"}} satisfies Failure;
   for (const request of [explained,diagram,shorten]) {
     for (const response of [error,cutoff]) {
       const mocked = engine(response);
