@@ -24,6 +24,9 @@ const roots = [
   {root: "fairness-relaxation-reply", type: "FairnessRelaxationReply", native: "WireReply", validator: "validate-fairness-relaxation-reply"},
   {root: "describe-request", type: "DescribeRequest", validator: "validate-describe-request"},
   {root: "describe-reply", type: "DescribeReply", native: "WireReply", validator: "validate-describe-reply"},
+  {root: "reduction-request", type: "ReductionRequest", validator: "validate-reduction-request"},
+  {root: "reduction-plan-reply", type: "ReductionPlanReply", native: "WireReply", validator: "validate-reduction-plan-reply"},
+  {root: "reduced-check-reply", type: "ReducedCheckReply", native: "WireReply", validator: "validate-reduced-check-reply"},
   {root: "replay-request", type: "ReplayRequest", validator: "validate-replay-request"},
   {root: "replay-reply", type: "ReplayReply", native: "WireReply", validator: "validate-replay-reply"},
   {root: "replay-diagram-reply", type: "ReplayDiagramReply", native: "WireReply", validator: "validate-replay-diagram-reply"},
@@ -92,6 +95,19 @@ for (const {root, type, validator, native = type} of roots) {
       `import type {FairnessRequest} from "./fairness-request.mjs";
 ` +
       `export const fairnessPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<FairnessRequest["operation"], boolean>>;
+`,
+      {flag: "wx"});
+  }
+  if (root === "reduction-request") {
+    const field = "x-workbench-presentation-policy";
+    const policy = raw[field];
+    assert.deepEqual(Object.keys(policy ?? {}).sort(), ["check_reduced_safety", "inspect_reduction"]);
+    assert.ok(Object.values(policy).every(required => typeof required === "boolean"));
+    delete raw[field];
+    await writeFile(join(output, "reduction-policy.mts"),
+      `import type {ReductionRequest} from "./reduction-request.mjs";
+` +
+      `export const reductionPolicy = ${JSON.stringify(policy)} as const satisfies Readonly<Record<ReductionRequest["operation"], boolean>>;
 `,
       {flag: "wx"});
   }

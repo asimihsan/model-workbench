@@ -124,6 +124,11 @@ async function engineReply(session,request) {
     const result = await fairnessReply(session,request,digest);
     return {...result,receipt:usesReceipt(request)};
   }
+  if (request.operation === "inspect_reduction" || request.operation === "check_reduced_safety") {
+    const {reductionReply} = await import("./reduction-transport.js");
+    const result = await reductionReply(session,request,digest);
+    return {...result,receipt:usesReceipt(request)};
+  }
   if (["replay","replay_diagram","shorten_loop"].includes(request.operation)) {
     const {replayReply} = await import("./replay-transport.js");
     const result = await replayReply(session,request,digest);
