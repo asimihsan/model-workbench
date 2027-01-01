@@ -349,6 +349,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-check-reduced-safety-arguments",
+        crate::tools::reduction::check_schema,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-compare-fairness-arguments",
         for_deserialize::<crate::tools::fairness::CompareFairnessToolArguments>,
         Deserialize,
@@ -393,6 +400,13 @@ pub const ENTRIES: &[Entry] = &[
     root!(
         "tool-inspect-fairness-arguments",
         for_deserialize::<crate::tools::fairness::InspectFairnessToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-inspect-reduction-arguments",
+        crate::tools::reduction::inspect_schema,
         Deserialize,
         Native,
         false
