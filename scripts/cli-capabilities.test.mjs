@@ -29,6 +29,7 @@ const coveredOptions = {
     "--abstract-property", "--abstract-scenario", "--evidence-dir", "--json",
     "--property", "--scenario", "--work-limit",
   ],
+  "replay-proof": () => ["--json", "--phase", "--property", "--scenario", "--work-limit"],
   "replay-refinement": () => ["--work-limit"],
   replay: () => [
     "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
@@ -39,7 +40,6 @@ const pendingOptionOwners = {
   "check-recording": "J38",
   contrast: "J40",
   fairness: "J40",
-  "replay-proof": "J37",
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",

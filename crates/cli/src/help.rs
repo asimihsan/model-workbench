@@ -96,19 +96,6 @@ const TOPICS: &[Topic] = &[
             "Scenario and setting comparisons accept --reuse-graph.",
         ],
     },
-    Topic {
-        name: "replay-proof",
-        available: crate::proof_replay::AVAILABLE,
-        about: if crate::proof_replay::AVAILABLE {
-            "Verify a structural proof"
-        } else {
-            "Unavailable without the owned-structural-solver feature"
-        },
-        forms: &[
-            "model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]",
-        ],
-        notes: &[],
-    },
 ];
 
 fn topic(name: &str) -> Option<Topic> {
@@ -124,7 +111,7 @@ pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Co
             let name = name.to_str()?;
             let selected = match name {
                 name if is_family(name) => leaf(name, first.to_str()?)?,
-                "contrast" | "fairness" | "sensitivity" | "check-recording" | "replay-proof"
+                "contrast" | "fairness" | "sensitivity" | "check-recording"
                     if !first.as_encoded_bytes().starts_with(b"-") =>
                 {
                     topic(name)?
@@ -195,7 +182,7 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     for topic in TOPICS {
         writeln!(out, "  {:<19} {}", topic.name, topic.about)?;
     }
-    for command in library_commands() {
+    for (command, _) in library_commands() {
         writeln!(
             out,
             "  {:<19} {}",
@@ -209,7 +196,7 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 10] {
+pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
@@ -222,6 +209,12 @@ pub(crate) fn library_commands() -> [clap::Command; 10] {
         crate::scenario_compare::Arguments::command(),
         crate::args::replay::Arguments::command(),
     ]
+    .into_iter()
+    .map(|command| (command, true))
+    .chain(std::iter::once((
+        crate::proof_replay::Request::command(),
+        crate::proof_replay::AVAILABLE,
+    )))
 }
 
 pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> {

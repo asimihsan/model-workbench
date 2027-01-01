@@ -11,6 +11,9 @@ const DEVICE_LOG: &str = "crates/workbench/tests/fixtures/device_log.model";
 const SHORT_LOG: &str = "crates/workbench/tests/fixtures/log_in_short.model";
 const REFINEMENT_MAPPING: &str = "crates/workbench/tests/fixtures/log_refinement.json";
 const REFINEMENT_EVIDENCE: &str = "safety.refinement.json";
+const PUBLISHING: &str = "examples/structural-proof/publishing.model";
+#[cfg(feature = "owned-structural-solver")]
+const PROOF: &str = "proof.json";
 const TRACE: &str = "waiting trace.json";
 
 struct Example {
@@ -175,6 +178,44 @@ const REPLAY_REFINEMENT: &[Example] = &[Example {
     creates: None,
 }];
 
+#[cfg(feature = "owned-structural-solver")]
+const REPLAY_PROOF: &[Example] = &[
+    Example {
+        args: &[
+            "check",
+            PUBLISHING,
+            "--scenario",
+            "S",
+            "--property",
+            "Valid",
+            "--solver",
+            "owned",
+            "--proof-out",
+            PROOF,
+            "--json",
+        ],
+        status: 0,
+        marker: "\"verdict\":\"holds\"",
+        creates: Some(PROOF),
+    },
+    Example {
+        args: &[
+            "replay-proof",
+            PUBLISHING,
+            PROOF,
+            "--scenario",
+            "S",
+            "--property",
+            "Valid",
+            "--phase",
+            "target",
+        ],
+        status: 0,
+        marker: "verified Boolean contradiction for \"target\" phase",
+        creates: None,
+    },
+];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -186,11 +227,14 @@ const COVERED: &[(&str, &[Example])] = &[
     ("inspect-property", INSPECT),
     ("refine", REFINE),
     ("replay-refinement", REPLAY_REFINEMENT),
+    #[cfg(feature = "owned-structural-solver")]
+    ("replay-proof", REPLAY_PROOF),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
     "contrast",
     "fairness",
+    #[cfg(not(feature = "owned-structural-solver"))]
     "replay-proof",
     "review draft",
     "review inventory",
@@ -276,6 +320,7 @@ fn covered_examples_run_as_printed() {
         DEVICE_LOG,
         SHORT_LOG,
         REFINEMENT_MAPPING,
+        PUBLISHING,
     ] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();

@@ -177,6 +177,15 @@ fn help_explains_proof_availability_and_skill_actions() {
             !cfg!(feature = "owned-structural-solver")
         );
     }
+    let proof = Command::new(CLI)
+        .args(["replay-proof", "--help"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8(proof.stdout).unwrap();
+    assert!(
+        help.contains("counterexample or matching instance"),
+        "{help}"
+    );
     let output = Command::new(CLI)
         .args(["skill", "show", "--help"])
         .output()

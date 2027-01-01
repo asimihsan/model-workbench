@@ -47,10 +47,10 @@ pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
         });
     }
 
-    for command in help::library_commands() {
+    for (command, available) in help::library_commands() {
         leaves.push(Leaf {
             path: command.get_name().to_owned(),
-            available: true,
+            available,
             options: command
                 .get_arguments()
                 .filter(|argument| !argument.is_hide_set())

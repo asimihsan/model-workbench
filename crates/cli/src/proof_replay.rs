@@ -1,4 +1,6 @@
-use std::{ffi::OsString, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
+
+use clap::{Parser, ValueEnum};
 
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, WorkUnits, satisfiability::StructuralProofPhase,
@@ -7,64 +9,68 @@ use model_workbench_protocol::proof_replay::{Report, Schema, Status};
 
 #[cfg(feature = "owned-structural-solver")]
 use crate::result_json;
-use crate::{args, check::versioned, output_error};
+use crate::{check::versioned, output_error};
 
 pub(crate) const AVAILABLE: bool = cfg!(feature = "owned-structural-solver");
 
-pub(crate) struct Request {
-    model: PathBuf,
-    proof: PathBuf,
-    scenario: String,
-    property: String,
-    phase: StructuralProofPhase,
-    work_limit: u64,
-    json: bool,
+#[derive(Clone, Copy, ValueEnum)]
+enum Phase {
+    /// Verify that no counterexample or matching instance exists for the selected query.
+    Target,
+    /// Verify that the model facts are inconsistent.
+    Facts,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let proof = args::required(&mut args, "PROOF")?.into();
-    let (mut scenario, mut property, mut phase, mut work_limit) = (None, None, None, None);
-    let mut json = false;
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(args::text(&mut args, "--scenario")?);
-            }
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?);
-            }
-            Some("--phase") if phase.is_none() => {
-                phase = Some(match args::text(&mut args, "--phase")?.as_str() {
-                    "target" => StructuralProofPhase::Target,
-                    "facts" => StructuralProofPhase::Facts,
-                    _ => return Err(args::input("--phase requires target or facts")),
-                });
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            Some("--json") if !json => json = true,
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated proof replay option {flag:?}"
-                )));
-            }
+impl From<Phase> for StructuralProofPhase {
+    fn from(phase: Phase) -> Self {
+        match phase {
+            Phase::Target => Self::Target,
+            Phase::Facts => Self::Facts,
         }
     }
-    Ok(Request {
-        model,
-        proof,
-        scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        phase: phase.ok_or_else(|| args::input("missing --phase"))?,
-        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
-        json,
-    })
+}
+
+#[derive(Parser)]
+#[command(
+    name = "replay-proof",
+    bin_name = "model-workbench replay-proof",
+    about = if AVAILABLE {
+        "Verify a structural proof"
+    } else {
+        "Unavailable without the owned-structural-solver feature"
+    }
+)]
+#[cfg_attr(feature = "owned-structural-solver", command(after_long_help = concat!(
+    "Produce a target proof with check, then verify the saved evidence.\n\n",
+    "Examples:\n  model-workbench check examples/structural-proof/publishing.model \\\n",
+    "    --scenario S --property Valid --solver owned \\\n",
+    "    --proof-out proof.json --json\n",
+    "  model-workbench replay-proof \\\n",
+    "    examples/structural-proof/publishing.model \\\n",
+    "    proof.json --scenario S --property Valid --phase target"
+)))]
+pub(crate) struct Request {
+    /// Model used to produce the proof.
+    #[arg(value_name = "MODEL")]
+    model: PathBuf,
+    /// Saved structural proof to verify.
+    #[arg(value_name = "PROOF")]
+    proof: PathBuf,
+    /// Scenario used to produce the proof.
+    #[arg(long, value_name = "NAME")]
+    scenario: String,
+    /// Property used to produce the proof.
+    #[arg(long, value_name = "NAME")]
+    property: String,
+    /// Phase covered by the saved proof.
+    #[arg(long, value_enum)]
+    phase: Phase,
+    /// Total work budget for verifying the proof.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_WORK_LIMIT)]
+    work_limit: u64,
+    /// Print the model-workbench/structural-proof-replay/v1 report as JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -75,7 +81,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         proof_sha256: None,
         scenario: request.scenario.as_str().into(),
         property: request.property.as_str().into(),
-        phase: request.phase,
+        phase: request.phase.into(),
         work_limit: WorkUnits(request.work_limit),
         work: None,
         status: Status::Unverified,
@@ -89,7 +95,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .map_err(|error| output_error(std::io::Error::other(error)))?;
         writeln!(out, "{report}").map_err(output_error)?;
     } else if result.is_ok() {
-        let phase = match request.phase {
+        let phase = match report.phase {
             StructuralProofPhase::Target => "target",
             StructuralProofPhase::Facts => "facts",
         };
@@ -114,7 +120,7 @@ fn replay(request: &Request, report: &mut Report<'_>) -> Result<(), Diagnostic> 
     )?;
     report.proof_sha256 = Some(result_json::sha256(&proof).into());
     let formula = compile(&document, &request.scenario, &request.property)?;
-    let checked = formula.replay_proof(&proof, request.phase, request.work_limit)?;
+    let checked = formula.replay_proof(&proof, report.phase, request.work_limit)?;
     report.work = Some(WorkUnits(checked.used));
     report.status = Status::Verified;
     Ok(())
@@ -129,4 +135,49 @@ fn replay(request: &Request, _report: &mut Report<'_>) -> Result<(), Diagnostic>
             .into(),
         span: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::error::ErrorKind;
+
+    use super::*;
+
+    const ARGS: &[&str] = &[
+        "replay-proof",
+        "model file",
+        "proof file",
+        "--scenario",
+        "S",
+        "--property",
+        "P",
+    ];
+
+    #[test]
+    fn phases_map_to_the_existing_proof_protocol() {
+        for (name, expected) in [
+            ("target", StructuralProofPhase::Target),
+            ("facts", StructuralProofPhase::Facts),
+        ] {
+            let request = Request::try_parse_from([ARGS, &["--phase", name]].concat()).unwrap();
+            assert_eq!(request.model, PathBuf::from("model file"));
+            assert_eq!(request.proof, PathBuf::from("proof file"));
+            assert_eq!(StructuralProofPhase::from(request.phase), expected);
+            assert_eq!(request.work_limit, DEFAULT_WORK_LIMIT);
+            assert!(!request.json);
+        }
+        for (values, expected) in [
+            (&[][..], ErrorKind::MissingRequiredArgument),
+            (&["--phase", "other"], ErrorKind::InvalidValue),
+            (
+                &["--phase", "target", "--phase", "facts"],
+                ErrorKind::ArgumentConflict,
+            ),
+        ] {
+            let error = Request::try_parse_from([ARGS, values].concat())
+                .err()
+                .unwrap();
+            assert_eq!(error.kind(), expected);
+        }
+    }
 }

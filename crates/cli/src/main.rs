@@ -77,6 +77,8 @@ fn main() -> ExitCode {
         Some("refine") => {
             refinement::Request::try_parse_from(arguments).map(|args| Ok(Command::Refine(args)))
         }
+        Some("replay-proof") => proof_replay::Request::try_parse_from(arguments)
+            .map(|args| Ok(Command::ReplayProof(args))),
         Some("replay-refinement") => refinement::ReplayRequest::try_parse_from(arguments)
             .map(|args| Ok(Command::ReplayRefinement(args))),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
