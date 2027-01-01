@@ -4,6 +4,19 @@ import test from "node:test";
 import {readFile} from "node:fs/promises";
 const {generationMatches,continuationMatches,receiptResult,ordinaryTraceMatches} = await stagedModule("tool-evidence.js", {wire: true});
 
+const {tracePayload} = await stagedModule("tool-evidence-checks.js");
+
+test("finite trace payload projection preserves record and positional witnesses", () => {
+  const witness = {initial: [{name: "ready", value: true}], steps: []};
+  const expected = {source_sha256: "s", model: "M", scenario: "S", property: "P", bindings: [], witness};
+  const tuple = ["s", "M", "S", "P", [], [witness.initial, witness.steps]];
+  assert.deepEqual(tracePayload(JSON.stringify({payload: expected})), expected);
+  assert.deepEqual(tracePayload(JSON.stringify([1, "digest", tuple])), expected);
+  for (const malformed of [{payload: null}, {payload: 0}, [1, "digest", null]]) {
+    assert.throws(() => tracePayload(JSON.stringify(malformed)), /Invalid trace payload/);
+  }
+});
+
 test("continuation evidence stays bound to the exact branch and budget", () => {
   const selected = {action:"send",arguments:[],destination:[{name:"done",value:true}]};
   const input = {work_limit:"5",through:1,property:"Sent",scenario:"Fair",command:{kind:"check",selected}};

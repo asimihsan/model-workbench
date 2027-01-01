@@ -1,20 +1,37 @@
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 export const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** @param {unknown} work @param {string | number | bigint | boolean} limit */
 export const paid = (work, limit) => typeof work === "string" && /^(0|[1-9][0-9]*)$/.test(work) &&
   BigInt(work) <= BigInt(limit);
-export const selectionMatches = (selection, expected) =>
-  record(selection?.scope) && typeof selection.model === "string" &&
-  selection.scenario === expected.scenario && selection.property === expected.property;
 
+/** @param {unknown} selection @param {{scenario?: unknown, property?: unknown}} expected */
+export const selectionMatches = (selection, expected) =>
+  record(selection) && record(selection["scope"]) && typeof selection["model"] === "string" &&
+  selection["scenario"] === expected.scenario && selection["property"] === expected.property;
+
+/** @param {string} trace */
 export function tracePayload(trace) {
   // Serde accepts positional finite envelopes and payloads as well as records.
+  /** @type {unknown} */
   const envelope = JSON.parse(trace);
-  const raw = Array.isArray(envelope) ? envelope[2] : envelope.payload;
-  const payload = Array.isArray(raw) ?
-    {source_sha256:raw[0],model:raw[1],scenario:raw[2],property:raw[3],bindings:raw[4],witness:raw[5]} : raw;
-  if (Array.isArray(payload.witness)) payload.witness = {initial:payload.witness[0],steps:payload.witness[1]};
+  /** @type {unknown} */
+  const raw = Array.isArray(envelope) ? envelope[2] : record(envelope) ? envelope["payload"] : undefined;
+  /** @type {readonly unknown[] | undefined} */
+  const parts = Array.isArray(raw) ? raw : undefined;
+  const payload = parts ?
+    {source_sha256:parts[0],model:parts[1],scenario:parts[2],property:parts[3],bindings:parts[4],witness:parts[5]} : raw;
+  if (!record(payload)) throw Error("Invalid trace payload");
+  const witness = payload["witness"];
+  if (Array.isArray(witness)) {
+    /** @type {readonly unknown[]} */
+    const parts = witness;
+    payload["witness"] = {initial:parts[0],steps:parts[1]};
+  }
   return payload;
 }
 
+/** @param {unknown} left @param {unknown} right @returns {boolean} */
 export function sameJson(left, right) {
   if (left === right) return true;
   if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length &&
