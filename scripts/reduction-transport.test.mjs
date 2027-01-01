@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {pathToFileURL} from "node:url";
+import {isDeepStrictEqual} from "node:util";
 import test from "node:test";
 
 const path = process.env.WORKBENCH_REDUCTION_WIRE;
 assert.ok(path, "run contracts:stage-study-wire to stage reduction transport");
-const {reductionReply} = await import(pathToFileURL(path).href);
+const {reductionReply,reductionReceipt} = await import(pathToFileURL(path).href);
 const selection = {scenario:"A",property:"P",work_limit:"1",classes:[]};
 const inspect = {operation:"inspect_reduction",source:"m",request:selection};
 const check = {...inspect,operation:"check_reduced_safety"};
@@ -70,4 +71,22 @@ test("reduction rejects malformed arguments before dispatch and rejects altered 
   }
   const repeated = JSON.stringify(planned).replace('"ok":true','"ok":true,"ok":true');
   await assert.rejects(reductionReply(engine(repeated,await digest(repeated)),inspect,digest), /Duplicate key/);
+});
+
+test("the reduced-check receipt gives the Rust reader the original bytes after binding the request",async()=>{
+  const report = structuredClone(checked.report);
+  const source_sha256 = await digest(check.source);
+  report.report.source_sha256 = source_sha256;
+  const raw = JSON.stringify({ok:true,report},null,2)+"\n";
+  const verified = [];
+  const verify = async bytes => { verified.push(bytes); return bytes === raw; };
+  const read = (text,request=check,verifier=verify) =>
+    reductionReceipt(text,request,digest,isDeepStrictEqual,verifier);
+  assert.deepEqual(await read(raw),{status:"cutoff",report,source_sha256});
+  const altered = structuredClone(report);
+  altered.report.check.result.work.foreign = "0";
+  await assert.rejects(read(JSON.stringify({ok:true,report:altered})),/Invalid reduced check receipt/);
+  await assert.rejects(read(raw,{...check,request:{...selection,work_limit:"2"}}),/changed in transit/);
+  assert.deepEqual(verified,[raw]);
+  await assert.rejects(read(raw,check,async()=>false),/changed in transit/);
 });

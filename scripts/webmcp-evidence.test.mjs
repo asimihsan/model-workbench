@@ -262,6 +262,11 @@ test("reduction planning binds the model, classes, budgets and partition without
   };
   const valid = await packet({});
   assert.equal((await receiptResult(valid,request)).status,"ready");
+  const mutable = structuredClone(request);
+  const reading = receiptResult(valid,mutable);
+  mutable.request.classes[0].members.reverse();
+  mutable.request.analysis_work_limit = "0";
+  assert.equal((await reading).status,"ready");
   for (const field of [{property:"Other"},{scenario:"Free"},{work_limit:"101"},
       {analysis_work_limit:"9"},{classes:[]},{classes:[{sort:"Peer",members:["B","C"]}]}]) {
     await assert.rejects(receiptResult(valid,{...request,request:{...request.request,...field}}));

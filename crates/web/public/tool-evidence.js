@@ -1,5 +1,4 @@
 import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evidence-checks.js";
-import {reductionStatus} from "./tool-reduction.js";
 
 export {contrastMatches} from "./tool-contrast.js";
 
@@ -350,7 +349,9 @@ export async function receiptResult(packet, request, local = false) {
   const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage", "relax_fairness"].includes(operation)
     ? {...request}
     : undefined;
-  const comparisonInput = operation === "compare_fairness" ? structuredClone(request) : undefined;
+  const nestedInput = ["compare_fairness", "inspect_reduction", "check_reduced_safety"].includes(operation)
+    ? structuredClone(request)
+    : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
   const limit = local && request.operation === "shorten_loop" ? 67108864 : packetLimit - 64;
   const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
@@ -380,11 +381,20 @@ export async function receiptResult(packet, request, local = false) {
   }
   if (operation === "compare_fairness") {
     const {comparisonReceipt} = await import("./fairness-transport.js");
-    return comparisonReceipt(raw, comparisonInput, digest);
+    return comparisonReceipt(raw, nestedInput, digest);
   }
   if (operation === "relax_fairness") {
     const {relaxationReceipt} = await import("./fairness-transport.js");
     return relaxationReceipt(raw, rawInput, digest, sameJson);
+  }
+  if (operation === "inspect_reduction" || operation === "check_reduced_safety") {
+    const {reductionReceipt} = await import("./reduction-transport.js");
+    // Reuse the visible report's Rust reader without mounting another UI.
+    return reductionReceipt(raw, nestedInput, digest, sameJson, async evidence => {
+      if (!await globalThis.WorkbenchUiReady) return false;
+      const ui = await import("./pkg/ui.js");
+      return ui.valid_reduced_receipt(evidence);
+    });
   }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
@@ -408,33 +418,6 @@ export async function receiptResult(packet, request, local = false) {
     if (request.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
     if (request.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
-  }
-  if (request.operation === "check_reduced_safety") {
-    if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
-        encoder.encode(raw).length+64>65536) throw Error();
-    const source_sha256 = await digest(request.source);
-    const expected={...request.request,trace_requested:true};
-    if (expected.classes.length) expected.binding_strategy="membership";
-    const check=report.report.check;
-    if (report.report.source_sha256!==source_sha256 || !sameJson(expected,report.report.request) ||
-        check.status!=="checked") throw Error();
-    // The application already loads this module. Reuse its protocol reader
-    // without mounting another UI or copying the evaluator into this realm.
-    if (!await globalThis.WorkbenchUiReady) throw Error();
-    const ui=await import("./pkg/ui.js");
-    if (!ui.valid_reduced_receipt(raw)) throw Error();
-    const status=check.result.verdict.kind;
-    const result = {status,report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
-  }
-  if (request.operation === "inspect_reduction") {
-    const {source_sha256} = report;
-    if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
-        encoder.encode(raw).length+64>65536 || source_sha256!==await digest(request.source) ||
-        !sameJson(request.request,report.request)) throw Error();
-    const status = reductionStatus(report,paid);
-    const result = {status,report,source_sha256};
-    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
   }
   throw Error("Unregistered receipt operation");
 }
