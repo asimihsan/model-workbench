@@ -96,6 +96,15 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
 }
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/lessons-tsconfig.json"
+# Benchmark callbacks use both the Node and DOM types.
+cat > "$working/benchmarks-tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.playwright.json",
+  "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
+  "files": ["../../crates/web/bridge/benchmarks/solver-benchmark.mts"]
+}
+JSON
+node "$bridge/node_modules/typescript/bin/tsc" -p "$working/benchmarks-tsconfig.json"
 # Keep Node types out of the separate browser transport source check above.
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \

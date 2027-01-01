@@ -2,4 +2,4 @@
 #MISE description="Measure solver-disabled and solver-enabled builds in real browser Workers"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-node crates/web/bridge/solver-benchmark.mjs "$@"
+node crates/web/bridge/benchmarks/solver-benchmark.mts "$@"
