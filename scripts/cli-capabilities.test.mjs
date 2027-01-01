@@ -46,6 +46,9 @@ const coveredOptions = {
   ],
   "replay-proof": () => ["--json", "--phase", "--property", "--scenario", "--work-limit"],
   "replay-refinement": () => ["--work-limit"],
+  "check-recording": () => [
+    "--explain-path", "--json", "--mapping", "--operation-mapping", "--recording", "--scenario", "--work-limit",
+  ],
   "skill show": () => [],
   "skill write": () => ["--check", "--force"],
   replay: () => [
@@ -54,7 +57,6 @@ const coveredOptions = {
   ],
 };
 const pendingOptionOwners = {
-  "check-recording": "J38",
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",

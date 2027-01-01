@@ -1,4 +1,6 @@
-use std::{ffi::OsString, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
+
+use clap::{ArgGroup, Parser};
 
 use model_workbench::{
     ComparedObservation, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, ObservationCandidate,
@@ -11,8 +13,7 @@ use crate::{args, files, output_error, render};
 
 pub(crate) struct Request {
     model: PathBuf,
-    mapping: PathBuf,
-    operation_mapping: bool,
+    mapping: Mapping,
     recording: PathBuf,
     scenario: String,
     work_limit: u64,
@@ -20,64 +21,89 @@ pub(crate) struct Request {
     explain_path: bool,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let (mut mapping, mut recording, mut scenario, mut work_limit) = (None, None, None, None);
-    let mut json = false;
-    let mut explain_path = false;
-    let mut operation_mapping = false;
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--mapping") if mapping.is_none() => {
-                mapping = Some(args::required(&mut args, "--mapping")?.into());
-            }
-            Some("--operation-mapping") if mapping.is_none() => {
-                mapping = Some(args::required(&mut args, "--operation-mapping")?.into());
-                operation_mapping = true;
-            }
-            Some("--recording") if recording.is_none() => {
-                recording = Some(args::required(&mut args, "--recording")?.into());
-            }
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(args::text(&mut args, "--scenario")?);
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            Some("--json") if !json => json = true,
-            Some("--explain-path") if !explain_path => explain_path = true,
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated recording option {flag:?}"
-                )));
-            }
+enum Mapping {
+    Observation(PathBuf),
+    Operation(PathBuf),
+}
+
+impl Mapping {
+    fn path(&self) -> &std::path::Path {
+        match self {
+            Self::Observation(path) | Self::Operation(path) => path,
         }
     }
-    if explain_path && (!operation_mapping || json) {
-        return Err(args::input(
-            "--explain-path requires --operation-mapping and text output",
-        ));
+}
+
+#[derive(Parser)]
+#[command(
+    name = "check-recording",
+    bin_name = "model-workbench check-recording",
+    about = "Check a recording against a model",
+    group(ArgGroup::new("mapping_kind").required(true).args(["mapping", "operation_mapping"])),
+    after_long_help = concat!(
+        "A matched report verifies the observed recording. Unresolved leaves the comparison open.\n\n",
+        "Examples:\n  model-workbench check-recording \\\n",
+        "    examples/durable-inbox/durable_inbox.model --scenario Safe \\\n",
+        "    --mapping examples/durable-inbox/recordings/mapping.json \\\n",
+        "    --recording examples/durable-inbox/recordings/atomic.recording.json"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Model file identified by the saved recording.
+    #[arg(value_name = "MODEL")]
+    model: PathBuf,
+    /// Mapping for a step-by-step observation recording.
+    #[arg(long, value_name = "FILE")]
+    mapping: Option<PathBuf>,
+    /// Mapping for commands that can span several model steps.
+    #[arg(long, value_name = "FILE")]
+    operation_mapping: Option<PathBuf>,
+    /// Saved recording as exact JSON text.
+    #[arg(long, value_name = "FILE")]
+    recording: PathBuf,
+    /// Declared scenario that the recording must match.
+    #[arg(long, value_name = "NAME")]
+    scenario: String,
+    /// Total work available for matching the recording.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_WORK_LIMIT)]
+    work_limit: u64,
+    /// Print the recording report as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Print the grounded path for an operation mapping.
+    #[arg(
+        long,
+        requires = "operation_mapping",
+        conflicts_with_all = ["mapping", "json"]
+    )]
+    explain_path: bool,
+}
+
+impl TryFrom<Arguments> for Request {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: Arguments) -> Result<Self, Diagnostic> {
+        let mapping = match (arguments.mapping, arguments.operation_mapping) {
+            (Some(path), None) => Mapping::Observation(path),
+            (None, Some(path)) => Mapping::Operation(path),
+            _ => return Err(args::input("choose exactly one mapping for the recording")),
+        };
+        Ok(Self {
+            model: arguments.model,
+            mapping,
+            recording: arguments.recording,
+            scenario: arguments.scenario,
+            work_limit: arguments.work_limit,
+            json: arguments.json,
+            explain_path: arguments.explain_path,
+        })
     }
-    Ok(Request {
-        model,
-        mapping: mapping.ok_or_else(|| args::input("missing --mapping or --operation-mapping"))?,
-        operation_mapping,
-        recording: recording.ok_or_else(|| args::input("missing --recording"))?,
-        scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
-        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
-        json,
-        explain_path,
-    })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
     let mapping = files::read(
-        &request.mapping,
+        request.mapping.path(),
         model_workbench::OBSERVATION_MAPPING_BYTE_LIMIT,
         DiagnosticKind::Input,
     )?;
@@ -86,7 +112,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         model_workbench::RECORDING_BYTE_LIMIT,
         DiagnosticKind::Input,
     )?;
-    if request.operation_mapping {
+    if matches!(request.mapping, Mapping::Operation(_)) {
         let report = check_operation_recording(
             &document,
             &request.scenario,
@@ -261,4 +287,82 @@ fn write_report(
         View::Mismatch(..) => 1,
         View::Unresolved(..) => 3,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &[&str] = &[
+        "check-recording",
+        "model file",
+        "--scenario",
+        "Safe",
+        "--recording",
+        "recording file",
+    ];
+
+    #[test]
+    fn extracts_a_single_mapping_and_the_correct_output_settings() {
+        let observation: Request = Arguments::try_parse_from(
+            [BASE, &["--mapping", "observation file", "--json"]].concat(),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        assert!(matches!(&observation.mapping, Mapping::Observation(_)));
+        assert_eq!(
+            observation.mapping.path(),
+            PathBuf::from("observation file")
+        );
+        assert!(observation.json);
+        assert!(!observation.explain_path);
+        assert_eq!(observation.work_limit, DEFAULT_WORK_LIMIT);
+
+        let operation: Request = Arguments::try_parse_from(
+            [
+                BASE,
+                &[
+                    "--operation-mapping",
+                    "operation file",
+                    "--explain-path",
+                    "--work-limit",
+                    "0",
+                ],
+            ]
+            .concat(),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        assert!(matches!(&operation.mapping, Mapping::Operation(_)));
+        assert!(operation.explain_path);
+        assert!(!operation.json);
+        assert_eq!(operation.work_limit, 0);
+    }
+
+    #[test]
+    fn rejects_missing_or_conflicting_mappings_and_output_modes() {
+        for options in [
+            &[][..],
+            &[
+                "--mapping",
+                "observation",
+                "--operation-mapping",
+                "operation",
+            ],
+            &["--mapping", "observation", "--explain-path"],
+            &[
+                "--operation-mapping",
+                "operation",
+                "--json",
+                "--explain-path",
+            ],
+        ] {
+            assert!(
+                Arguments::try_parse_from([BASE, options].concat()).is_err(),
+                "{options:?}"
+            );
+        }
+    }
 }

@@ -18,6 +18,10 @@ const PROOF: &str = "proof.json";
 const ORDERED_NOTICES: &str = "examples/ordered-notices/ordered_notices.model";
 pub(super) const TRACE: &str = "waiting trace.json";
 
+const INBOX: &str = "examples/durable-inbox/durable_inbox.model";
+const INBOX_MAPPING: &str = "examples/durable-inbox/recordings/mapping.json";
+const INBOX_RECORDING: &str = "examples/durable-inbox/recordings/atomic.recording.json";
+
 pub(super) const FIXTURES: &[&str] = &[
     LOCK,
     ROLLBACK,
@@ -30,6 +34,9 @@ pub(super) const FIXTURES: &[&str] = &[
     REFINEMENT_MAPPING,
     PUBLISHING,
     ORDERED_NOTICES,
+    INBOX,
+    INBOX_MAPPING,
+    INBOX_RECORDING,
 ];
 
 pub(super) const CHECK: &[Example] = &[
@@ -300,6 +307,22 @@ const SKILL_WRITE: &[Example] = &[
     },
 ];
 
+const CHECK_RECORDING: &[Example] = &[Example {
+    args: &[
+        "check-recording",
+        INBOX,
+        "--scenario",
+        "Safe",
+        "--mapping",
+        INBOX_MAPPING,
+        "--recording",
+        INBOX_RECORDING,
+    ],
+    status: 0,
+    marker: "Recording matched",
+    creates: None,
+}];
+
 pub(super) const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -315,12 +338,12 @@ pub(super) const COVERED: &[(&str, &[Example])] = &[
     ("sensitivity", SENSITIVITY),
     ("skill show", SKILL_SHOW),
     ("skill write", SKILL_WRITE),
+    ("check-recording", CHECK_RECORDING),
     ("replay-refinement", REPLAY_REFINEMENT),
     #[cfg(feature = "owned-structural-solver")]
     ("replay-proof", REPLAY_PROOF),
 ];
 pub(super) const PENDING: &[&str] = &[
-    "check-recording",
     #[cfg(not(feature = "owned-structural-solver"))]
     "replay-proof",
     "review draft",

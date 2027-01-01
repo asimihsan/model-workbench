@@ -183,10 +183,10 @@ fn recording_checks_an_alternate_order_and_an_exact_shared_budget() {
 
     let wrong_mapping = run(dir.path(), "Safe", &["--explain-path"]);
     assert_eq!(wrong_mapping.status.code(), Some(2));
+    let diagnostic = String::from_utf8_lossy(&wrong_mapping.stderr);
     assert!(
-        String::from_utf8_lossy(&wrong_mapping.stderr)
-            .contains("--explain-path requires --operation-mapping and text output"),
-        "{wrong_mapping:?}"
+        diagnostic.contains("--mapping") && diagnostic.contains("--explain-path"),
+        "{diagnostic}"
     );
 }
 
