@@ -187,3 +187,6 @@ pub(crate) fn closed_reply_schema<T: schemars::JsonSchema>(records: &[&str]) -> 
     }
     schema
 }
+
+mod operations;
+pub use operations::{Operation, WIRE_OPERATION_ROOTS};

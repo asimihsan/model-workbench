@@ -1,6 +1,10 @@
 #![cfg(feature = "report-schema")]
 
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use model_workbench_protocol::schema_catalog::ENTRIES;
 use serde_json::json;
@@ -46,4 +50,58 @@ fn retained_inventory_and_bytes_match_the_registry() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(expected, actual);
+}
+
+#[test]
+fn portable_operations_cover_their_declared_request_and_reply_roots() {
+    use model_workbench_protocol::{schema_catalog::Direction, wire::WIRE_OPERATION_ROOTS};
+    use serde_json::Value;
+
+    let mut roots = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut requests = BTreeMap::<_, BTreeSet<_>>::new();
+    for operation in WIRE_OPERATION_ROOTS {
+        assert!(names.insert(operation.name));
+        let request = ENTRIES
+            .iter()
+            .find(|root| root.name == operation.request_root)
+            .unwrap();
+        let reply = ENTRIES
+            .iter()
+            .find(|root| root.name == operation.reply_root)
+            .unwrap();
+        assert!(matches!(request.direction, Direction::Deserialize));
+        assert!(matches!(reply.direction, Direction::Serialize));
+        requests
+            .entry(request.name)
+            .or_default()
+            .insert(operation.name);
+        roots.extend([request.name, reply.name]);
+    }
+    for (name, expected) in requests {
+        let entry = ENTRIES.iter().find(|root| root.name == name).unwrap();
+        let schema: Value = serde_json::from_slice(&entry.bytes().unwrap()).unwrap();
+        let branches = schema["oneOf"]
+            .as_array()
+            .expect("wire request alternatives");
+        let actual: BTreeSet<_> = branches
+            .iter()
+            .map(|branch| {
+                branch["properties"]["operation"]["const"]
+                    .as_str()
+                    .expect("top-level wire tag")
+            })
+            .collect();
+        assert_eq!(actual.len(), branches.len(), "duplicate wire tag in {name}");
+        assert_eq!(actual, expected, "{name}");
+    }
+    assert_eq!(
+        roots,
+        ENTRIES
+            .iter()
+            .filter_map(|root| {
+                (root.name.starts_with("wire-") && root.name != "wire-reply").then_some(root.name)
+            })
+            .collect()
+    );
 }
