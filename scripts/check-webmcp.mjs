@@ -5,6 +5,7 @@ import {checkColdReduction} from "./check-webmcp-reduction.mts";
 import {checkSelectedPin} from "./check-webmcp-pair.mts";
 import {checkCoverage} from "./check-webmcp-coverage.mts";
 import {checkFairnessReports} from "./check-webmcp-fairness-reports.mts";
+import {checkReductionReports} from "./check-webmcp-reduction-reports.mts";
 import {checkPolicy} from "./check-webmcp-policy.mts";
 import {checkBatch} from "./check-webmcp-batch.mts";
 import {checkRecording} from "./check-webmcp-recording.mts";
@@ -64,6 +65,7 @@ try {
   const printShop = await readFile(new URL("../examples/print-shop/print_shop.model",import.meta.url),"utf8");
   const outbox = await readFile(new URL("../examples/transactional-outbox/outbox.model",import.meta.url),"utf8");
   await checkFairnessReports(page,{source,fair,outbox,printShop});
+  await checkReductionReports(page,source,delivery);
   const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
@@ -77,10 +79,6 @@ try {
       if (!["describe","check"].includes(name)) {
         const {work_limit,...query} = args;
         let request = name === "check_verified" ? {operation:name,...query,options:{work_limit}} : {operation:name,...args};
-        if (name==="inspect_reduction" || name==="check_reduced_safety") {
-          const {source,classes=[],...selection} = args;
-          request = {operation:name,source,request:{...selection,classes}};
-        }
         if (name.startsWith("continuation_")) {
           const {selected,limit,...point} = args;
           const command = name === "continuation_choices"
@@ -99,89 +97,6 @@ try {
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
-    {
-      const plan={source:"model Peers { enum Peer { A, B, C } var p: Peer var spare: Bool init { not spare } action pick(x: Peer) when true { p := x spare := not spare } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }",
-        scenario:"S",property:"Same",work_limit:"5000000",classes:[{sort:"Peer",members:["A","B"]}]};
-      const choices=await invoke("describe",{source:plan.source,include_reduction_choices:true});
-      if(JSON.stringify(choices.reduction_choices)!=='{"Peer":["A","B","C"]}' ||
-          "reduction_choices" in await invoke("describe",{source:plan.source})) throw Error("Wrong reduction inventory");
-      const mixed=plan.source.replace("A, B, C","A, Pair(Bool), B, C");
-      const full=await invoke("describe",{source:mixed,include_action_locations:true,
-        include_reduction_choices:true,include_fairness_groups:true});
-      if(full.status!=="declared" || JSON.stringify(full.reduction_choices)!=='{"Peer":["A","B","C"]}' ||
-          !full.locations?.declarations?.length || JSON.stringify(full.fairness_groups)!=="[null,null]")
-        throw Error("Lost reduction choices in combined description");
-      const large=plan.source.replace("A, B, C","A, B, C, "+
-        Array.from({length:80},(_,i)=>"Peer"+i+"x".repeat(850)).join(", "));
-      const limited=await invoke("describe",{source:large,include_reduction_choices:true});
-      if(limited.status!=="output_limit" || "reduction_choices" in limited ||
-          (await invoke("describe",{source:large})).status!=="declared")
-        throw Error("Partial reduction inventory or compact retry failed");
-      for (const input of [args,plan]) {
-        if ((await invoke("check_reduced_safety",input)).status!=="holds") throw Error("Expected reduced safety");
-      }
-      const broken={...args,scenario:"reorderable"};
-      const failed=await invoke("check_reduced_safety",broken);
-      if (failed.status!=="violation" || (await invoke("replay",{source,trace:failed.report.trace,
-          work_limit:args.work_limit})).status!=="valid_replay") throw Error("Missing reduced failure");
-      const used=failed.report.report.check.result.work.used;
-      for (const input of [{...broken,work_limit:String(Number(used)-1)},{...plan,analysis_work_limit:"0"}]) {
-        const stopped=await invoke("check_reduced_safety",input);
-        if (stopped.status!=="cutoff" || stopped.report.trace!==null) throw Error("Wrong reduced cutoff");
-      }
-      const {receiptResult}=await import("./tool-evidence.js");
-      const hash=async text=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
-      async function challenge({source,classes=[],...selection},changes) {
-        const input={operation:"check_reduced_safety",source,request:{...selection,classes}};
-        const baseline=JSON.parse(session.execute(JSON.stringify(input)));
-        const read=async reply=>{
-          const raw=JSON.stringify(reply);
-          return receiptResult({raw,presentation_sha256:await hash(raw)},input);
-        };
-        await read(baseline);
-        for(const [fault,change] of Object.entries(changes)){
-          const reply=structuredClone(baseline);
-          await change(reply.report,reply.report.report,reply.report.report.check.result);
-          let rejected=false;
-          try {await read(reply);} catch {rejected=true;}
-          if(!rejected) throw Error("Accepted altered reduction: "+fault);
-        }
-      }
-      await challenge(plan,{
-        missing:(_,r)=>delete r.binding_execution,
-        impossible:(_,r)=>r.binding_execution.prefix_rejections="999",
-        classes:(_,r)=>r.request.classes[0].members.reverse(),
-        strategy:(_,r)=>delete r.request.binding_strategy
-      });
-      await challenge({...plan,analysis_work_limit:"0"},{
-        exhausted:(_,r,result)=>result.work.used=r.request.work_limit,
-        unused:(_,r,result)=>result.work.used=result.work.analysis="0"
-      });
-      await challenge(broken,{
-        trace:async (run,r)=>{
-          const t=JSON.parse(run.trace);
-          t.payload.witness.steps[0]=null;
-          t.sha256=await hash(JSON.stringify(t.payload));
-          run.trace=JSON.stringify(t);
-          r.trace.sha256=await hash(run.trace);
-        },
-        failed:(run,r)=>{run.trace=null;r.trace={status:"failed",diagnostic:{message:"missing"}};},
-        budget:(_,r)=>r.request.work_limit="4999999",
-        identity:(_,r)=>r.source_sha256="0".repeat(64),
-        scenario:(_,r)=>r.request.scenario="fifo",
-        work:(_,r,result)=>result.work.replay=String(Number(result.work.used)-Number(result.work.analysis)),
-        judgement:(_,r,result)=>result.judgement="met",
-        representatives:(_,r,result)=>result.representatives="0"
-      });
-      const ready=await invoke("inspect_reduction",plan);
-      if (ready.status!=="ready" || ready.report.decision.required_state.join()!=="p" ||
-          ready.report.decision.omitted_state.join()!=="spare") throw Error("Wrong dependency closure");
-      for (const [input,status] of [[{...plan,property:"NeverA"},"declined"],[order,"declined"],
-        [{...plan,work_limit:ready.report.work},"ready"],[{...plan,work_limit:String(Number(ready.report.work)-1)},"cutoff"],
-        [{...plan,analysis_work_limit:"0"},"cutoff"]]) {
-        if ((await invoke("inspect_reduction",input)).status!==status) throw Error("Wrong reduction decision");
-      }
-    }
     const dependencies = await invoke("inspect_property",args);
     const impact = dependencies.report.influence;
     if (dependencies.status !== "inspected" || !impact.upstream_state.includes("pending") ||
