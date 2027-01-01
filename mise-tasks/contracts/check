@@ -41,6 +41,9 @@ PROPTEST_CASES=64 PROPTEST_RNG_SEED=20261231 cargo test --locked -p model-workbe
 cargo test --locked -p model-workbench-protocol \
   --test owned_enumeration -- page_limit_boundaries_match_the_report_contract --exact --nocapture |
   sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
+cargo test --locked -p model-workbench-cli --features shared-safety-study \
+  --test check_binding_reports -- --nocapture |
+  sed -n 's/^[^{}]*SCHEMA_CASE //p' >> "$temporary/rust-fixtures.jsonl"
 node crates/web/bridge/contracts/check-projection.mjs extend "$temporary/rust-fixtures.jsonl" > "$temporary/corpus.jsonl"
 cargo run --quiet --locked -p model-workbench-cli --example schema_oracle \
   < "$temporary/corpus.jsonl" > "$temporary/original.txt"

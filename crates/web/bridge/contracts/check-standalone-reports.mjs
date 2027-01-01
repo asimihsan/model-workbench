@@ -27,8 +27,18 @@ for (const root of ["check-v2", "check-all-v2"]) {
     return result.evidence.execution.direct_actions;
   }), [0, 4294967295, 4294967296, 1.5], `missing uint32 boundaries for ${root}`);
 }
+const candidates = await readCases(corpus);
+const native = candidates.filter(entry => Object.hasOwn(entry, "producer_case"));
+assert.deepEqual(native.map(({root, producer_case, expected}) => [root, producer_case, expected]).sort(), [
+  ["check-all-v2", "selected-cli-cutoff", true],
+  ["check-all-v2", "unfiltered-cli-batch", true],
+  ["check-v2", "saved-cli-witness", true],
+  ["check-v2", "saved-trace-without-witness", false],
+  ["study-safety-batch-v1", "native-shared-study", true],
+  ["study-safety-batch-v1", "native-study-cutoff", true],
+], "missing or unexpected native producer controls");
 let checked = 0;
-for (const {root, text, expected} of [...await readCases(corpus), ...portable]) {
+for (const {root, text, expected} of [...candidates, ...portable]) {
   const validate = validators.get(root);
   if (!validate) continue;
   assert.equal(typeof expected, "boolean");
@@ -40,4 +50,4 @@ for (const {root, text, expected} of [...await readCases(corpus), ...portable]) 
 for (const [root, decisions] of observations) {
   assert.deepEqual(decisions, new Set([true, false]), `missing acceptance or rejection case for ${root}`);
 }
-console.log(`Standalone check/report validators agreed on ${checked} cases, including 8 native uint32 controls`);
+console.log(`Standalone check/report validators agreed on ${checked} cases, including 8 native uint32 controls and ${native.length} producer cases`);
