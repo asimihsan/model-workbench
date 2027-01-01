@@ -6,6 +6,7 @@ import {checkSelectedPin} from "./check-webmcp-pair.mts";
 import {checkCoverage} from "./check-webmcp-coverage.mts";
 import {checkFairnessReports} from "./check-webmcp-fairness-reports.mts";
 import {checkReductionReports} from "./check-webmcp-reduction-reports.mts";
+import {checkContinuationReports} from "./check-webmcp-continuation-reports.mts";
 import {checkPolicy} from "./check-webmcp-policy.mts";
 import {checkBatch} from "./check-webmcp-batch.mts";
 import {checkRecording} from "./check-webmcp-recording.mts";
@@ -66,7 +67,8 @@ try {
   const outbox = await readFile(new URL("../examples/transactional-outbox/outbox.model",import.meta.url),"utf8");
   await checkFairnessReports(page,{source,fair,outbox,printShop});
   await checkReductionReports(page,source,delivery);
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden}) => {
+  await checkContinuationReports(page,source,delivery);
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,garden}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -78,13 +80,7 @@ try {
       const answer = typeof result === "string" ? JSON.parse(result) : result;
       if (!["describe","check"].includes(name)) {
         const {work_limit,...query} = args;
-        let request = name === "check_verified" ? {operation:name,...query,options:{work_limit}} : {operation:name,...args};
-        if (name.startsWith("continuation_")) {
-          const {selected,limit,...point} = args;
-          const command = name === "continuation_choices"
-            ? {kind:"choices",limit} : {kind:"check",selected:JSON.parse(selected)};
-          request = {operation:"continuation",...point,command};
-        }
+        const request = name === "check_verified" ? {operation:name,...query,options:{work_limit}} : {operation:name,...args};
         const direct = JSON.parse(session.execute(JSON.stringify(request)));
         if (direct.ok ? JSON.stringify(direct.report) !== JSON.stringify(answer.report)
                       : answer.status !== "diagnostic" || answer.kind !== direct.error.kind) {
@@ -96,59 +92,6 @@ try {
       return answer;
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
-    const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
-    const dependencies = await invoke("inspect_property",args);
-    const impact = dependencies.report.influence;
-    if (dependencies.status !== "inspected" || !impact.upstream_state.includes("pending") ||
-        !impact.actions.some(a=>a.name === "publish" && a.writes.some(w=>w.target === "intent"))) {
-      throw Error("Missing upstream deployment dependencies");
-    }
-    if ((await invoke("inspect_property",{...args,work_limit:"0"})).status !== "cutoff" ||
-        (await invoke("inspect_property",order)).status !== "unknown") throw Error("Overstated influence");
-    const original = await invoke("check_verified",{...order,solver:"auto"});
-    const inspectedPin = await invoke("inspect_fairness",{...order,instance:original.report.instance_artifact});
-    if (inspectedPin.status !== "inspected") throw Error("Missing pinned assumptions");
-    const branch = {...order,instance:original.report.instance_artifact,trace:original.report.trace,through:1};
-    const list = await invoke("continuation_choices",{...branch,limit:4});
-    if (list.status !== "complete" || list.report.choices.length !== 4) throw Error("Incomplete delivery alternatives "+JSON.stringify(list));
-    if ((await invoke("continuation_choices",{...branch,limit:2})).status !== "truncated" ||
-        (await invoke("continuation_choices",{...branch,limit:4,work_limit:"0"})).status !== "cutoff" ||
-        (await invoke("continuation_choices",{...branch,limit:4,source:delivery+" "})).status !== "diagnostic") throw Error("Missing continuation boundary");
-    const first = {...branch,selected:JSON.stringify(list.report.choices[0])};
-    if ((await invoke("continuation_check",{...first,work_limit:"0"})).status !== "cutoff" ||
-        (await invoke("continuation_check",{...first,instance:"{}"})).status !== "diagnostic") throw Error("Unverified branch");
-    const outcomes = [];
-    for (const step of list.report.choices) {
-      const choice = {...branch,selected:JSON.stringify(step)};
-      const result = await invoke("continuation_check",choice);
-      outcomes.push(result.status);
-      if (result.status === "fair_failure") {
-        const replay = await invoke("replay",{source:delivery,trace:result.report.failure_trace,work_limit:order.work_limit});
-        if (replay.status !== "valid_replay" || JSON.stringify(replay.report.witness.steps[1]) !== choice.selected) throw Error("Wrong delivery branch");
-      }
-    }
-    if (outcomes.join() !== "discharged,no_fair_failure,fair_failure,fair_failure") throw Error("Unexpected delivery results "+outcomes);
-    // Two real failures have the same selected stutter but different retained prefixes.
-    const {continuationMatches} = await import("./tool-evidence.js");
-    async function stutterAt(point) {
-      const options = await invoke("continuation_choices",{...point,limit:64});
-      return JSON.stringify(options.report.choices.find(step => step.action === "@stutter"));
-    }
-    async function extend(through) {
-      const initial = await invoke("continuation_check",{...branch,through,selected:await stutterAt({...branch,through})});
-      const point = {...branch,trace:initial.report.failure_trace,through:3};
-      const next = await invoke("continuation_check",{...point,selected:await stutterAt(point)});
-      if (next.status !== "fair_failure") throw Error("Expected a repeatable failed branch");
-      const replayed = await invoke("replay",{source:delivery,trace:next.report.failure_trace,work_limit:order.work_limit});
-      if (replayed.status !== "valid_replay") throw Error("Branch replay failed");
-      return {point,next,steps:replayed.report.witness.steps};
-    }
-    const left = await extend(1), right = await extend(2);
-    if (JSON.stringify(left.steps[3]) !== JSON.stringify(right.steps[3]) ||
-        JSON.stringify(left.steps.slice(0,3)) === JSON.stringify(right.steps.slice(0,3))) throw Error("Need different histories and the same step");
-    const swapped = {...left.next.report,failure_trace:right.next.report.failure_trace};
-    if (continuationMatches({...left.point,command:{kind:"check",selected:left.next.report.selected}},
-        swapped, left.next.report.trace_sha256,left.next.source_sha256)) throw Error("Accepted a different failure prefix");
     const upload = {source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"5000000"};
     const coverage = await invoke("pending_coverage",upload);
     const drop = coverage.report.rows.find(row=>row.action==="connectionDrops");
@@ -447,7 +390,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,delivery,garden});
+  },{source,changed,fair,publishing,backup,garden});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
