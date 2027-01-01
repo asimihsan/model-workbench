@@ -5,6 +5,8 @@ import {replayInputSchema, replayRequest, replayDiagramInputSchema, replayDiagra
   shortenLoopInputSchema, shortenLoopRequest} from "./replay-tools.js";
 import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compareScenariosRequest} from "./batch-tools.js";
 import {contrastInputSchema, contrastRequest} from "./contrast-tool.js";
+import {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema, inspectFairnessRequest,
+  relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -44,11 +46,8 @@ const recorded = {
     description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
 };
 const optional = {
-  inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
   inspect_reduction:["classes","analysis_work_limit"],
-  relax_fairness:["instance","evidence_row"],
-  compare_fairness:["instance","reuse_graph","coordinates"],
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
 const reduction = {source,scenario:name,property:name,work_limit,analysis_work_limit:work_limit,
@@ -66,7 +65,7 @@ const fields = {
   check_verified: verifiedCheckInputSchema.properties,
   continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
   continuation_check:{...branch,selected},
-  inspect_fairness:{source, scenario:name, property:name, work_limit, instance},
+  inspect_fairness:inspectFairnessInputSchema.properties,
   inspect_reduction:reduction,
   check_reduced_safety:reduction,
   inspect_property:{source, scenario:name, property:name, work_limit},
@@ -79,15 +78,8 @@ const fields = {
   compare_scenarios: compareScenariosInputSchema.properties,
   check_all: checkAllInputSchema.properties,
   shorten_loop: shortenLoopInputSchema.properties,
-  relax_fairness:{source,scenario:name,property:name,work_limit,instance,
-    evidence_row:{type:"integer",minimum:0,maximum:63,description:"Return the exact edited source and trace for one verified violation. Row zero is the baseline."}},
-  compare_fairness:{source,property:name,work_limit,instance,
-    scenarios:{type:"array",items:name,minItems:1,maxItems:64,
-      description:"Declared scenarios in probe order. Repeats are distinct rows."},
-    coordinates:{type:"array",minItems:1,maxItems:64,uniqueItems:true,
-      items:{type:"array",maxItems:64,items:{type:"integer",minimum:0,maximum:255}},
-      description:"Optional one distinct equal-length vector per distinct scenario. Smaller or equal on every axis and smaller on at least one means lower. Minimality covers listed settings only."},
-    reuse_graph:{type:"boolean",description:"Reuse compatible complete graphs by default. Logical charges are unchanged."}},
+  relax_fairness:relaxFairnessInputSchema.properties,
+  compare_fairness:compareFairnessInputSchema.properties,
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
@@ -120,6 +112,8 @@ const descriptions = {
 };
 
 const generatedInputSchemas = Object.assign(Object.create(null), {
+  compare_fairness:compareFairnessInputSchema, inspect_fairness:inspectFairnessInputSchema,
+  relax_fairness:relaxFairnessInputSchema,
   describe: describeInputSchema,
   check: ordinaryCheckInputSchema,
   contrast: contrastInputSchema,
@@ -143,6 +137,9 @@ function request(operation, args) {
   if (operation === "shorten_loop") return shortenLoopRequest(args);
   if (operation === "check_all") return checkAllRequest(args);
   if (operation === "compare_scenarios") return compareScenariosRequest(args);
+  if (operation === "inspect_fairness") return inspectFairnessRequest(args);
+  if (operation === "relax_fairness") return relaxFairnessRequest(args);
+  if (operation === "compare_fairness") return compareFairnessRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
@@ -173,16 +170,6 @@ function request(operation, args) {
         sorts.add(sort);
         input.classes.push({sort,members:[...members]});
       }
-      continue;
-    } else if (key === "coordinates") {
-      if (!Array.isArray(value) || value.length !== input.scenarios.length ||
-          new Set(input.scenarios).size !== value.length ||
-          !Array.from(value).every(point=>Array.isArray(point) && point.length <= 64 &&
-            point.length === value[0].length && Array.from(point).every(axis=>
-              Number.isInteger(axis) && axis >= 0 && axis <= 255))) return;
-      const points = value.map(point=>[...point]);
-      if (new Set(points.map(point=>point.join(","))).size !== points.length) return;
-      input.coordinates = points;
       continue;
     } else if (spec.type === "array") {
       if (!Array.isArray(value) || value.length < spec.minItems ||

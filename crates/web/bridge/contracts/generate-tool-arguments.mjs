@@ -22,6 +22,11 @@ async function schema(name) {
     assert.equal(typeof value["x-workbench-presentation-policy"]?.contrast, "boolean");
     delete value["x-workbench-presentation-policy"];
   }
+  if (name === "fairness-request") {
+    assert.deepEqual(Object.keys(value["x-workbench-presentation-policy"] ?? {}).sort(),
+      ["compare_fairness", "inspect_fairness", "relax_fairness"]);
+    delete value["x-workbench-presentation-policy"];
+  }
   if (name === "replay-request") {
     assert.deepEqual(value["x-workbench-presentation-policy"]?.replay, ["explain_fairness"]);
     delete value["x-workbench-presentation-policy"];
@@ -70,6 +75,7 @@ const arrayKeywords = new Set(["type", "description", "items", "minItems", "maxI
 await types("check-request", "CheckRequest", await schema("check-request"));
 await types("replay-request", "ReplayRequest", await schema("replay-request"));
 await types("contrast-request", "ContrastRequest", await schema("contrast-request"));
+await types("fairness-request", "FairnessRequest", await schema("fairness-request"));
 for (const [tool, type] of [
   ["verified-check", "VerifiedCheckToolArguments"],
   ["ordinary-check", "OrdinaryCheckToolArguments"],
@@ -79,6 +85,9 @@ for (const [tool, type] of [
   ["check-all", "CheckAllToolArguments"],
   ["compare-scenarios", "CompareScenariosToolArguments"],
   ["contrast", "ContrastToolArguments"],
+  ["compare-fairness", "CompareFairnessToolArguments"],
+  ["inspect-fairness", "InspectFairnessToolArguments"],
+  ["relax-fairness", "RelaxFairnessToolArguments"],
 ]) {
   const root = `${tool}-tool-arguments`;
   const schemaDefinition = await schema(root);
@@ -107,11 +116,21 @@ function registrationFor(tool, definition) {
         `${tool} registration cannot represent ${key}`);
       assert.ok(Number.isSafeInteger(field.minItems) && Number.isSafeInteger(field.maxItems));
       assert.ok(field.minItems > 0 && field.minItems <= field.maxItems);
-      assert.equal(typeof field.uniqueItems, "boolean");
-      assert.equal(field.items.type, "string");
-      assert.ok(Object.keys(field.items).every(keyword => schemaKeywords.has(keyword)));
-      assert.ok(Number.isSafeInteger(field.items.maxLength) && field.items.minLength === 1);
-      boundedText.push([key, "items"]);
+      assert.ok(field.uniqueItems === undefined || typeof field.uniqueItems === "boolean");
+      if (field.items.type === "array") {
+        const vector = field.items;
+        assert.ok(Object.keys(vector).every(keyword => arrayKeywords.has(keyword)));
+        assert.ok(Number.isSafeInteger(vector.maxItems) && vector.maxItems >= (vector.minItems ?? 0));
+        assert.ok(Object.keys(vector.items).every(keyword => scalarKeywords.has(keyword)));
+        assert.equal(vector.items.type,"integer");
+        assert.ok(Number.isSafeInteger(vector.items.minimum) && Number.isSafeInteger(vector.items.maximum) &&
+          vector.items.minimum <= vector.items.maximum);
+      } else {
+        assert.equal(field.items.type, "string");
+        assert.ok(Object.keys(field.items).every(keyword => schemaKeywords.has(keyword)));
+        assert.ok(Number.isSafeInteger(field.items.maxLength) && field.items.minLength === 1);
+        boundedText.push([key, "items"]);
+      }
       continue;
     }
     assert.ok(Object.keys(field).every(keyword => scalarKeywords.has(keyword)),
@@ -152,6 +171,11 @@ function stringChoices({oneOf, description, ...rest}) {
 
 async function standaloneTool(tool, root, type, schema, boundedText) {
   const structural = structuredClone(schema);
+  for (const field of Object.values(structural.properties)) {
+    // Nested coordinate uniqueness is checked on the copied numeric tuples
+    // by the adapter. Ajv would otherwise import a deep equality runtime.
+    if (field.type === "array" && field.items?.type === "array") delete field.uniqueItems;
+  }
   for (const [field, child] of boundedText) {
     // The adapter makes the stricter UTF-8 byte and nonblank checks.
     const parent = structural.properties[field];
