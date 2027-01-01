@@ -1,4 +1,5 @@
 import {readFileSync} from "node:fs";
+import {tracePayload} from "./browser-saved-artifacts.mts";
 import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {Locator, Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {CheckRequest} from "@workbench/check-request";
@@ -36,17 +37,6 @@ export function registerShorteningCases({test, expect, ready, run}: Hooks) {
     };
     const trace=await capture(panel.getByRole("button",{name:"Save shorter trace"}),"shorter.trace.json");
     await page.locator(".advanced summary").click();
-    function tracePayload(text: string) {
-      const envelope: unknown = JSON.parse(text);
-      if (!envelope || typeof envelope !== "object" || !("payload" in envelope)) throw Error("Missing trace payload");
-      const {payload} = envelope;
-      if (!payload || typeof payload !== "object" || !("witness" in payload)) throw Error("Missing trace witness");
-      const {witness} = payload;
-      if (!witness || typeof witness !== "object" || !("steps" in witness) || !Array.isArray(witness.steps)) {
-        throw Error("Missing trace steps");
-      }
-      return {...payload,witness:{...witness,steps:witness.steps}};
-    }
     const original=tracePayload(await capture(page.locator("#save-trace")));
     const kept=tracePayload(trace);
     expect(original.witness.steps.length).toBe(7);

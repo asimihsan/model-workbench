@@ -97,7 +97,8 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
     "../../scripts/browser-editor-transport.mts",
     "../../scripts/check-browser-recorded-operation.spec.mts",
     "../../scripts/check-browser-source-load.spec.mts",
-    "../../scripts/browser-result-cases.mts"
+    "../../scripts/browser-result-cases.mts",
+    "../../scripts/browser-example-journeys.mts"
   ]
 }
 JSON
