@@ -1,3 +1,4 @@
+import {getSiteAsset} from "./site-asset.mts";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 
@@ -70,7 +71,7 @@ export async function investigateRetry(page, expect, origin, mount) {
   const results = await preview.textContent();
   const link = page.locator('a[download][href$="/retry_window.model"]');
   const url = new URL(await link.getAttribute("href"),page.url()).href;
-  const model = await page.request.get(url);
+  const model = await getSiteAsset(page.request,url);
   assert.ok(model.ok());
   const bytes = await model.body();
   assert.ok(results.includes(createHash("sha256").update(bytes).digest("hex")));

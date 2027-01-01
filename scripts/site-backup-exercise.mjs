@@ -1,3 +1,4 @@
+import {getSiteAsset} from "./site-asset.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
@@ -54,7 +55,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   const probes = await exercise(page).locator("pre").textContent();
   await exercise(page).getByRole("link", {name:"Open the original backup design"}).click();
   await expect(page).toHaveURL(origin + mount + "workbench/?example=backup-upload");
-  const staged = await page.request.get(new URL("examples/" + starter.name, page.url()).href);
+  const staged = await getSiteAsset(page.request,new URL("examples/" + starter.name, page.url()).href);
   assert.deepEqual(await staged.body(), starter.buffer);
   await expect(scenario).toHaveValue("Standard");
   await expect(property).toHaveValue("BackupFinishes");
@@ -118,7 +119,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   const repair = await downloadModel(guide, "the reconnect model", "backup-reconnect.model");
   await exercise(guide).getByRole("link",{name:"open the repair", exact:true}).click();
   await expect(guide).toHaveURL(origin + mount + "workbench/?example=backup-reconnect");
-  const repaired = await guide.request.get(new URL("examples/" + repair.name, guide.url()).href);
+  const repaired = await getSiteAsset(guide.request,new URL("examples/" + repair.name, guide.url()).href);
   assert.deepEqual(await repaired.body(), repair.buffer);
   await expect(guide.locator("#example")).toHaveValue("backup-reconnect");
   await expect(guide).toHaveTitle("Backup · reconnect — Model Workbench");

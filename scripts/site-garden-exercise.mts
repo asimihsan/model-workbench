@@ -1,3 +1,4 @@
+import {getSiteAsset} from "./site-asset.mts";
 import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
@@ -46,7 +47,7 @@ export async function investigateGarden(page: Page,expect: typeof playwright.exp
       .replace("in HailWithShed expect violation","in HailWithShed expect holds")]] as const) {
     const href = await page.locator('article a[download][href$="/'+name+'"]').getAttribute("href");
     assert(href, "Missing Garden model download");
-    const response = await page.request.get(new URL(href,page.url()).href);
+    const response = await getSiteAsset(page.request,new URL(href,page.url()).href);
     assert.equal(await response.text(),expected);
   }
   await expect(run).toBeVisible();

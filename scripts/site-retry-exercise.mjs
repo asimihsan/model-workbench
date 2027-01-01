@@ -1,4 +1,5 @@
 // Exercise the public downloads and compare both workers through the real UI.
+import {getSiteAsset} from "./site-asset.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
@@ -44,7 +45,7 @@ export async function compareWorkers(page, expect) {
     if (index === 1) await page.locator("#example").selectOption("worker-b");
     await expect(page.locator("#example")).toHaveValue(index === 0 ? "worker-a" : "worker-b");
     const path = new URL("examples/" + model.name, page.url());
-    const response = await page.request.get(path.href);
+    const response = await getSiteAsset(page.request,path.href);
     assert.deepEqual(await response.body(), model.buffer);
     assert.equal((model.buffer.toString().match(/^  (check|find) /gm) ?? []).length,7);
     // The two files have the same model name but distinct byte lengths.
