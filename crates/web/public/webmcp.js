@@ -1,4 +1,5 @@
 import {describeInputSchema, describeRequest} from "./describe-tool.js";
+import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-tool.js";
 import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
@@ -45,7 +46,6 @@ const optional = {
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys","include_trace","include_instance"],
   check_all:["scenarios","properties","share_safety"],
-  check_verified:["instance"],
   inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
   inspect_reduction:["classes","analysis_work_limit"],
@@ -80,7 +80,7 @@ const fields = {
     description:"Defaults to explained. Use full to include scenario bindings and the initial state."}},
   invariant_coverage: {source, scenario:name, property:name, work_limit},
   pending_coverage: {source, scenario:name, property:name, work_limit},
-  check_verified: {source, scenario:name, property:name, work_limit, solver, instance},
+  check_verified: verifiedCheckInputSchema.properties,
   continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
   continuation_check:{...branch,selected},
   inspect_fairness:{source, scenario:name, property:name, work_limit, instance},
@@ -137,10 +137,16 @@ const descriptions = {
   invariant_coverage:"Check a state invariant and measure branch and action activity in one labeled search. A passing implication can be unexercised. Only exhaustive observations establish absence. A cutoff leaves the check unresolved."
 };
 
+const generatedInputSchemas = Object.assign(Object.create(null), {
+  describe: describeInputSchema,
+  check_verified: verifiedCheckInputSchema,
+});
+
 export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_workbench_"+name));
 
 function request(operation, args) {
   if (operation === "describe") return describeRequest(args);
+  if (operation === "check_verified") return verifiedCheckRequest(args);
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
@@ -224,18 +230,18 @@ function request(operation, args) {
       delete input.selected;
     } catch { return; }
   }
-  if (operation === "check" || operation === "check_verified") {
-    input.options = {work_limit:input.work_limit};
-    if (operation === "check") {
-      input.options.generation = input.generation ?? "auto";
-      input.options.execution = input.execution ?? "auto";
-      if (input.canonical_keys) {
-        input.options.symmetry = {keys:input.canonical_keys};
-        delete input.canonical_keys;
-      }
-      delete input.generation;
-      delete input.execution;
+  if (operation === "check") {
+    input.options = {
+      work_limit:input.work_limit,
+      generation:input.generation ?? "auto",
+      execution:input.execution ?? "auto",
+    };
+    if (input.canonical_keys) {
+      input.options.symmetry = {keys:input.canonical_keys};
+      delete input.canonical_keys;
     }
+    delete input.generation;
+    delete input.execution;
     delete input.work_limit;
   }
   return input;
@@ -306,7 +312,7 @@ async function register(context, controller) {
       await context.registerTool({
         name:"model_workbench_" + operation,
         description:descriptions[operation],
-        inputSchema:operation === "describe" ? describeInputSchema :
+        inputSchema:generatedInputSchemas[operation] ??
           {type:"object",properties,required:Object.keys(properties).filter(key => required(operation,key)),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {

@@ -14,6 +14,10 @@ async function schema(name) {
     assert.ok(Array.isArray(value["x-workbench-presentation-flags"]));
     delete value["x-workbench-presentation-flags"];
   }
+  if (name === "check-request") {
+    assert.ok(value["x-workbench-presentation-policy"]?.check_verified === true);
+    delete value["x-workbench-presentation-policy"];
+  }
   return projectSchema(value, {target: "wasm32"});
 }
 
@@ -50,14 +54,54 @@ await writeFile(join(output, "describe-registration.mts"),
 
 // The description advertises string lengths in characters. Admission enforces
 // the stricter UTF-8 byte budget and a nonblank source in the tool adapter.
-const structural = structuredClone(definition);
-delete structural.properties.source.minLength;
-delete structural.properties.source.maxLength;
-const compiler = strictCompiler({code: {source:true, esm:true}});
-const validator = standalone(compiler, compiler.compile(structural));
-assert.ok(!/\brequire\(|^import\s/m.test(validator),
-  "Unexpected Describe validator runtime dependency");
-await writeFile(join(output, "validate-describe-tool.mjs"), validator, {flag: "wx"});
-await writeFile(join(output, "validate-describe-tool.d.mts"),
-  'import type {DescribeToolArguments} from "./describe-tool-arguments.mjs";\n' +
-  'export default function validate(value: unknown): value is DescribeToolArguments;\n', {flag: "wx"});
+await standaloneTool("describe", name, "DescribeToolArguments", definition, ["source"]);
+
+const verifiedName = "verified-check-tool-arguments";
+const verified = await schema(verifiedName);
+await types(verifiedName, "VerifiedCheckToolArguments", verified);
+await types("check-request", "CheckRequest", await schema("check-request"));
+
+const verifiedKeywords = new Set([...schemaKeywords, "enum", "pattern"]);
+const {properties: verifiedProperties, required: verifiedRequired} = verified;
+assert.equal(verified.type, "object");
+assert.equal(verified.additionalProperties, false);
+assert.ok(Array.isArray(verifiedRequired) &&
+  verifiedRequired.every(key => Object.hasOwn(verifiedProperties,key)));
+for (const [key, property] of Object.entries(verifiedProperties)) {
+  assert.ok(Object.keys(property).every(keyword => verifiedKeywords.has(keyword)),
+    `Verified check registration cannot represent ${key}`);
+  assert.equal(property.type, "string");
+}
+const boundedText = Object.fromEntries(Object.entries(verifiedProperties)
+  .filter(([, property]) => Object.hasOwn(property, "maxLength"))
+  .map(([key, property]) => {
+    assert.ok(Number.isSafeInteger(property.maxLength) && property.minLength === 1);
+    return [key, property.maxLength];
+  }));
+await writeFile(join(output, "verified-check-registration.mts"),
+  `export const verifiedCheckInputSchema = ${JSON.stringify({
+    type: verified.type, properties: verifiedProperties, required: verifiedRequired,
+    additionalProperties: verified.additionalProperties,
+  })};\n` +
+  `export const verifiedTextLimits = ${JSON.stringify(boundedText)};\n`,
+  {flag: "wx"});
+await standaloneTool("verified-check", verifiedName, "VerifiedCheckToolArguments",
+  verified, Object.keys(boundedText));
+
+async function standaloneTool(tool, root, type, schema, boundedText) {
+  const structural = structuredClone(schema);
+  for (const field of boundedText) {
+    // The adapter makes the stricter UTF-8 byte and nonblank checks.
+    delete structural.properties[field].minLength;
+    delete structural.properties[field].maxLength;
+  }
+  const compiler = strictCompiler({code: {source:true, esm:true}});
+  const validator = standalone(compiler, compiler.compile(structural));
+  assert.ok(!/\brequire\(|^import\s/m.test(validator),
+    `Unexpected ${tool} validator runtime dependency`);
+  await writeFile(join(output, `validate-${tool}-tool.mjs`), validator, {flag: "wx"});
+  await writeFile(join(output, `validate-${tool}-tool.d.mts`),
+    `import type {${type}} from "./${root}.mjs";\n` +
+    `export default function validate(value: unknown): value is ${type};\n`,
+    {flag: "wx"});
+}

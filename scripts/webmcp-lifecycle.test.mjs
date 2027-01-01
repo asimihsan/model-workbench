@@ -99,9 +99,14 @@ test("registration and page lifetime own every agent worker", async () => {
   const query = {...request,scenario:"A",property:"B",work_limit:"0",solver:"auto"};
   assert.equal(verified.name,"model_workbench_check_verified");
   assert(!verified.inputSchema.required.includes("instance"));
-  for (const bad of [{solver:"random"},{solver:null},{instance:""},{instance:null},{instance:{}},{path:"local"}]) {
+  const workersBeforeVerified = workers.length;
+  for (const bad of [
+    {solver:"random"},{solver:null},{instance:""},{instance:null},{instance:{}},{path:"local"},
+    {work_limit:"5000001"},{source:"🙂".repeat(65537)},{scenario:"\ud800"},{instance:"x".repeat(1048577)},
+  ]) {
     assert.equal((await verified.execute({...query,...bad})).status,"invalid_input");
   }
+  assert.equal(workers.length, workersBeforeVerified);
   const branch = {...request,scenario:"A",property:"B",work_limit:"1",trace:"{}",instance:"{}",through:1};
   for (const bad of [{through:-1},{through:"1"},{through:2**32},{instance:undefined},{limit:0},{limit:65},{limit:1.5}]) {
     assert.equal((await tools[8].execute({...branch,limit:4,...bad})).status,"invalid_input");
