@@ -21,7 +21,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Ok(Command::Version)
         }
-        Some("review") => crate::review::parse(args).map(Command::Review),
         _ => Err(input(
             "expected a command. Run model-workbench --help for usage.",
         )),
@@ -51,22 +50,4 @@ pub(crate) fn disabled_option(command: &str, error: &clap::Error) -> Option<Diag
         )),
         _ => None,
     }
-}
-
-pub(crate) fn required(
-    args: &mut impl Iterator<Item = OsString>,
-    name: &str,
-) -> Result<OsString, Diagnostic> {
-    args.next()
-        .filter(|value| !value.as_encoded_bytes().starts_with(b"--") && value != "-h")
-        .ok_or_else(|| input(format!("missing value for {name}")))
-}
-
-pub(crate) fn text(
-    args: &mut impl Iterator<Item = OsString>,
-    name: &str,
-) -> Result<String, Diagnostic> {
-    required(args, name)?
-        .into_string()
-        .map_err(|_| input(format!("{name} requires UTF-8 text")))
 }

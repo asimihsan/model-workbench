@@ -35,7 +35,14 @@ fn extract(help: &str) -> Result<Vec<Vec<String>>, &'static str> {
         if argv.next().as_deref() != Some("model-workbench") {
             return Err("invalid executable");
         }
-        cases.push(argv.collect());
+        let args: Vec<_> = argv.collect();
+        if let [.., operator, name] = args.as_slice()
+            && operator == ">"
+            && !line.trim_end().ends_with(&format!(" > {name}"))
+        {
+            return Err("expected an unquoted terminal redirection");
+        }
+        cases.push(args);
     }
     if cases.is_empty() {
         return Err("missing examples");
@@ -57,6 +64,15 @@ fn run(dir: &Path, args: &[String], case: &Example) -> Result<(), String> {
     {
         return Err(format!("artifact already exists: {path}"));
     }
+    let (args, redirected) = match args {
+        [command @ .., redirection, name] if redirection == ">" => {
+            if case.creates != Some(name.as_str()) {
+                return Err(format!("unexpected example output path: {name}"));
+            }
+            (command, Some(name))
+        }
+        _ => (args, None),
+    };
     let output = Command::new(CLI)
         .current_dir(dir)
         .args(args)
@@ -65,6 +81,9 @@ fn run(dir: &Path, args: &[String], case: &Example) -> Result<(), String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.code() != Some(case.status) || !stdout.contains(case.marker) {
         return Err(format!("{args:?}: {output:?}"));
+    }
+    if let Some(path) = redirected {
+        fs::write(dir.join(path), &output.stdout).map_err(|error| error.to_string())?;
     }
     if let Some(path) = case.creates
         && !fs::metadata(dir.join(path)).is_ok_and(|metadata| metadata.len() > 0)
@@ -105,6 +124,20 @@ fn covered_examples_run_as_printed() {
         fs::write(dir.path().join(file), report.stdout).unwrap();
     }
     for &(leaf, cases) in COVERED {
+        if leaf == "review verify" {
+            let draft = fs::read_to_string(dir.path().join("draft.md")).unwrap();
+            assert!(draft.contains("<!-- workbench-pending: 1 -->"));
+            let review = draft
+                .replace(
+                    "TODO: Explain the finding or give a reason for omitting this check.",
+                    "The inventory confirms mutual exclusion in the Weak scenario.",
+                )
+                .replace(
+                    "<!-- workbench-pending: 1 -->",
+                    "<!-- workbench-cite: 1 -->",
+                );
+            fs::write(dir.path().join("review.md"), review).unwrap();
+        }
         let text = help(leaf);
         let block = text.split_once("Examples:\n").unwrap().1;
         assert!(block.lines().all(|line| line.len() <= 72), "{block}");
@@ -143,21 +176,12 @@ fn root_inventory_has_explicit_example_owners() {
     let mut leaves = BTreeSet::new();
     for line in commands.lines() {
         match line.split_whitespace().next().unwrap() {
-            "review" => {
-                let scoped = help("review");
-                for line in scoped.lines() {
-                    if let Some(form) = line.strip_prefix("model-workbench review ") {
-                        let action = form.split_whitespace().next().unwrap();
-                        assert!(leaves.insert(format!("review {action}")));
-                    }
-                }
-            }
-            "skill" => {
-                let scoped = help("skill");
+            family @ ("review" | "skill") => {
+                let scoped = help(family);
                 let commands = scoped.split_once("Commands:\n").unwrap().1;
                 for line in commands.split("\n\n").next().unwrap().lines() {
                     let action = line.split_whitespace().next().unwrap();
-                    assert!(leaves.insert(format!("skill {action}")));
+                    assert!(leaves.insert(format!("{family} {action}")));
                 }
             }
             command => assert!(leaves.insert(command.to_owned())),
@@ -187,6 +211,15 @@ fn rejects_missing_stale_or_malformed_examples() {
         ),
         Err("unexpected example arguments")
     );
+    for operator in ["'>'", "\\>"] {
+        let example = format!(
+            "Examples:\n  model-workbench review inventory model {operator} inventory.json"
+        );
+        assert_eq!(
+            extract(&example),
+            Err("expected an unquoted terminal redirection")
+        );
+    }
     assert_eq!(extract("Examples:\n"), Err("missing examples"));
     assert_eq!(verify("Usage only", REPLAY), Err("missing examples"));
     assert_eq!(

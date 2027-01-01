@@ -350,7 +350,7 @@ fn advertised_options_reach_execution_in_each_leaf() {
         assert_eq!(result.status.code(), Some(2), "{command:?}: {result:?}");
         assert!(result.stdout.is_empty(), "{command:?}: {result:?}");
         assert!(
-            String::from_utf8_lossy(&result.stderr).contains("unknown review option \"--json\""),
+            String::from_utf8_lossy(&result.stderr).contains("unexpected argument '--json'"),
             "{command:?}: {result:?}"
         );
     }

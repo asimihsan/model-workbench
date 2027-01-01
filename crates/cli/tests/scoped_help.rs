@@ -8,7 +8,7 @@ fn each_public_command_explains_itself_without_opening_inputs() {
         ("check", "--solver"),
         ("check-recording", "--recording"),
         ("check-recording", "--explain-path"),
-        ("review", "review verify"),
+        ("review", "verify"),
         ("compare", "--scenario"),
         ("compare-runs", "<BEFORE> <AFTER>"),
         ("contrast", "--mode"),
@@ -61,7 +61,7 @@ fn nested_and_model_help_resolve_before_file_access() {
             ),
             (
                 ["review", "verify", flag],
-                "model-workbench review verify MODEL",
+                "Usage: model-workbench review verify [OPTIONS] <MODEL> <INVENTORY> <REVIEW>",
             ),
             (
                 ["skill", "write", flag],
@@ -83,7 +83,7 @@ fn nested_and_model_help_resolve_before_file_access() {
             let help = String::from_utf8(output.stdout).unwrap();
             assert!(help.contains(usage), "{help}");
             if args[0] == "review" {
-                assert!(!help.contains("model-workbench review draft MODEL"));
+                assert!(!help.contains("model-workbench review draft"));
             }
             if args[0] == "skill" {
                 assert!(!help.contains("model-workbench skill show"));

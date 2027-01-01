@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::{ffi::OsString, path::PathBuf};
+use std::path::PathBuf;
 
 use model_workbench::{
     Diagnostic, DiagnosticKind, Document, OBSERVATION_MAPPING_BYTE_LIMIT, RECORDING_BYTE_LIMIT,
@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{args, files};
 
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) struct Request {
     kind: MappingKind,
     scenario: String,
@@ -30,16 +31,18 @@ pub(super) struct Capture {
 }
 
 impl Request {
-    pub(super) fn parse(
+    pub(super) fn new(
         kind: MappingKind,
-        arguments: &mut impl Iterator<Item = OsString>,
-    ) -> Result<Self, Diagnostic> {
-        Ok(Self {
+        scenario: String,
+        mapping: PathBuf,
+        recording: PathBuf,
+    ) -> Self {
+        Self {
             kind,
-            scenario: args::text(arguments, "SCENARIO")?,
-            mapping: args::required(arguments, "MAPPING")?.into(),
-            recording: args::required(arguments, "RECORDING")?.into(),
-        })
+            scenario,
+            mapping,
+            recording,
+        }
     }
 
     pub(super) fn load(self) -> Result<Capture, Diagnostic> {

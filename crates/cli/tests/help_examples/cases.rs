@@ -323,6 +323,57 @@ const CHECK_RECORDING: &[Example] = &[Example {
     creates: None,
 }];
 
+const REVIEW_INVENTORY: &[Example] = &[Example {
+    args: &[
+        "review",
+        "inventory",
+        LOCK,
+        "--scenario",
+        "Weak",
+        "--property",
+        "MutualExclusion",
+        ">",
+        "inventory.json",
+    ],
+    status: 0,
+    marker: "model-workbench/review-inventory/v4",
+    creates: Some("inventory.json"),
+}];
+const REVIEW_DRAFT: &[Example] = &[Example {
+    args: &[
+        "review",
+        "draft",
+        LOCK,
+        "inventory.json",
+        "--scenario",
+        "Weak",
+        "--property",
+        "MutualExclusion",
+        ">",
+        "draft.md",
+    ],
+    status: 0,
+    marker: "<!-- workbench-pending: 1 -->",
+    creates: Some("draft.md"),
+}];
+const REVIEW_VERIFY: &[Example] = &[Example {
+    args: &[
+        "review",
+        "verify",
+        LOCK,
+        "inventory.json",
+        "review.md",
+        "--scenario",
+        "Weak",
+        "--property",
+        "MutualExclusion",
+        "--json",
+    ],
+    status: 0,
+    marker: "model-workbench/review-verification/v1",
+    creates: None,
+}];
+
 pub(super) const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -339,6 +390,9 @@ pub(super) const COVERED: &[(&str, &[Example])] = &[
     ("skill show", SKILL_SHOW),
     ("skill write", SKILL_WRITE),
     ("check-recording", CHECK_RECORDING),
+    ("review inventory", REVIEW_INVENTORY),
+    ("review draft", REVIEW_DRAFT),
+    ("review verify", REVIEW_VERIFY),
     ("replay-refinement", REPLAY_REFINEMENT),
     #[cfg(feature = "owned-structural-solver")]
     ("replay-proof", REPLAY_PROOF),
@@ -346,7 +400,4 @@ pub(super) const COVERED: &[(&str, &[Example])] = &[
 pub(super) const PENDING: &[&str] = &[
     #[cfg(not(feature = "owned-structural-solver"))]
     "replay-proof",
-    "review draft",
-    "review inventory",
-    "review verify",
 ];

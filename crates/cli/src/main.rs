@@ -87,6 +87,7 @@ fn main() -> ExitCode {
             .map(|args| args.try_into().map(Box::new).map(Command::Contrast)),
         Some("sensitivity") => sensitivity::Arguments::try_parse_from(arguments)
             .map(|args| args.try_into().map(Command::Sensitivity)),
+        Some("review") => review::parse(arguments).map(|request| request.map(Command::Review)),
         Some("skill") => skill::Arguments::try_parse_from(arguments)
             .map(|args| args.try_into().map(Command::Skill)),
         Some("check-recording") => recording::Arguments::try_parse_from(arguments)
@@ -128,8 +129,8 @@ fn exit_with_error(error: workbench::Diagnostic) -> ExitCode {
 fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
     let mut out = io::stdout().lock();
     match command {
-        Command::Help(topic) => {
-            help::write(&mut out, topic).map_err(output_error)?;
+        Command::Help => {
+            help::write(&mut out).map_err(output_error)?;
             Ok(0)
         }
         Command::Version => {

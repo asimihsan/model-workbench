@@ -76,7 +76,7 @@ fn review_rejects_each_missing_attachment_operand() {
     let dir = tempfile::tempdir().unwrap();
     for attachment in ["--recording", "--operation-recording"] {
         let values = ["Weak", "mapping.json", "recording.json"];
-        for (index, operand) in ["SCENARIO", "MAPPING", "RECORDING"].into_iter().enumerate() {
+        for index in 0..values.len() {
             let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
                 .current_dir(dir.path())
                 .args(["review", "inventory", "absent.model", attachment])
@@ -86,10 +86,9 @@ fn review_rejects_each_missing_attachment_operand() {
                 .unwrap();
             assert_eq!(output.status.code(), Some(2), "{output:?}");
             assert!(output.stdout.is_empty(), "{output:?}");
-            assert!(
-                String::from_utf8_lossy(&output.stderr)
-                    .contains(&format!("missing value for {operand}"))
-            );
+            let diagnostic = String::from_utf8_lossy(&output.stderr);
+            assert!(diagnostic.contains(attachment), "{diagnostic}");
+            assert!(!diagnostic.contains("absent.model"), "{diagnostic}");
         }
     }
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);

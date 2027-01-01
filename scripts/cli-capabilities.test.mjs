@@ -5,6 +5,10 @@ import test from "node:test";
 
 import {inventory, verifyMappings} from "./webmcp-inventory.mjs";
 
+const reviewOptions = [
+  "--operation-recording", "--property", "--recording", "--scenario", "--temporal-comparison", "--work-limit",
+];
+
 // Independent release expectations. The executable does not read these.
 const coveredOptions = {
   bundle: () => [],
@@ -49,17 +53,15 @@ const coveredOptions = {
   "check-recording": () => [
     "--explain-path", "--json", "--mapping", "--operation-mapping", "--recording", "--scenario", "--work-limit",
   ],
+  "review draft": () => reviewOptions,
+  "review inventory": () => reviewOptions,
+  "review verify": () => ["--json", ...reviewOptions],
   "skill show": () => [],
   "skill write": () => ["--check", "--force"],
   replay: () => [
     "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
     "--lane", "--mermaid", "--shorten-loop", "--work-limit",
   ],
-};
-const pendingOptionOwners = {
-  "review draft": "J38",
-  "review inventory": "J38",
-  "review verify": "J38",
 };
 const routes = [
   "Bundle", "Check", "CheckAll", "CheckRecording", "Compare", "CompareRuns", "Contrast",
@@ -68,7 +70,7 @@ const routes = [
   "Skill", "VerifiedBatch", "VerifiedCheck", "Version",
 ];
 const sorted = items => [...items].sort();
-const leafPaths = sorted([...Object.keys(coveredOptions), ...Object.keys(pendingOptionOwners)]);
+const leafPaths = sorted(Object.keys(coveredOptions));
 const profiles = {
   "no-default": [false, false],
   "no-default-shared": [false, true],
@@ -116,15 +118,6 @@ function verifyProfile(name, report, revision) {
   for (const [path, options] of Object.entries(coveredOptions)) {
     assert.deepEqual(leaves.get(path), options(full, shared), `${name}: covered options for ${path}`);
   }
-  for (const [path, flags, enabled] of [
-    ["review draft", ["--json"], false],
-    ["review inventory", ["--json"], false],
-    ["review verify", ["--json"], true],
-  ]) {
-    for (const flag of flags) {
-      assert.equal(leaves.get(path).includes(flag), enabled, `${name}: ${path} advertises disabled ${flag} or omits enabled flag`);
-    }
-  }
 }
 
 const revision = process.env.MODEL_WORKBENCH_REVISION;
@@ -140,10 +133,6 @@ test("all native profiles agree with the independent CLI and WebMCP inventories"
   assert.equal(leafPaths.length, 20);
   assert.equal(new Set(leafPaths.map(path => path.split(" ")[0])).size, 17);
   assert.equal(routes.length, 25);
-  assert.equal(new Set(leafPaths).size, leafPaths.length, "overlapping covered and pending leaves");
-  for (const [path, owner] of Object.entries(pendingOptionOwners)) {
-    assert.match(owner, /^J(?:37|38|40|41)$/, `pending option owner for ${path}`);
-  }
   verifyMatrix(data);
 });
 
@@ -165,6 +154,10 @@ test("missing routes, duplicate leaves and disabled flags fail", () => {
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
   check.options = check.options.filter(option => option !== "--share-safety" && option !== "--trace");
   assert.throws(() => verifyProfile(name, invalid, revision), /covered options for check/);
+  const review = invalid.leaves.find(leaf => leaf.path === "review verify");
+  check.options = report.leaves.find(leaf => leaf.path === "check").options;
+  review.options = review.options.filter(option => option !== "--operation-recording");
+  assert.throws(() => verifyProfile(name, invalid, revision), /covered options for review verify/);
   const unmapped = inventory.filter(row => row[0] !== "Bundle");
   assert.throws(() => verifyMappings({cli: routes}, unmapped), /cli mappings/);
 });

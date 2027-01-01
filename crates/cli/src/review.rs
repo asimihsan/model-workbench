@@ -1,29 +1,28 @@
 //! Produce and reproduce the evidence for declared design-review checks.
 use std::{
-    ffi::OsString,
     fs::File,
     io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
 };
+mod arguments;
 mod comparisons;
 mod markers;
 mod preflight;
 mod recordings;
 mod summary;
 
+pub(crate) use arguments::{Arguments, parse};
 use model_workbench::{
-    BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
-    DiagnosticKind, Document, Outcome, QueryKind, SolverCheckReport, SolverEvidence, SolverVerdict,
-    WorkUnits, encode_trace, inspect_fairness_assumptions, replay, wire::contrast_assumptions,
+    BatchCheckOptions, BatchCheckPlan, CheckOptions, Diagnostic, DiagnosticKind, Document, Outcome,
+    QueryKind, SolverCheckReport, SolverEvidence, SolverVerdict, WorkUnits, encode_trace,
+    inspect_fairness_assumptions, replay, wire::contrast_assumptions,
 };
 use model_workbench_protocol::{
     check::v2::BatchFilters,
     review::{
         Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
-        comparison::{ComparisonSchema, MAX_TEMPORAL_COMPARISONS},
-        conformance::{
-            ConformanceOutcome, ConformanceSchema, MAX_RECORDINGS, MappingKind, RecordingEvidence,
-        },
+        comparison::ComparisonSchema,
+        conformance::{ConformanceOutcome, ConformanceSchema, RecordingEvidence},
         scoped::ScopedSchema,
     },
 };
@@ -50,78 +49,6 @@ enum Action {
     Inventory,
     Draft { inventory: PathBuf },
     Verify { inventory: PathBuf, prose: PathBuf },
-}
-
-pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let action = args::text(&mut arguments, "inventory, draft or verify")?;
-    let model = args::required(&mut arguments, "MODEL")?.into();
-    let action = match action.as_str() {
-        "inventory" => Action::Inventory,
-        "draft" => Action::Draft {
-            inventory: args::required(&mut arguments, "INVENTORY")?.into(),
-        },
-        "verify" => Action::Verify {
-            inventory: args::required(&mut arguments, "INVENTORY")?.into(),
-            prose: args::required(&mut arguments, "REVIEW")?.into(),
-        },
-        _ => return Err(args::input("review requires inventory, draft or verify")),
-    };
-    let mut work_limit = None;
-    let mut json = false;
-    let mut filters = BatchFilters::default();
-    let mut recordings = Vec::new();
-    let mut comparisons = Vec::new();
-    while let Some(flag) = arguments.next() {
-        match flag.to_str() {
-            Some("--json") if !json && matches!(action, Action::Verify { .. }) => {
-                json = true;
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut arguments, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            Some("--scenario") => filters
-                .scenarios
-                .push(args::text(&mut arguments, "--scenario")?),
-            Some("--property") => filters
-                .properties
-                .push(args::text(&mut arguments, "--property")?),
-            Some("--recording" | "--operation-recording") => {
-                if recordings.len() == MAX_RECORDINGS {
-                    return Err(args::input(format!(
-                        "review supports at most {MAX_RECORDINGS} recordings"
-                    )));
-                }
-                let kind = if flag == "--recording" {
-                    MappingKind::Observation
-                } else {
-                    MappingKind::Operation
-                };
-                recordings.push(recordings::Request::parse(kind, &mut arguments)?);
-            }
-            Some("--temporal-comparison") => {
-                if comparisons.len() == MAX_TEMPORAL_COMPARISONS {
-                    return Err(args::input(format!(
-                        "review supports at most {MAX_TEMPORAL_COMPARISONS} temporal comparisons"
-                    )));
-                }
-                comparisons.push(args::required(&mut arguments, "REPORT")?.into());
-            }
-            _ => return Err(args::input(format!("unknown review option {flag:?}"))),
-        }
-    }
-    Ok(Request {
-        model,
-        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
-        filters,
-        action,
-        json,
-        recordings,
-        comparisons,
-    })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {

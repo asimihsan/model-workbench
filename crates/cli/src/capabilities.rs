@@ -35,18 +35,6 @@ struct Leaf {
 
 pub(crate) fn write(out: &mut impl Write) -> Result<u8, Diagnostic> {
     let mut leaves = Vec::new();
-    for (path, topic) in help::legacy_leaves() {
-        let mut rendered = Vec::new();
-        help::write_topic(&mut rendered, topic).map_err(output_error)?;
-        let rendered =
-            String::from_utf8(rendered).map_err(|error| args::input(error.to_string()))?;
-        leaves.push(Leaf {
-            path,
-            available: topic.available,
-            options: advertised_options(&rendered),
-        });
-    }
-
     for (command, available) in help::library_commands() {
         collect_clap_leaves(&command, None, available, &mut leaves);
     }
@@ -97,20 +85,4 @@ fn collect_clap_leaves(
                 .collect(),
         });
     }
-}
-
-// Legacy help owns advertised long options until the corresponding parser migrates.
-fn advertised_options(help: &str) -> BTreeSet<String> {
-    help.split("\nExamples:\n")
-        .next()
-        .unwrap_or(help)
-        .split(|character: char| !character.is_ascii_alphanumeric() && character != '-')
-        .filter(|word| {
-            word.strip_prefix("--")
-                .and_then(|name| name.as_bytes().first())
-                .is_some_and(u8::is_ascii_alphabetic)
-        })
-        .filter(|word| *word != "--help")
-        .map(str::to_owned)
-        .collect()
 }

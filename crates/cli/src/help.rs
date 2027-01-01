@@ -1,112 +1,20 @@
 //! Command usage shared by global and scoped help.
 
-use std::{
-    ffi::OsStr,
-    io::{self, Write},
-};
+use std::io::{self, Write};
 
 use clap::CommandFactory;
 
-#[derive(Clone, Copy)]
-pub(crate) struct Topic {
-    name: &'static str,
-    about: &'static str,
-    pub(crate) available: bool,
-    forms: &'static [&'static str],
-    notes: &'static [&'static str],
-}
-
-const TOPICS: &[Topic] = &[Topic {
-    name: "review",
-    available: true,
-    about: "Collect and verify review evidence",
-    forms: &[
-        "model-workbench review inventory MODEL [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
-        "model-workbench review draft MODEL INVENTORY [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
-        "model-workbench review verify MODEL INVENTORY REVIEW [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N] [--json]",
-    ],
-    notes: &[
-        "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",
-        "Reproduce declared checks, strict replays and the review's explicit evidence references.",
-        "Attach recordings with --recording SCENARIO MAPPING RECORDING or --operation-recording SCENARIO MAPPING RECORDING. Pass the same attachments in order for every action.",
-        "Attach bounded progress evidence with --temporal-comparison REPORT.",
-    ],
-}];
-
-fn topic(name: &str) -> Option<Topic> {
-    TOPICS.iter().copied().find(|topic| topic.name == name)
-}
-
 pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Command> {
-    use crate::args::Command;
     match arguments {
-        [flag] if is_help(flag) => Some(Command::Help(None)),
-        [name, flag] if is_help(flag) => Some(Command::Help(Some(topic(name.to_str()?)?))),
-        [name, first, flag] if is_help(flag) => {
-            let name = name.to_str()?;
-            let selected = match name {
-                name if is_family(name) => leaf(name, first.to_str()?)?,
-                _ => return None,
-            };
-            Some(Command::Help(Some(selected)))
-        }
+        [flag] if flag == "--help" || flag == "-h" => Some(crate::args::Command::Help),
         _ => None,
     }
 }
 
-fn is_help(value: &OsStr) -> bool {
-    value == "--help" || value == "-h"
-}
-
-fn is_family(name: &str) -> bool {
-    name == "review"
-}
-
-fn form_action(form: &str) -> Option<&str> {
-    form.split_whitespace().nth(2)
-}
-
-pub(crate) fn legacy_leaves() -> impl Iterator<Item = (String, Topic)> {
-    TOPICS.iter().flat_map(|&topic| {
-        if !is_family(topic.name) {
-            return vec![(topic.name.to_owned(), topic)];
-        }
-        topic
-            .forms
-            .iter()
-            .filter_map(|form| {
-                let action = form_action(form)?;
-                Some((
-                    format!("{} {action}", topic.name),
-                    leaf(topic.name, action)?,
-                ))
-            })
-            .collect()
-    })
-}
-
-fn leaf(name: &str, action: &str) -> Option<Topic> {
-    let topic = topic(name)?;
-    let index = topic
-        .forms
-        .iter()
-        .position(|form| form_action(form) == Some(action))?;
-    Some(Topic {
-        forms: &topic.forms[index..=index],
-        ..topic
-    })
-}
-
-pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result<()> {
-    if let Some(topic) = selected {
-        return write_topic(out, topic);
-    }
+pub(crate) fn write(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "Usage: model-workbench <COMMAND> [OPTIONS]")?;
     writeln!(out, "       model-workbench --version")?;
     writeln!(out, "\nCommands:")?;
-    for topic in TOPICS {
-        writeln!(out, "  {:<19} {}", topic.name, topic.about)?;
-    }
     for (command, _) in library_commands() {
         writeln!(
             out,
@@ -131,6 +39,7 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::contrast::Arguments::command(),
         crate::sensitivity::Arguments::command(),
         crate::skill::Arguments::command(),
+        crate::review::Arguments::command(),
         crate::recording::Arguments::command(),
         crate::refinement::Request::command(),
         crate::refinement::ReplayRequest::command(),
@@ -145,30 +54,4 @@ pub(crate) fn library_commands() -> impl Iterator<Item = (clap::Command, bool)> 
         crate::proof_replay::Request::command(),
         crate::proof_replay::AVAILABLE,
     )))
-}
-
-pub(crate) fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> {
-    writeln!(out, "{}.", topic.about)?;
-    for form in topic.forms {
-        if cfg!(feature = "owned-structural-solver") {
-            writeln!(out, "{form}")?;
-        } else {
-            writeln!(out, "{}", form.replace("|owned", ""))?;
-        }
-    }
-    for note in topic.notes {
-        writeln!(out, "  {note}")?;
-    }
-    if topic.name == "review"
-        && topic
-            .forms
-            .iter()
-            .any(|form| form_action(form) == Some("verify"))
-    {
-        writeln!(
-            out,
-            "  Use verify --json to record the reproduced inventory identity and citation coverage."
-        )?;
-    }
-    Ok(())
 }
