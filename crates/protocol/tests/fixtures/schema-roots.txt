@@ -57,6 +57,7 @@ wire-contrast-reply
 wire-contrast-request
 wire-describe-reply
 wire-describe-request
+wire-fairness-request
 wire-ordinary-check-reply
 wire-replay-diagram-reply
 wire-replay-reply

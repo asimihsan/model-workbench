@@ -7,6 +7,7 @@ use crate::{check::v2::DiagnosticKind, strict_json::Strict};
 pub mod check;
 pub mod contrast;
 pub mod describe;
+pub mod fairness;
 pub mod replay;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,6 +1,8 @@
 //! Request decoding and the available operations for this feature profile.
 
-use model_workbench_protocol::fairness::relaxation::{EvidenceOrdinal, supplied_evidence_ordinal};
+use model_workbench_protocol::wire::fairness::{
+    CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -33,33 +35,9 @@ requests! {
         entry: String,
         bundle: Json,
     },
-    CompareFairness => "compare_fairness" {
-        source: String,
-        scenarios: Vec<String>,
-        #[serde(default, deserialize_with = "supplied_coordinates")]
-        coordinates: Option<Vec<Vec<u8>>>,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-        #[serde(default = "reuse_by_default")]
-        reuse_graph: bool,
-    },
-    RelaxFairness => "relax_fairness" {
-        #[serde(default, deserialize_with = "supplied_evidence_ordinal")]
-        evidence_row: Option<EvidenceOrdinal>,
-        source: String,
-        scenario: String,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-    },
-    InspectFairness => "inspect_fairness" {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-    },
+    CompareFairness => "compare_fairness" (CompareFairnessArguments<'static>),
+    RelaxFairness => "relax_fairness" (RelaxFairnessArguments<'static>),
+    InspectFairness => "inspect_fairness" (InspectFairnessArguments<'static>),
     #[cfg(feature = "behavioral-reduction-study")]
     CheckReducedSafety => "check_reduced_safety" {
         source: String,
@@ -159,15 +137,6 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
             "continuation command and selected step must use JSON records",
         ));
     }
-    if matches!(
-        json["operation"].as_str(),
-        Some("inspect_fairness" | "compare_fairness" | "relax_fairness")
-    ) && json.get("instance").is_some_and(|v| !v.is_string())
-    {
-        return Err(bad(
-            "a supplied fairness instance must be an artifact string",
-        ));
-    }
     #[cfg(feature = "behavioral-reduction-study")]
     if matches!(
         json["operation"].as_str(),
@@ -199,16 +168,6 @@ pub(super) fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
             Ok(parsed)
         })
         .transpose()
-}
-
-fn reuse_by_default() -> bool {
-    true
-}
-
-fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<Vec<u8>>>, D::Error> {
-    Vec::<Vec<u8>>::deserialize(d).map(Some)
 }
 
 #[cfg(test)]

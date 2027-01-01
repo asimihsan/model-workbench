@@ -5,6 +5,9 @@ use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
+use model_workbench_protocol::wire::fairness::{
+    CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
+};
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
@@ -65,7 +68,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
         }
-        Request::CompareFairness {
+        Request::CompareFairness(CompareFairnessArguments {
             source,
             scenarios,
             coordinates,
@@ -73,7 +76,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             instance,
             work_limit,
             reuse_graph,
-        } => comparison::execute(
+        }) => comparison::execute(
             session.document(&source)?,
             &scenarios,
             coordinates.as_deref(),
@@ -86,14 +89,14 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             },
             reuse_graph,
         ),
-        Request::RelaxFairness {
+        Request::RelaxFairness(RelaxFairnessArguments {
             evidence_row,
             source,
             scenario,
             property,
             instance,
             work_limit,
-        } => relaxation::execute(
+        }) => relaxation::execute(
             session.document(&source)?,
             &scenario,
             &property,
@@ -101,13 +104,13 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             work_limit.0,
             evidence_row,
         ),
-        Request::InspectFairness {
+        Request::InspectFairness(InspectFairnessArguments {
             source,
             scenario,
             property,
             instance,
             work_limit,
-        } => {
+        }) => {
             let document = session.document(&source)?;
             use sha2::{Digest, Sha256};
             let pin = instance
@@ -127,8 +130,8 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     pin_sha256: instance
                         .as_ref()
                         .map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
-                    scenario: scenario.into(),
-                    property: property.into(),
+                    scenario,
+                    property,
                     work_limit,
                     assumptions: contrast_assumptions(&inspection),
                 }

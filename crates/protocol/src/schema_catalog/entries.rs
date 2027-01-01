@@ -442,6 +442,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-fairness-request",
+        for_deserialize::<crate::wire::fairness::FairnessRequest<'static>>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-ordinary-check-reply",
         crate::report_schema::for_serialize::<
             crate::wire::WireReply<crate::wire::check::OrdinaryCheckReport<'static>>,
