@@ -63,6 +63,7 @@ tool-recording-response-arguments
 tool-relax-fairness-arguments
 tool-replay-arguments
 tool-replay-diagram-arguments
+tool-resolve-bundle-arguments
 tool-shorten-loop-arguments
 tool-verified-check-arguments
 wire-bundle-reply

@@ -2,6 +2,7 @@
 
 pub mod batch;
 mod bounded;
+pub mod bundle;
 pub mod continuation;
 pub mod contrast;
 pub mod describe;

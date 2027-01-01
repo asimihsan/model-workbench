@@ -482,6 +482,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-resolve-bundle-arguments",
+        for_deserialize::<crate::tools::bundle::ResolveBundleToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-shorten-loop-arguments",
         for_deserialize::<crate::tools::replay::ShortenLoopToolArguments>,
         Deserialize,
