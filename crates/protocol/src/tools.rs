@@ -4,6 +4,7 @@ pub mod batch;
 mod bounded;
 pub mod contrast;
 pub mod describe;
+pub mod fairness;
 pub mod ordinary_check;
 pub mod replay;
 pub mod verified_check;

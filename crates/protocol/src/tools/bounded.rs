@@ -94,30 +94,35 @@ impl schemars::JsonSchema for WorkAllowance {
     }
 }
 
-/// An ordered and distinct list of exact names at a public tool boundary.
+/// An ordered list of exact names at a public tool boundary. Distinct by default.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(try_from = "Vec<QueryName>")]
-pub(super) struct NameList<const MIN: usize, const MAX: usize>(Vec<QueryName>);
+pub(super) struct NameList<const MIN: usize, const MAX: usize, const DISTINCT: bool = true>(
+    Vec<QueryName>,
+);
 
-impl<const MIN: usize, const MAX: usize> NameList<MIN, MAX> {
+impl<const MIN: usize, const MAX: usize, const DISTINCT: bool> NameList<MIN, MAX, DISTINCT> {
     pub(super) fn iter(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(QueryName::as_str)
     }
 }
 
-impl<const MIN: usize, const MAX: usize> TryFrom<Vec<QueryName>> for NameList<MIN, MAX> {
+impl<const MIN: usize, const MAX: usize, const DISTINCT: bool> TryFrom<Vec<QueryName>>
+    for NameList<MIN, MAX, DISTINCT>
+{
     type Error = &'static str;
 
     fn try_from(names: Vec<QueryName>) -> Result<Self, Self::Error> {
         if !(MIN..=MAX).contains(&names.len()) {
             return Err("name list length is outside the tool limit");
         }
-        if names
-            .iter()
-            .map(QueryName::as_str)
-            .collect::<BTreeSet<_>>()
-            .len()
-            != names.len()
+        if DISTINCT
+            && names
+                .iter()
+                .map(QueryName::as_str)
+                .collect::<BTreeSet<_>>()
+                .len()
+                != names.len()
         {
             return Err("names must be distinct");
         }
@@ -126,9 +131,12 @@ impl<const MIN: usize, const MAX: usize> TryFrom<Vec<QueryName>> for NameList<MI
 }
 
 #[cfg(feature = "report-schema")]
-impl<const MIN: usize, const MAX: usize> schemars::JsonSchema for NameList<MIN, MAX> {
+impl<const MIN: usize, const MAX: usize, const DISTINCT: bool> schemars::JsonSchema
+    for NameList<MIN, MAX, DISTINCT>
+{
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("ToolNameList{MIN}To{MAX}").into()
+        let suffix = if DISTINCT { "" } else { "WithRepeats" };
+        format!("ToolNameList{MIN}To{MAX}{suffix}").into()
     }
 
     fn inline_schema() -> bool {
@@ -136,12 +144,15 @@ impl<const MIN: usize, const MAX: usize> schemars::JsonSchema for NameList<MIN, 
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
+        let mut schema = schemars::json_schema!({
             "type": "array",
             "items": <QueryName as schemars::JsonSchema>::json_schema(generator),
             "minItems": MIN,
             "maxItems": MAX,
-            "uniqueItems": true,
-        })
+        });
+        if DISTINCT {
+            schema.insert("uniqueItems".into(), true.into());
+        }
+        schema
     }
 }

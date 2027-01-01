@@ -349,6 +349,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-compare-fairness-arguments",
+        for_deserialize::<crate::tools::fairness::CompareFairnessToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-compare-scenarios-arguments",
         for_deserialize::<crate::tools::batch::CompareScenariosToolArguments>,
         Deserialize,
@@ -370,8 +377,22 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-inspect-fairness-arguments",
+        for_deserialize::<crate::tools::fairness::InspectFairnessToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-ordinary-check-arguments",
         for_deserialize::<crate::tools::ordinary_check::OrdinaryCheckToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-relax-fairness-arguments",
+        for_deserialize::<crate::tools::fairness::RelaxFairnessToolArguments>,
         Deserialize,
         Native,
         false
