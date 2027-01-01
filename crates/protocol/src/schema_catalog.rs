@@ -429,6 +429,15 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-ordinary-check-reply",
+        crate::report_schema::for_serialize::<
+            crate::wire::WireReply<crate::wire::check::OrdinaryCheckReport<'static>>,
+        >,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-reply",
         crate::report_schema::for_serialize::<crate::wire::WireReply<serde_json::Value>>,
         Serialize,

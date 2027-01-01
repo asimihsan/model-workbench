@@ -149,3 +149,139 @@ pub struct VerifiedCheckReport<'a> {
     #[cfg_attr(feature = "report-schema", schemars(with = "Vec<String>"))]
     pub canonical_keys: Option<&'a [String]>,
 }
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum OrdinaryOutcome {
+    Holds,
+    Found,
+    Violation,
+    Unreachable,
+    InstanceFound,
+    InstanceNotFound,
+    Cutoff,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct OrdinaryCheckFields<'a> {
+    pub selection: &'a crate::SelectionInfo,
+    pub outcome: OrdinaryOutcome,
+    pub expectation: Option<crate::check::v2::Expectation>,
+    pub engine: crate::check::v2::GenerationEngine,
+    pub coverage: crate::check::v2::Coverage,
+    pub execution: crate::check::v2::ExecutionInfo,
+    pub stats: crate::check::v2::CheckStatistics,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "report-schema", schemars(with = "Vec<String>"))]
+    pub canonical_keys: Option<&'a [String]>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum OrdinaryKind {
+    Check,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TraceKind {
+    CheckTraceV1,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactsKind {
+    CheckArtifactsV1,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum OrdinaryCheckReport<'a> {
+    Full(FullCheckReport<'a>),
+    Trace(TraceCheckReport<'a>),
+    Instance(InstanceCheckReport<'a>),
+    InstanceAndTrace(InstanceAndTraceCheckReport<'a>),
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FullCheckReport<'a> {
+    pub kind: OrdinaryKind,
+    #[serde(flatten)]
+    pub check: OrdinaryCheckFields<'a>,
+    pub instance: Option<&'a crate::Instance>,
+    pub witness: Option<&'a crate::Witness>,
+    pub lasso: Option<&'a crate::Lasso>,
+    pub instance_artifact: Option<String>,
+    pub trace: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TraceCheckReport<'a> {
+    pub kind: TraceKind,
+    #[serde(flatten)]
+    pub check: OrdinaryCheckFields<'a>,
+    #[serde(flatten)]
+    pub request: AttachmentRequest<'a>,
+    #[serde(flatten)]
+    pub trace: TraceAttachment,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct InstanceCheckReport<'a> {
+    pub kind: ArtifactsKind,
+    #[serde(flatten)]
+    pub check: OrdinaryCheckFields<'a>,
+    #[serde(flatten)]
+    pub request: AttachmentRequest<'a>,
+    #[serde(flatten)]
+    pub instance: InstanceAttachment,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct InstanceAndTraceCheckReport<'a> {
+    pub kind: ArtifactsKind,
+    #[serde(flatten)]
+    pub check: OrdinaryCheckFields<'a>,
+    #[serde(flatten)]
+    pub request: AttachmentRequest<'a>,
+    #[serde(flatten)]
+    pub instance: InstanceAttachment,
+    #[serde(flatten)]
+    pub trace: TraceAttachment,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct AttachmentRequest<'a> {
+    pub source_sha256: &'a str,
+    pub generation: GenerationMode,
+    pub work_limit: Option<WorkUnits>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct InstanceAttachment {
+    pub instance_artifact: Option<String>,
+    pub instance_sha256: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct TraceAttachment {
+    pub trace: Option<String>,
+    pub trace_sha256: Option<String>,
+}

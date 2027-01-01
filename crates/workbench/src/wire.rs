@@ -297,8 +297,12 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             let document = session.document(&source)?;
             let options = check_options(options, storage);
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
-            let response = ordinary::present(report, &options, include_trace, include_instance)?;
-            Ok(with_canonical_keys(response, &options))
+            let report =
+                ordinary::present(report, Some(&options), include_trace, include_instance)?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: include_trace || include_instance,
+            });
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch(batch) => {
@@ -334,7 +338,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &instance,
                 &check_options(options, storage),
             )?;
-            checked(report)
+            ordinary::present(report, None, false, false)
         }
         Request::CheckVerified(VerifiedCheckArguments {
             source,
@@ -521,52 +525,8 @@ fn check_options(options: WireCheckOptions, storage: crate::StorageMode) -> Chec
     }
 }
 
-// The order can affect the first witness and the exact cutoff. Preserve
-// the request even if the search never reaches canonical certification.
-fn with_canonical_keys(mut response: Json, options: &CheckOptions) -> Json {
-    if let Some(rows) = &options.symmetry {
-        response["canonical_keys"] = json!(rows.keys);
-    }
-    response
-}
-
-fn checked(report: crate::CheckReport) -> Result<Json, Diagnostic> {
-    let instance_artifact = report
-        .instance
-        .as_ref()
-        .map(|_| {
-            crate::encode_instance(&report)
-                .map(|bytes| String::from_utf8(bytes).expect("JSON UTF-8"))
-        })
-        .transpose()?;
-    let trace = report
-        .witness
-        .as_ref()
-        .map(|_| {
-            crate::encode_trace(&report).map(|bytes| String::from_utf8(bytes).expect("JSON UTF-8"))
-        })
-        .transpose()?;
-    Ok(
-        json!({"kind": "check", "selection": selection(&report.selection), "outcome": outcome(report.outcome), "expectation": report.expectation,
-        "engine": report.engine, "coverage": report.coverage, "execution": report.execution,
-        "stats": stats(&report.stats), "instance": report.instance, "witness": report.witness, "lasso": report.lasso,
-        "instance_artifact": instance_artifact, "trace": trace}),
-    )
-}
 fn selection(info: &crate::SelectionInfo) -> Json {
     json!({"model": info.model, "scenario": info.scenario, "property": info.property, "scope": info.scope, "bindings": info.bindings})
-}
-fn outcome(outcome: crate::Outcome) -> &'static str {
-    use crate::Outcome::*;
-    match outcome {
-        Holds => "holds",
-        Found => "found",
-        Violation => "violation",
-        Unreachable => "unreachable",
-        InstanceFound => "instance_found",
-        InstanceNotFound => "instance_not_found",
-        Cutoff => "cutoff",
-    }
 }
 fn stats(stats: &crate::Stats) -> Json {
     json!({"work": stats.work.to_string(), "structural_work": stats.structural_work.to_string(),

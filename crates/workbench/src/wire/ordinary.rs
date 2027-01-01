@@ -1,47 +1,116 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Preserve the original full check and trace-only transports. A caller
-//! requesting the selected configuration gets its original encoded bytes.
-use super::{CheckOptions, Diagnostic, Json, checked};
+//! Present ordinary and pinned checks, with or without portable attachments.
+
+use model_workbench_protocol::{
+    WorkUnits,
+    wire::check::{
+        ArtifactsKind, AttachmentRequest, FullCheckReport, InstanceAndTraceCheckReport,
+        InstanceAttachment, InstanceCheckReport, OrdinaryCheckFields, OrdinaryCheckReport,
+        OrdinaryKind, OrdinaryOutcome, TraceAttachment, TraceCheckReport, TraceKind,
+    },
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::{CheckOptions, Diagnostic, Json};
+
 pub(super) fn present(
     report: crate::CheckReport,
-    options: &CheckOptions,
+    options: Option<&CheckOptions>,
     trace: bool,
     instance: bool,
 ) -> Result<Json, Diagnostic> {
-    if !trace && !instance {
-        return checked(report);
-    }
-    let identity = report.source_sha256.clone();
-    let mut response = checked(report)?;
-    let fields = response.as_object_mut().expect("check report");
-    for key in ["instance", "witness", "lasso"] {
-        fields.remove(key);
-    }
-    // Keep exactly one copy of each requested artifact, with a digest
-    // over the encoded string before it crosses either worker boundary.
-    for (requested, key, digest_key) in [
-        (trace, "trace", "trace_sha256"),
-        (instance, "instance_artifact", "instance_sha256"),
-    ] {
-        if requested {
-            let digest = fields[key]
-                .as_str()
-                .map(|bytes| crate::lower_hex(&Sha256::digest(bytes.as_bytes())));
-            fields.insert(digest_key.to_owned(), json!(digest));
+    let instance_artifact = report
+        .instance
+        .as_ref()
+        .map(|_| crate::encode_instance(&report).map(json_text))
+        .transpose()?;
+    let trace_artifact = report
+        .witness
+        .as_ref()
+        .map(|_| crate::encode_trace(&report).map(json_text))
+        .transpose()?;
+
+    let check = OrdinaryCheckFields {
+        selection: &report.selection,
+        outcome: outcome(report.outcome),
+        expectation: report.expectation.map(Into::into),
+        engine: report.engine.into(),
+        coverage: report.coverage.into(),
+        execution: report.execution.into(),
+        stats: report.stats.into(),
+        canonical_keys: options
+            .and_then(|options| options.symmetry.as_ref().map(|rows| rows.keys.as_slice())),
+    };
+    let presentation = if let Some(options) = options.filter(|_| trace || instance) {
+        let request = AttachmentRequest {
+            source_sha256: &report.source_sha256,
+            generation: options.generation,
+            work_limit: options.work_limit.map(WorkUnits),
+        };
+        let trace_attachment = || TraceAttachment {
+            trace_sha256: digest(trace_artifact.as_deref()),
+            trace: trace_artifact,
+        };
+        if instance {
+            let instance = InstanceAttachment {
+                instance_sha256: digest(instance_artifact.as_deref()),
+                instance_artifact,
+            };
+            if trace {
+                OrdinaryCheckReport::InstanceAndTrace(InstanceAndTraceCheckReport {
+                    kind: ArtifactsKind::CheckArtifactsV1,
+                    check,
+                    request,
+                    instance,
+                    trace: trace_attachment(),
+                })
+            } else {
+                OrdinaryCheckReport::Instance(InstanceCheckReport {
+                    kind: ArtifactsKind::CheckArtifactsV1,
+                    check,
+                    request,
+                    instance,
+                })
+            }
         } else {
-            fields.remove(key);
+            OrdinaryCheckReport::Trace(TraceCheckReport {
+                kind: TraceKind::CheckTraceV1,
+                check,
+                request,
+                trace: trace_attachment(),
+            })
         }
-    }
-    response["kind"] = json!(if instance {
-        "check_artifacts_v1"
     } else {
-        "check_trace_v1"
-    });
-    response["source_sha256"] = json!(identity);
-    response["generation"] = json!(options.generation);
-    response["work_limit"] = json!(options.work_limit.map(|n| n.to_string()));
-    Ok(response)
+        OrdinaryCheckReport::Full(FullCheckReport {
+            kind: OrdinaryKind::Check,
+            check,
+            instance: report.instance.as_ref(),
+            witness: report.witness.as_ref(),
+            lasso: report.lasso.as_ref(),
+            instance_artifact,
+            trace: trace_artifact,
+        })
+    };
+    Ok(json!(presentation))
+}
+
+pub(super) fn outcome(value: crate::Outcome) -> OrdinaryOutcome {
+    match value {
+        crate::Outcome::Holds => OrdinaryOutcome::Holds,
+        crate::Outcome::Found => OrdinaryOutcome::Found,
+        crate::Outcome::Violation => OrdinaryOutcome::Violation,
+        crate::Outcome::Unreachable => OrdinaryOutcome::Unreachable,
+        crate::Outcome::InstanceFound => OrdinaryOutcome::InstanceFound,
+        crate::Outcome::InstanceNotFound => OrdinaryOutcome::InstanceNotFound,
+        crate::Outcome::Cutoff => OrdinaryOutcome::Cutoff,
+    }
+}
+
+fn json_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).expect("JSON UTF-8")
+}
+
+fn digest(artifact: Option<&str>) -> Option<String> {
+    artifact.map(|value| crate::lower_hex(&Sha256::digest(value.as_bytes())))
 }

@@ -359,3 +359,55 @@ fn verified_reply_schema_requires_report_artifact_fields_and_names_the_result() 
         "#/$defs/CheckResultV2"
     );
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn ordinary_reply_schema_closes_all_four_presentation_modes() {
+    let root = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-ordinary-check-reply")
+        .unwrap();
+    let schema: Value = serde_json::from_slice(&root.bytes().unwrap()).unwrap();
+    let resolve = |node: &Value| {
+        schema
+            .pointer(node["$ref"].as_str().unwrap().strip_prefix('#').unwrap())
+            .unwrap()
+    };
+    let report = resolve(&schema["anyOf"][0]["properties"]["report"]);
+    let shapes = report["anyOf"].as_array().unwrap();
+    assert_eq!(shapes.len(), 4);
+    for (index, branch) in shapes.iter().enumerate() {
+        let branch = resolve(branch);
+        assert_eq!(branch["additionalProperties"], false);
+        let required = branch["required"].as_array().unwrap();
+        for (field, included) in [
+            ("source_sha256", index != 0),
+            ("instance", index == 0),
+            ("instance_artifact", index != 1),
+            ("instance_sha256", index >= 2),
+            ("trace", index != 2),
+            ("trace_sha256", index == 1 || index == 3),
+        ] {
+            assert_eq!(
+                branch["properties"].get(field).is_some(),
+                included,
+                "{index}: {field}"
+            );
+            assert_eq!(
+                required.contains(&json!(field)),
+                included,
+                "{index}: {field}"
+            );
+        }
+        for field in [
+            "instance_artifact",
+            "instance_sha256",
+            "trace",
+            "trace_sha256",
+        ] {
+            if let Some(value) = branch["properties"].get(field) {
+                assert_eq!(value["type"], json!(["string", "null"]));
+            }
+        }
+    }
+}

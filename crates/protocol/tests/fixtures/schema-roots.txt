@@ -46,6 +46,7 @@ skill-manifest-v1
 wire-check-request
 wire-describe-reply
 wire-describe-request
+wire-ordinary-check-reply
 wire-reply
 wire-study-safety-batch-request
 wire-study-safety-batch-v1

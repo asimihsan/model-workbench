@@ -91,7 +91,7 @@ fn side(side: &crate::ContrastSide) -> Value {
                 "complete"
             },
             Some(json!({
-                "outcome": super::outcome(report.outcome),
+                "outcome": super::ordinary::outcome(report.outcome),
                 "selection": super::selection(&report.selection),
                 "stats": super::stats(&report.stats),
             })),

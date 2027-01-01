@@ -140,3 +140,49 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn attachment_modes_keep_named_fields_and_sorted_reply_bytes() {
+    let source = include_str!("../../../examples/fair-lock/fair_lock.model");
+    let mut session = Session::default();
+    for (trace, instance, kind) in [
+        (false, false, "check"),
+        (true, false, "check_trace_v1"),
+        (false, true, "check_artifacts_v1"),
+        (true, true, "check_artifacts_v1"),
+    ] {
+        let request = json!({
+            "operation": "check",
+            "source": source,
+            "scenario": "Weak",
+            "property": "NoStarvation",
+            "include_trace": trace,
+            "include_instance": instance,
+            "options": {"work_limit": "0"},
+        });
+        let raw = session.execute_json(&request.to_string());
+        let reply: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(raw, reply.to_string());
+        assert_eq!(reply["ok"], true);
+        let report = &reply["report"];
+        assert_eq!(report["kind"], kind);
+        assert_eq!(report["outcome"], "cutoff");
+        assert_eq!(
+            report.get("instance"),
+            (!(trace || instance)).then_some(&Value::Null)
+        );
+        assert_eq!(
+            report.get("trace"),
+            (trace || !instance).then_some(&Value::Null)
+        );
+        assert_eq!(report.get("trace_sha256"), trace.then_some(&Value::Null));
+        assert_eq!(
+            report.get("instance_sha256"),
+            instance.then_some(&Value::Null)
+        );
+        assert_eq!(
+            session.presentation_sha256(),
+            (trace || instance).then(|| hash(&raw))
+        );
+    }
+}
