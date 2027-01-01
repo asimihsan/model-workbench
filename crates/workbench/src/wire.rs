@@ -1,7 +1,7 @@
 //! Stable JSON gateway shared by native callers and thin WASM bindings.
 //! All semantic `u64` quantities use decimal strings, including work limits.
 use crate::{CheckOptions, Diagnostic, DiagnosticKind};
-use model_workbench_protocol::wire::bundle::{BUNDLE_PRESENTATION, BundleArguments, BundleReport};
+use model_workbench_protocol::wire::bundle::{BundleArguments, BundleReport};
 use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
@@ -23,7 +23,7 @@ use model_workbench_protocol::wire::recording::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
-use serde_json::{Value as Json, json};
+use serde_json::Value as Json;
 use std::io::{self, Write};
 
 mod comparison;
@@ -81,12 +81,9 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
     match decode_request(request)? {
         Request::ResolveBundle(BundleArguments { entry, bundle }) => {
             let model = crate::bundle_model(&entry, bundle.sources())?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(BundleReport::ResolvedBundle {
-                    source: model.source(),
-                })?,
-                receipt: BUNDLE_PRESENTATION,
-            })
+            Ok(EngineReport::ResolveBundle(BundleReport::ResolvedBundle {
+                source: model.into_source(),
+            }))
         }
         Request::CompareFairness(CompareFairnessArguments {
             source,
@@ -209,11 +206,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
         Request::Describe(request) => {
             let receipt = request.requires_presentation();
             let report = describe::execute(session, request)?;
-            // Preserve the established sorted JSON representation and presentation digest.
-            Ok(EngineReport::Json {
-                report: json!(report),
-                receipt,
-            })
+            Ok(EngineReport::Describe { report, receipt })
         }
         #[cfg(feature = "branch-observation-study")]
         Request::InvariantCoverage(ObservationArguments {
@@ -464,7 +457,7 @@ impl<const LIMIT: usize> Write for Capped<LIMIT> {
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::json;
     #[test]
     fn wire_preserves_all_u64_digits() {
         for value in [0, (1u64 << 53) - 1, 1u64 << 53, (1u64 << 53) + 1, u64::MAX] {

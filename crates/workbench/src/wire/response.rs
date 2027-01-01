@@ -3,6 +3,8 @@ use std::io;
 
 use model_workbench_protocol::wire::{
     OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
+    bundle::{BUNDLE_PRESENTATION, BundleReport},
+    describe::DescribeReport,
     replay::{REPLAY_DIAGRAM_PRESENTATION, ReplayReport, SHORTEN_LOOP_PRESENTATION},
 };
 use model_workbench_protocol::{diagram::Diagram, shortening};
@@ -13,6 +15,11 @@ use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, 
 pub(super) enum EngineReport {
     Json {
         report: Json,
+        receipt: bool,
+    },
+    ResolveBundle(BundleReport),
+    Describe {
+        report: DescribeReport<'static>,
         receipt: bool,
     },
     Replay(ReplayReport),
@@ -29,15 +36,21 @@ impl Session {
             Ok(EngineReport::Json { report, receipt }) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
             }
+            Ok(EngineReport::ResolveBundle(report)) => {
+                self.encode_canonical_report(report, BUNDLE_PRESENTATION)
+            }
+            Ok(EngineReport::Describe { report, receipt }) => {
+                self.encode_canonical_report(report, receipt)
+            }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();
-                self.encode_canonical_replay(report, receipt)
+                self.encode_canonical_report(report, receipt)
             }
             Ok(EngineReport::ReplayDiagram(report)) => {
-                self.encode_canonical_replay(report, REPLAY_DIAGRAM_PRESENTATION)
+                self.encode_canonical_report(report, REPLAY_DIAGRAM_PRESENTATION)
             }
             Ok(EngineReport::ShortenLoop(report)) => {
-                self.encode_canonical_replay(report, SHORTEN_LOOP_PRESENTATION)
+                self.encode_canonical_report(report, SHORTEN_LOOP_PRESENTATION)
             }
             #[cfg(feature = "shared-safety-study")]
             Ok(EngineReport::StudySafetyBatch(report)) => {
@@ -97,9 +110,9 @@ pub(super) fn canonical_report(report: impl Serialize) -> Result<Json, Diagnosti
 }
 
 impl Session {
-    fn encode_canonical_replay(&mut self, report: impl Serialize, receipt: bool) -> String {
-        // Existing native replay verification reconstructs the digest from sorted
-        // JSON report keys. Preserve that encoding as producers become typed.
+    fn encode_canonical_report(&mut self, report: impl Serialize, receipt: bool) -> String {
+        // Presentation verification observes sorted report keys. Keep that
+        // encoding at the boundary while the producer carries the typed report.
         match canonical_report(report) {
             Ok(report) => {
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)

@@ -55,6 +55,10 @@ impl BundledModel {
         &self.source
     }
 
+    pub(crate) fn into_source(self) -> String {
+        self.source
+    }
+
     /// Locate a diagnostic wholly within an original model or shared declaration.
     pub fn origin(&self, span: Range<usize>) -> Option<(&str, Range<usize>)> {
         if span.end < span.start {

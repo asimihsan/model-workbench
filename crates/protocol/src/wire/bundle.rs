@@ -107,8 +107,8 @@ pub struct BundleArguments<'a> {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum BundleReport<'a> {
-    ResolvedBundle { source: &'a str },
+pub enum BundleReport {
+    ResolvedBundle { source: String },
 }
 
 #[cfg(feature = "report-schema")]
@@ -123,5 +123,5 @@ pub(crate) fn request_schema() -> schemars::Schema {
 
 #[cfg(feature = "report-schema")]
 pub(crate) fn reply_schema() -> schemars::Schema {
-    crate::report_schema::for_serialize::<super::WireReply<BundleReport<'static>>>()
+    crate::report_schema::for_serialize::<super::WireReply<BundleReport>>()
 }

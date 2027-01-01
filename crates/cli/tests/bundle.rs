@@ -39,14 +39,21 @@ fn bundling_matches_the_wire_engine_and_supports_normal_checks() {
                 .stdout
                 .starts_with(format!("// model-workbench bundle v1 {digest}\n").as_bytes())
         );
+        let model_text = std::str::from_utf8(&compiled.stdout).unwrap();
+        let mut session = model_workbench::wire::Session::default();
+        let describe = json!({
+            "operation":"describe", "source":model_text, "include_fairness_groups":true
+        });
+        session.execute_json(&describe.to_string());
+        assert!(session.presentation_sha256().is_some());
+
         let request = json!({"operation": "resolve_bundle", "bundle": bundle, "entry": entry});
-        let wire: Value =
-            serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string()))
-                .unwrap();
+        let wire = session.execute_json(&request.to_string());
         assert_eq!(
-            wire["report"]["source"].as_str().unwrap().as_bytes(),
-            compiled.stdout
+            wire,
+            json!({"ok":true,"report":{"kind":"resolved_bundle","source":model_text}}).to_string()
         );
+        assert!(session.presentation_sha256().is_none());
         let model = dir.path().join(format!("{entry}.model"));
         fs::write(&model, compiled.stdout).unwrap();
         let verified = Command::new(binary)
