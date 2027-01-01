@@ -22,4 +22,4 @@ fi
 PYTHONPATH="$PWD/examples/authorization-scale" python -B examples/ben-or/benchmark.py \
   "$binary" "$revision" "$evidence" "$@"
 mise run check:ben-or -- "$binary" --full > "$evidence/full-native-qualification.log"
-exec node crates/web/bridge/ben-or-benchmark.mjs "$revision" "$distribution" "$evidence"
+exec node crates/web/bridge/benchmarks/ben-or-benchmark.mts "$revision" "$distribution" "$evidence"

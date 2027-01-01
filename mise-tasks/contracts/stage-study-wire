@@ -101,7 +101,10 @@ cat > "$working/benchmarks-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
-  "files": ["../../crates/web/bridge/benchmarks/solver-benchmark.mts"]
+  "files": [
+    "../../crates/web/bridge/benchmarks/solver-benchmark.mts",
+    "../../crates/web/bridge/benchmarks/ben-or-benchmark.mts"
+  ]
 }
 JSON
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/benchmarks-tsconfig.json"
