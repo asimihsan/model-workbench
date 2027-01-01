@@ -2,6 +2,7 @@ import {paid, record, sameJson, selectionMatches, tracePayload} from "./tool-evi
 import {completeDiagram, diagramReceiptMatches} from "./tool-replay-evidence.js";
 import {ordinarySummary} from "./tool-ordinary-summary.js";
 
+export {continuationMatches} from "./tool-continuation-evidence.js";
 export {fairnessInspectionMatches} from "./tool-fairness-evidence.js";
 export {contrastMatches} from "./tool-contrast.js";
 export {diagramMatches, replayMatches} from "./tool-replay-evidence.js";
@@ -53,47 +54,6 @@ export function lessonWitnessMatches(trace, check, replay) {
     sameJson(payload.bindings,check.instance?.bindings) &&
     sameJson(payload.bindings,replay.instance?.bindings) &&
     Array.isArray(check.selection.bindings) && sameJson(check.selection.bindings,replay.selection.bindings);
-}
-
-export function continuationMatches(request, report, traceHash, sourceHash) {
-  if (report.trace_sha256 !== traceHash || report.through !== request.through ||
-      !paid(report.work,request.work_limit)) return false;
-  const command = request.command;
-  if (command.kind === "choices") {
-    const {choices, completeness} = report;
-    if (report.kind !== "continuation_choices" || !Array.isArray(choices) ||
-        choices.length > command.limit ||
-        !choices.every(step => typeof step?.action === "string" &&
-          Array.isArray(step.arguments) && Array.isArray(step.destination))) return false;
-    // After every named edge the engine offers one implicit stutter, even at deadlock.
-    const idle = choices.findIndex(step => step.action === "@stutter");
-    switch (completeness) {
-      case "complete": return idle >= 0 && idle === choices.length - 1 && !choices[idle].arguments.length;
-      case "truncated": return idle === -1 && choices.length === command.limit;
-      case "cutoff": return choices.length === 0;
-      default: return false;
-    }
-  }
-  if (command.kind !== "check" || report.kind !== "continuation_check" ||
-      !sameJson(command.selected,report.selected)) return false;
-  if (report.outcome !== "fair_failure") {
-    return ["disabled","not_yet_triggered","discharged","no_fair_failure","cutoff"].includes(report.outcome) &&
-      report.failure_trace === null;
-  }
-  if (typeof report.failure_trace !== "string") return false;
-  try {
-    const original = JSON.parse(request.trace).payload;
-    const payload = JSON.parse(report.failure_trace).payload;
-    const prefix = steps => steps.slice(0,request.through);
-    return payload.source_sha256 === sourceHash && payload.scenario === request.scenario &&
-      payload.property === request.property && payload.model === original.model &&
-      sameJson(payload.bindings,original.bindings) &&
-      sameJson(payload.witness.initial,original.witness.initial) &&
-      payload.lasso.trigger === original.lasso.trigger &&
-      sameJson(payload.lasso.grounding,original.lasso.grounding) &&
-      sameJson(prefix(payload.witness.steps),prefix(original.witness.steps)) &&
-      sameJson(payload.witness.steps[request.through],command.selected);
-  } catch { return false; }
 }
 
 // Recompute the v1 identity of a successfully resolved graph. Only reachable

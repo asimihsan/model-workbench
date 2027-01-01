@@ -43,8 +43,8 @@ families=(
   "recording recording-check recording-response recording-continuation"
   "bundle bundle"
 )
-cp -- crates/web/public/{tool-evidence-checks.js,tool-ordinary-summary.js,tool-replay-evidence.js,tool-fairness-evidence.js} "$working/"
-sources=("$working/wire-operation-types.mts" "$working/tool-ordinary-summary.js" "$working/tool-replay-evidence.js" "$working/tool-fairness-evidence.js")
+cp -- crates/web/public/{tool-evidence-checks.js,tool-ordinary-summary.js,tool-replay-evidence.js,tool-fairness-evidence.js,tool-continuation-evidence.js} "$working/"
+sources=("$working/wire-operation-types.mts" "$working/tool-ordinary-summary.js" "$working/tool-replay-evidence.js" "$working/tool-fairness-evidence.js" "$working/tool-continuation-evidence.js")
 test_sources=()
 cp -- "$bridge/contracts/"{parse-wire-json.mts,wire-operation-types.mts} "$working/"
 for row in "${families[@]}"; do

@@ -56,6 +56,25 @@ test("continuation evidence stays bound to the exact branch and budget", () => {
   }
 });
 
+test("continuation evidence requires a normalized allowance and structured loop witness", () => {
+  const selected = {action:"next",arguments:[],destination:[]};
+  const witness = {initial:[],steps:[selected]};
+  const payload = {source_sha256:"s",scenario:"S",property:"P",model:"M",bindings:[],
+    lasso:{trigger:0,grounding:[],loop_start:0},witness};
+  const trace = JSON.stringify({payload});
+  const request = {scenario:"S",property:"P",trace,through:0,work_limit:"0",command:{kind:"check",selected}};
+  const report = {kind:"continuation_check",trace_sha256:"t",through:0,work:"0",
+    outcome:"fair_failure",selected,failure_trace:trace};
+  assert(continuationMatches(request,report,"t","s"));
+  for (const work_limit of [undefined,null])
+    assert.equal(continuationMatches({...request,work_limit},report,"t","s"),false);
+  for (const broken of [{...payload,witness:{...witness,initial:""}},
+    {...payload,lasso:{...payload.lasso,grounding:{}}}]) {
+    const trace = JSON.stringify({payload:broken});
+    assert.equal(continuationMatches({...request,trace},{...report,failure_trace:trace},"t","s"),false);
+  }
+});
+
 test("only a cutoff before exploration can lack a requested structured generator", () => {
   const counters = ["candidates_started","admissible_instances","states","named_edges","transition_work"];
   const stats = Object.fromEntries(counters.map(key => [key,"0"]));
