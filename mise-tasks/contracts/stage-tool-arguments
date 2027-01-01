@@ -27,24 +27,35 @@ done
 "${exporter[@]}" write wire-observation-request "$working/observation-request.json"
 "${exporter[@]}" write wire-recording-request "$working/recording-request.json"
 node "$bridge/contracts/generate-tool-arguments.mjs" "$working"
-cp -- "$bridge/tools/webmcp.mts" "$bridge/runtime/tool-summary.ts" "$bridge/runtime/model-context.ts" \
+cp -- "$bridge/tools/"{webmcp.mts,tool-registry.mts} "$bridge/runtime/tool-summary.ts" "$bridge/runtime/model-context.ts" \
   "$bridge/tools/tool-evidence.d.ts" "$working/"
 cat > "$working/playwright-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
   "compilerOptions": {
     "paths": {
-      "@workbench/webmcp": ["./webmcp.mts"],
-      "@workbench/tool-evidence": ["./tool-evidence.d.ts"],
       "@workbench/*": ["./*.d.mts"]
     }
   },
   "files": [
     "../../scripts/check-browser-study-transport.spec.mts",
     "../../scripts/browser-continuation-cases.mts",
-    "../../scripts/check-webmcp-summary.mts",
-    "../../scripts/webmcp-receipt-packets.test.mts"
+    "../../scripts/check-webmcp-summary.mts"
   ]
+}
+JSON
+cat > "$working/node-tsconfig.json" <<'JSON'
+{
+  "extends": "../../crates/web/bridge/tsconfig.node.json",
+  "compilerOptions": {
+    "paths": {
+      "@workbench/tool-registry": ["./tool-registry.mts"],
+      "@workbench/tool-evidence": ["./tool-evidence.d.ts"]
+    },
+    "typeRoots": ["../../crates/web/bridge/node_modules/@types"]
+  },
+  "include": [],
+  "files": ["../../scripts/webmcp-receipt-packets.test.mts"]
 }
 JSON
 tools=(describe verified-check ordinary-check contrast bundle)
@@ -54,6 +65,7 @@ for tool in "${tools[@]}"; do
   cp -- "$bridge/tools/$tool-tool.mts" "$working/"
 done
 node "$bridge/node_modules/typescript/bin/tsc" -p "$working/playwright-tsconfig.json"
+node "$bridge/node_modules/typescript/bin/tsc" -p "$working/node-tsconfig.json"
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit \
   "$working/webmcp.mts" "$working/describe-tool.mts" "$working/verified-check-tool.mts" "$working/ordinary-check-tool.mts" "$working/replay-tools.mts" "$working/batch-tools.mts" "$working/contrast-tool.mts" "$working/fairness-tools.mts" "$working/continuation-tools.mts" "$working/reduction-tools.mts" "$working/observation-tools.mts" "$working/recording-tools.mts" "$working/bundle-tool.mts"

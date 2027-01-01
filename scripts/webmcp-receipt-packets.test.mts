@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
 import {stagedModule} from "./staged-web-runtime.mjs";
-import type {ToolRequest} from "@workbench/webmcp";
+import type {ToolRequest} from "@workbench/tool-registry";
+
+// @ts-expect-error Node-only receipt tests must not have browser globals.
+type BrowserGlobal = typeof document;
 
 declare module "./staged-web-runtime.mjs" {
   export function stagedModule(name: "tool-evidence.js", options: {wire: true}): Promise<

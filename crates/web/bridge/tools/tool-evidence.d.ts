@@ -1,4 +1,4 @@
-import type {ToolRequest} from "./webmcp.mjs";
+import type {ToolRequest} from "./tool-registry.mjs";
 import type {Summary} from "./tool-summary.js";
 
 interface EvidenceRequest {
