@@ -46,6 +46,8 @@ skill-manifest-v1
 tool-check-all-arguments
 tool-compare-fairness-arguments
 tool-compare-scenarios-arguments
+tool-continuation-check-arguments
+tool-continuation-choices-arguments
 tool-contrast-arguments
 tool-describe-arguments
 tool-inspect-fairness-arguments

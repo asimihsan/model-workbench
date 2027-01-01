@@ -363,6 +363,20 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-continuation-check-arguments",
+        for_deserialize::<crate::tools::continuation::ContinuationCheckToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
+        "tool-continuation-choices-arguments",
+        for_deserialize::<crate::tools::continuation::ContinuationChoicesToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-contrast-arguments",
         for_deserialize::<crate::tools::contrast::ContrastToolArguments>,
         Deserialize,

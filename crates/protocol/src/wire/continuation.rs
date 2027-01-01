@@ -89,13 +89,17 @@ fn choice_limit<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
 
 fn selected_step<'de, D: Deserializer<'de>>(d: D) -> Result<Step, D::Error> {
     let Strict(step) = Strict::deserialize(d)?;
+    decode_step_record(&step).map_err(D::Error::custom)
+}
+
+pub(crate) fn decode_step_record(step: &serde_json::Value) -> Result<Step, serde_json::Error> {
     if !step.is_object()
         || !binding_shapes(&step["arguments"])
         || !binding_shapes(&step["destination"])
     {
-        return Err(D::Error::custom(
+        return Err(serde_json::Error::custom(
             "expected selected step and bindings as JSON records",
         ));
     }
-    Step::deserialize(&step).map_err(D::Error::custom)
+    Step::deserialize(step)
 }
