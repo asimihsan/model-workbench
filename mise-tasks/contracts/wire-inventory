@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Print the compiled request inventory for the packaged browser profile"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if (( $# )); then
+  echo 'Usage: mise run contracts:wire-inventory' >&2
+  exit 2
+fi
+exec cargo run --quiet --locked -p model-workbench-wasm --features shared-safety-study --example wire_inventory

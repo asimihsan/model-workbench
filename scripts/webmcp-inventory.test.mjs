@@ -1,29 +1,41 @@
 // Track every entry point, including feature-gated variants. An entry names
 // a WebMCP tool or records the missing workflow for the next product change.
 import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {promisify} from "node:util";
 
 import {stagedModule} from "./staged-web-runtime.mjs";
 import {inventory, mappedNames, verifyMappings} from "./webmcp-inventory.mjs";
 const {install} = await stagedModule("webmcp.js");
 
-async function variants(file, name) {
-  const rust = await readFile(new URL("../"+file, import.meta.url),"utf8");
-  const body = rust.split("enum "+name+" {")[1].split("\n}")[0];
-  const names = [];
-  for (const line of body.split("\n")) {
-    if (!line.trim() || line.trimStart().startsWith("//") || line.startsWith("    #[") ||
-        line.startsWith("        ") || line === "    },") continue;
-    const match = /^    (\w+)\s*(?:\(.*\),|\{|(?: = .+)?,)$/.exec(line);
-    assert(match, "Review dispatch syntax in "+file+" at "+line);
-    names.push(match[1]);
-  }
-  return names.sort();
+async function readOperations() {
+  const staged = process.env.WORKBENCH_RUNTIME_DIR;
+  if (staged) return readFile(join(staged, "wire-operations.json"), "utf8");
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const {stdout} = await promisify(execFile)("bash", [join(root, "mise-tasks/contracts/wire-inventory")], {
+    cwd: root, env: {...process.env, MISE_PROJECT_ROOT: root},
+  });
+  return stdout;
 }
 
+const operations = JSON.parse(await readOperations());
+const routes = operations.map(item => item.variant);
+
+test("the compiled browser profile exports exactly its declared wire operations", () => {
+  assert.equal(operations.length, 22);
+  assert.equal(new Set(routes).size, routes.length);
+  assert.equal(new Set(operations.map(item => item.name)).size, routes.length);
+  for (const {name, variant} of operations) {
+    const expected = variant.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+    assert.equal(name, expected, variant);
+  }
+});
+
 test("each browser dispatch variant has a tool or an explicit gap", async () => {
-  const routes = await variants("crates/workbench/src/wire.rs", "Request");
   const registered = [];
   globalThis.window = new EventTarget();
   await install({registerTool: tool => registered.push(tool.name)});
@@ -35,7 +47,7 @@ test("each browser dispatch variant has a tool or an explicit gap", async () => 
 });
 
 test("missing browser routes and unclassified tool gaps fail independently", async () => {
-  const routes = await variants("crates/workbench/src/wire.rs", "Request");
+  assert.throws(() => verifyMappings({wire: routes.filter(name => name !== "Describe")}), /wire mappings/);
   const omitted = inventory.filter(row => row[1] !== "Describe");
   assert.throws(() => verifyMappings({wire: routes}, omitted), /wire mappings/);
   const unclassified = inventory.map(row => row[0] === "ReducedBatch" ? ["ReducedBatch", "", "", ""] : row);

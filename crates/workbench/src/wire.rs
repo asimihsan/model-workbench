@@ -1,8 +1,6 @@
 //! Stable JSON gateway shared by native callers and thin WASM bindings.
 //! All semantic `u64` quantities use decimal strings, including work limits.
-use crate::{CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, GenerationMode};
-use model_workbench_protocol::fairness::relaxation::{EvidenceOrdinal, supplied_evidence_ordinal};
-use serde::Deserialize;
+use crate::{CheckOptions, Diagnostic, DiagnosticKind};
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
@@ -31,6 +29,9 @@ mod reduction;
 pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
+mod request;
+use request::Request;
+pub use request::{OPERATIONS, Operation};
 mod response;
 use response::WireFailure;
 mod session;
@@ -47,206 +48,6 @@ pub use session::Session;
 
 pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
 
-#[derive(Deserialize)]
-#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
-    ResolveBundle {
-        entry: String,
-        bundle: Json,
-    },
-    CompareFairness {
-        source: String,
-        scenarios: Vec<String>,
-        #[serde(default, deserialize_with = "supplied_coordinates")]
-        coordinates: Option<Vec<Vec<u8>>>,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-        #[serde(default = "reuse_by_default")]
-        reuse_graph: bool,
-    },
-    RelaxFairness {
-        #[serde(default, deserialize_with = "supplied_evidence_ordinal")]
-        evidence_row: Option<EvidenceOrdinal>,
-        source: String,
-        scenario: String,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-    },
-    InspectFairness {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: Option<String>,
-        work_limit: crate::WorkUnits,
-    },
-    #[cfg(feature = "behavioral-reduction-study")]
-    CheckReducedSafety {
-        source: String,
-        request: model_workbench_protocol::reduction_plan::Request<'static>,
-    },
-    #[cfg(feature = "behavioral-reduction-study")]
-    InspectReduction {
-        source: String,
-        request: model_workbench_protocol::reduction_plan::Request<'static>,
-    },
-    InspectProperty {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
-    Describe {
-        source: String,
-        #[serde(default)]
-        include_variables: bool,
-        #[serde(default)]
-        include_fairness_groups: bool,
-        #[serde(default)]
-        include_reduction_choices: bool,
-        #[serde(default)]
-        include_locations: bool,
-        #[serde(default)]
-        include_action_locations: bool,
-        #[serde(default)]
-        filters: model_workbench_protocol::check::v2::BatchFilters,
-    },
-    #[cfg(feature = "branch-observation-study")]
-    InvariantCoverage {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
-    #[cfg(feature = "branch-observation-study")]
-    PendingCoverage {
-        source: String,
-        scenario: String,
-        property: String,
-        work_limit: crate::WorkUnits,
-    },
-    Check {
-        #[serde(default)]
-        include_trace: bool,
-        #[serde(default)]
-        include_instance: bool,
-        source: String,
-        scenario: String,
-        property: String,
-        #[serde(default)]
-        options: Options,
-    },
-    #[cfg(feature = "shared-safety-study")]
-    StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchArguments),
-    CheckPinned {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: String,
-        #[serde(default)]
-        options: Options,
-    },
-    CheckVerified {
-        source: String,
-        scenario: String,
-        property: String,
-        solver: model_workbench_protocol::check::v2::SolverMode,
-        instance: Option<String>,
-        #[serde(default)]
-        options: Options,
-    },
-    Contrast {
-        source: String,
-        mode: contrast::Mode,
-        baseline: String,
-        alternative: String,
-        property: String,
-        instance: Option<String>,
-        baseline_trace: Option<String>,
-        #[serde(default)]
-        observables: Vec<String>,
-        state: Option<u32>,
-        work_limit: Option<String>,
-    },
-    Continuation {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: String,
-        trace: String,
-        through: u32,
-        command: continuation::Command,
-        work_limit: Option<String>,
-    },
-    #[cfg(feature = "model-session-study")]
-    CheckRecording {
-        source: String,
-        scenario: String,
-        mapping_kind: recording_check::MappingKind,
-        mapping: String,
-        recording: String,
-        work_limit: Option<String>,
-    },
-    #[cfg(feature = "model-session-study")]
-    RecordingResponse {
-        source: String,
-        recording_report: String,
-        property: String,
-        grounding: Json,
-        work_limit: Option<String>,
-    },
-    #[cfg(feature = "model-session-study")]
-    RecordingContinuation {
-        source: String,
-        recording_report: String,
-        property: String,
-        grounding: Json,
-        trigger: u32,
-        work_limit: Option<String>,
-    },
-    ShortenLoop {
-        source: String,
-        trace: String,
-        work_limit: crate::WorkUnits,
-    },
-    ReplayDiagram {
-        #[serde(default)]
-        detail: crate::DiagramDetail,
-        source: String,
-        trace: String,
-        work_limit: Option<String>,
-    },
-    Replay {
-        #[serde(default)]
-        explain_fairness: bool,
-        guard_work_limit: Option<crate::WorkUnits>,
-        source: String,
-        trace: String,
-        work_limit: Option<String>,
-    },
-}
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Options {
-    work_limit: Option<String>,
-    #[serde(default)]
-    generation: GenerationMode,
-    symmetry: Option<CanonicalRows>,
-    #[serde(default)]
-    execution: crate::ExecutionMode,
-}
-impl Options {
-    fn decode(self, storage: crate::StorageMode) -> Result<CheckOptions, Diagnostic> {
-        Ok(CheckOptions {
-            storage,
-            work_limit: limit(self.work_limit)?,
-            generation: self.generation,
-            symmetry: self.symmetry,
-            execution: self.execution,
-        })
-    }
-}
 fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
     value
         .map(|value| {
@@ -293,16 +94,6 @@ impl Session {
         }
     }
 }
-fn reuse_by_default() -> bool {
-    true
-}
-
-fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<Vec<u8>>>, D::Error> {
-    Vec::<Vec<u8>>::deserialize(d).map(Some)
-}
-
 fn decode_request(request: &str) -> Result<Request, Diagnostic> {
     if request.len() > WIRE_BYTE_LIMIT {
         return Err(Diagnostic::new(
