@@ -1,6 +1,8 @@
 //! Bound the complete JSON envelope before issuing presentation evidence.
 use std::io;
 
+#[cfg(feature = "model-session-study")]
+use super::recording_check::ValidatedRecordingCheck;
 use model_workbench_protocol::wire::{
     OutputBytesCutoff, WireDiagnostic, WireError, WireReply, WireSpan,
     bundle::{BUNDLE_PRESENTATION, BundleReport},
@@ -12,6 +14,11 @@ use model_workbench_protocol::wire::{
 use model_workbench_protocol::{diagram::Diagram, property_influence, shortening};
 #[cfg(feature = "branch-observation-study")]
 use model_workbench_protocol::{quality::live, wire::observation::COVERAGE_PRESENTATION};
+#[cfg(feature = "model-session-study")]
+use model_workbench_protocol::{
+    recording::{RecordingContinuation, RecordingResponse},
+    wire::recording::{RECORDING_CHECK_PRESENTATION, RECORDING_RESPONSE_PRESENTATION},
+};
 use serde::Serialize;
 
 use super::{Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute};
@@ -32,6 +39,12 @@ pub(super) enum EngineReport {
     InvariantCoverage(live::Report),
     #[cfg(feature = "branch-observation-study")]
     PendingCoverage(live::PendingReport),
+    #[cfg(feature = "model-session-study")]
+    CheckRecording(ValidatedRecordingCheck),
+    #[cfg(feature = "model-session-study")]
+    RecordingResponse(RecordingResponse),
+    #[cfg(feature = "model-session-study")]
+    RecordingContinuation(RecordingContinuation),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
     ShortenLoop(shortening::Report),
@@ -65,6 +78,19 @@ impl Session {
             #[cfg(feature = "branch-observation-study")]
             Ok(EngineReport::PendingCoverage(report)) => {
                 self.encode_canonical_report(report, COVERAGE_PRESENTATION)
+            }
+            #[cfg(feature = "model-session-study")]
+            Ok(EngineReport::CheckRecording(report)) => self.encode_response::<WIRE_BYTE_LIMIT>(
+                &WireReply::success(report),
+                RECORDING_CHECK_PRESENTATION,
+            ),
+            #[cfg(feature = "model-session-study")]
+            Ok(EngineReport::RecordingResponse(report)) => {
+                self.encode_canonical_report(report, RECORDING_RESPONSE_PRESENTATION)
+            }
+            #[cfg(feature = "model-session-study")]
+            Ok(EngineReport::RecordingContinuation(report)) => {
+                self.encode_canonical_report(report, RECORDING_RESPONSE_PRESENTATION)
             }
             Ok(EngineReport::Replay(report)) => {
                 let receipt = report.requires_presentation();

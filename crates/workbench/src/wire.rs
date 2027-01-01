@@ -13,8 +13,7 @@ use model_workbench_protocol::wire::fairness::{
 use model_workbench_protocol::wire::observation::ObservationArguments;
 #[cfg(feature = "model-session-study")]
 use model_workbench_protocol::wire::recording::{
-    CheckRecordingArguments, RECORDING_CHECK_PRESENTATION, RECORDING_RESPONSE_PRESENTATION,
-    RecordingContinuationArguments, RecordingResponseArguments,
+    CheckRecordingArguments, RecordingContinuationArguments, RecordingResponseArguments,
 };
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::{REDUCTION_PRESENTATION, ReductionArguments};
@@ -339,10 +338,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &recording,
                 work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
             )?;
-            Ok(EngineReport::Json {
-                report,
-                receipt: RECORDING_CHECK_PRESENTATION,
-            })
+            Ok(EngineReport::CheckRecording(report))
         }
         #[cfg(feature = "model-session-study")]
         Request::RecordingResponse(RecordingResponseArguments {
@@ -359,10 +355,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 grounding,
                 work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
             )?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: RECORDING_RESPONSE_PRESENTATION,
-            })
+            Ok(EngineReport::RecordingResponse(report))
         }
         #[cfg(feature = "model-session-study")]
         Request::RecordingContinuation(RecordingContinuationArguments {
@@ -387,10 +380,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     storage,
                 },
             )?;
-            Ok(EngineReport::Json {
-                report: response::canonical_report(report)?,
-                receipt: RECORDING_RESPONSE_PRESENTATION,
-            })
+            Ok(EngineReport::RecordingContinuation(report))
         }
         Request::Replay(request) => {
             let report = replay::execute(session, request)?;

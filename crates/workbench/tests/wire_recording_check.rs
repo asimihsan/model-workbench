@@ -24,6 +24,7 @@ fn run(input: &Value) -> Value {
     let bytes = session.execute_json(&input.to_string());
     let answer: Value = serde_json::from_str(&bytes).unwrap();
     let expected = (answer["ok"] == true).then(|| {
+        assert_eq!(bytes, answer.to_string());
         Sha256::digest(bytes.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))

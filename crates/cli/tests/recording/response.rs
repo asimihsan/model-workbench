@@ -222,7 +222,11 @@ pub(super) fn run_wire(request: &Value) -> Value {
         None,
         "observing a recorded response does not issue a presentation receipt"
     );
-    serde_json::from_str(&result).unwrap()
+    let reply: Value = serde_json::from_str(&result).unwrap();
+    if reply["ok"] == true {
+        assert_eq!(result, reply.to_string());
+    }
+    reply
 }
 
 fn check_wire(source: &str, checked: &RecordingCheck) {
