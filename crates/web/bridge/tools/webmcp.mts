@@ -1,24 +1,36 @@
-import {describeInputSchema, describeRequest} from "./describe-tool.js";
-import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-tool.js";
-import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-tool.js";
+import {describeInputSchema, describeRequest} from "./describe-tool.mjs";
+import {verifiedCheckInputSchema, verifiedCheckRequest} from "./verified-check-tool.mjs";
+import {ordinaryCheckInputSchema, ordinaryCheckRequest} from "./ordinary-check-tool.mjs";
 import {replayInputSchema, replayRequest, replayDiagramInputSchema, replayDiagramRequest,
-  shortenLoopInputSchema, shortenLoopRequest} from "./replay-tools.js";
-import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compareScenariosRequest} from "./batch-tools.js";
-import {contrastInputSchema, contrastRequest} from "./contrast-tool.js";
+  shortenLoopInputSchema, shortenLoopRequest} from "./replay-tools.mjs";
+import {checkAllInputSchema, checkAllRequest, compareScenariosInputSchema, compareScenariosRequest} from "./batch-tools.mjs";
+import {contrastInputSchema, contrastRequest} from "./contrast-tool.mjs";
 import {compareFairnessInputSchema, compareFairnessRequest, inspectFairnessInputSchema, inspectFairnessRequest,
-  relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.js";
+  relaxFairnessInputSchema, relaxFairnessRequest} from "./fairness-tools.mjs";
 import {continuationChoicesInputSchema, continuationChoicesRequest,
-  continuationCheckInputSchema, continuationCheckRequest} from "./continuation-tools.js";
+  continuationCheckInputSchema, continuationCheckRequest} from "./continuation-tools.mjs";
 import {inspectReductionInputSchema, inspectReductionRequest,
-  checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.js";
+  checkReducedSafetyInputSchema, checkReducedSafetyRequest} from "./reduction-tools.mjs";
 import {inspectPropertyInputSchema, invariantCoverageInputSchema, pendingCoverageInputSchema,
-  observationRequest} from "./observation-tools.js";
+  observationRequest} from "./observation-tools.mjs";
 import {checkRecordingInputSchema, checkRecordingRequest, recordingResponseInputSchema, recordingResponseRequest,
-  recordingContinuationInputSchema, recordingContinuationRequest} from "./recording-tools.js";
-import {bundleInputSchema, bundleRequest} from "./bundle-tool.js";
-import {readSummary} from "./tool-summary.js";
+  recordingContinuationInputSchema, recordingContinuationRequest} from "./recording-tools.mjs";
+import {bundleInputSchema, bundleRequest} from "./bundle-tool.mjs";
+import {readSummary, type Summary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
+
 // The caller supplies a complete model. No tool receives editor or application state.
+interface ToolDescriptor {
+  description: string;
+  inputSchema: {
+    type: string;
+    properties: object;
+    required: string[];
+    additionalProperties: boolean;
+  };
+  request(value: unknown): {operation: string} | undefined;
+}
+
 const tools = {
   describe: {
     inputSchema: describeInputSchema,
@@ -135,18 +147,41 @@ const tools = {
     request: bundleRequest,
     description: "Resolve a model from an explicit source bundle. No paths or URLs are fetched. Pass report.source unchanged to check_verified and replay. Resolution alone establishes no verdict.",
   },
-};
+} satisfies Record<string, ToolDescriptor>;
+
+type ToolOperation = keyof typeof tools;
+export type ToolRequest = NonNullable<ReturnType<(typeof tools)[ToolOperation]["request"]>>;
+
+interface ToolOptions {
+  signal?: AbortSignal;
+}
+
+interface ModelContext {
+  registerTool(tool: {
+    name: string;
+    description: string;
+    inputSchema: ToolDescriptor["inputSchema"];
+    annotations: {readOnlyHint: true; untrustedContentHint: true};
+    execute(args: unknown, options?: ToolOptions): Promise<Summary>;
+  }, options: {signal: AbortSignal}): void | Promise<void>;
+  waitForToolsUntil?(registration: Promise<void>): void;
+}
+
+function isToolOperation(operation: unknown): operation is ToolOperation {
+  return typeof operation === "string" && Object.hasOwn(tools, operation);
+}
 
 export const toolNames = Object.freeze(Object.keys(tools).map(name => "model_workbench_" + name));
 
-let cancel;
-function run(input, signal) {
+let cancel: (() => void) | undefined;
+
+function run(input: ToolRequest | undefined, signal?: AbortSignal): Summary | Promise<Summary> {
   if (!input) return {status:"invalid_input"};
   if (signal?.aborted) return {status:"cancelled"};
   if (cancel) return {status:"busy"};
   return new Promise(resolve => {
-    let worker;
-    const finish = result => {
+    let worker: Worker | undefined;
+    const finish = (result: Summary) => {
       if (cancel !== abort) return;
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
@@ -162,7 +197,7 @@ function run(input, signal) {
     try {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
-      worker.onmessage = event => {
+      worker.onmessage = (event: MessageEvent<unknown>) => {
         const read = usesReceipt(input) ? receiptResult : readSummary;
         read(event.data,input).then(finish,failed);
       };
@@ -174,19 +209,19 @@ function run(input, signal) {
 }
 
 // First-party lessons can run the same explicit operations without WebMCP.
-export function executeTool(operation, args, signal) {
-  if (typeof operation !== "string" || !Object.hasOwn(tools, operation)) return {status:"invalid_input"};
+export function executeTool(operation: unknown, args: unknown, signal?: AbortSignal): Summary | Promise<Summary> {
+  if (!isToolOperation(operation)) return {status:"invalid_input"};
   return run(tools[operation].request(args), signal);
 }
 
-export function install(context) {
-  let registration;
+export function install(context: ModelContext): Promise<void> {
+  let registration: AbortController | undefined;
   function start() {
     registration?.abort();
     registration = new AbortController();
     return register(context, registration);
   }
-  window.addEventListener("pagehide", () => registration.abort());
+  window.addEventListener("pagehide", () => registration?.abort());
   window.addEventListener("pageshow", event => {
     if (event.persisted) {
       const restored = start();
@@ -196,7 +231,7 @@ export function install(context) {
   return start();
 }
 
-async function register(context, controller) {
+async function register(context: ModelContext, controller: AbortController): Promise<void> {
   let ready = false;
   try {
     for (const [operation, {inputSchema, description}] of Object.entries(tools)) {

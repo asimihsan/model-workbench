@@ -1,0 +1,11 @@
+import type {ToolRequest} from "./webmcp.mjs";
+import type {Summary} from "./tool-summary.js";
+
+interface EvidenceRequest {
+  operation: string;
+  include_trace?: boolean;
+  include_instance?: boolean;
+}
+
+export function usesReceipt(request: EvidenceRequest): boolean;
+export function receiptResult(packet: unknown, request: ToolRequest): Promise<Summary>;
