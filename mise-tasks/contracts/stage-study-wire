@@ -66,7 +66,21 @@ for row in "${families[@]}"; do
     cd -- "$working"
     "${build[@]}"
   )
-  env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "scripts/$name-transport.test.mjs"
+  test_source="scripts/$name-transport.test"
+  if [[ -f "$test_source.mts" ]]; then
+    if [[ -e "$test_source.mjs" ]]; then
+      echo "Multiple transport tests for $name" >&2
+      exit 1
+    fi
+    cp -- "$test_source.mts" "$working/"
+    node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+      --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
+      --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
+      --typeRoots "$bridge/node_modules/@types" "$working/$name-transport.test.mts"
+    node --test "$working/$name-transport.test.mts"
+  else
+    env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "$test_source.mjs"
+  fi
 done
 if [[ $# -eq 1 ]]; then
   cp -- "$working/wire-operation-roots.json" "$1/"
