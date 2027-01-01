@@ -33,7 +33,7 @@ pub(super) fn execute(
     share_safety: bool,
     requested: RequestedSolver,
     include_instances: bool,
-) -> Result<Json, WireFailure> {
+) -> Result<StudyBatchReport<'static, Json>, WireFailure> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let plan = BatchCheckPlan::prepare(
         document,
@@ -158,20 +158,13 @@ pub(super) fn execute(
             })?,
         );
     }
-    let report = StudyBatchReport {
+    Ok(StudyBatchReport {
         kind: StudyBatchKind::StudySafetyBatchV1,
-        source_sha256: plan.source_sha256().into(),
+        source_sha256: plan.source_sha256().to_owned().into(),
         work_limit_per_query: WorkUnits(work_limit),
         share_safety_requested: share_safety,
         shared_groups: WorkUnits(results.shared_groups() as u64),
         rows,
-    };
-    serde_json::to_value(report).map_err(|error| {
-        Diagnostic::new(
-            DiagnosticKind::Evaluation,
-            format!("encode safety batch: {error}"),
-        )
-        .into()
     })
 }
 

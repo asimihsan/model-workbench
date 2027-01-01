@@ -1,6 +1,7 @@
 #![cfg(feature = "shared-safety-study")]
 
 use model_workbench::wire::{Session, execute_json};
+use model_workbench_protocol::{check::v2::StudyBatchReport, wire::WireReply};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -33,8 +34,14 @@ fn compare(scenario: &str, limit: u64, solver: Option<&str>) -> Vec<(u64, String
                 out
             })
     );
+    let WireReply::Success { report: typed, .. } =
+        serde_json::from_str::<WireReply<StudyBatchReport<'_>>>(&bytes).unwrap()
+    else {
+        panic!("expected the typed shared batch report: {bytes}");
+    };
     let report = &reply["report"];
-    assert_eq!(report["shared_groups"], "1");
+    assert_eq!(serde_json::to_value(&typed).unwrap(), *report);
+    assert_eq!(typed.shared_groups.0, 1);
     let mut work = Vec::new();
     let rows = report["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2);

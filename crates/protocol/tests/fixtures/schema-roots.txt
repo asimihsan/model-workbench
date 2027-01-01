@@ -44,5 +44,6 @@ rule-removals-v4
 rule-subsets-v3
 skill-manifest-v1
 wire-reply
+wire-study-safety-batch-v1
 worker-request
 worker-response

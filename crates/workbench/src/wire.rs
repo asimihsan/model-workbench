@@ -270,6 +270,12 @@ fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
         .transpose()
 }
 
+enum EngineReport {
+    Legacy(Json),
+    #[cfg(feature = "shared-safety-study")]
+    StudySafetyBatch(model_workbench_protocol::check::v2::StudyBatchReport<'static, Json>),
+}
+
 /// Execute a bounded JSON request. Failures are returned as JSON diagnostics.
 pub fn execute_json(request: &str) -> String {
     Session::default().execute_json(request)
@@ -281,9 +287,13 @@ impl Session {
         use model_workbench_protocol::wire::WireReply;
 
         match execute(request, self) {
-            Ok(report) => {
+            Ok(EngineReport::Legacy(report)) => {
                 let receipt = response::requires_presentation(&report);
                 self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), receipt)
+            }
+            #[cfg(feature = "shared-safety-study")]
+            Ok(EngineReport::StudySafetyBatch(report)) => {
+                self.encode_response::<WIRE_BYTE_LIMIT>(&WireReply::success(report), true)
             }
             Err(failure) => self.encode_response::<WIRE_BYTE_LIMIT>(
                 &WireReply::<Json>::failure(failure.into_wire_error()),
@@ -378,7 +388,7 @@ fn decode_request(request: &str) -> Result<Request, Diagnostic> {
     serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
 }
 
-fn execute(request: &str, session: &mut Session) -> Result<Json, WireFailure> {
+fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFailure> {
     let storage = session.storage;
     match decode_request(request)? {
         Request::ResolveBundle { entry, bundle } => {
@@ -592,7 +602,8 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, WireFailure> {
                 share_safety,
                 solver,
                 include_instances,
-            );
+            )
+            .map(EngineReport::StudySafetyBatch);
         }
         Request::CheckPinned {
             source,
@@ -773,6 +784,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, WireFailure> {
             replay::View::Diagram(detail),
         ),
     }
+    .map(EngineReport::Legacy)
     .map_err(WireFailure::from)
 }
 // The order can affect the first witness and the exact cutoff. Preserve

@@ -48,7 +48,6 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
         report["kind"].as_str(),
         Some(
             "verified_check"
-                | "study_safety_batch_v1"
                 | "check_trace_v1"
                 | "check_artifacts_v1"
                 | "fairness_assumptions_v1"

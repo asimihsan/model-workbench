@@ -412,4 +412,13 @@ pub const ENTRIES: &[Entry] = &[
         Native,
         false
     ),
+    root!(
+        "wire-study-safety-batch-v1",
+        crate::report_schema::for_serialize::<
+            crate::wire::WireReply<crate::check::v2::StudyBatchReport<'static>>,
+        >,
+        Serialize,
+        Native,
+        false
+    ),
 ];
