@@ -47,3 +47,22 @@ export async function benchmarkReplyValidator(
   const validate = module["default"];
   return {name, bytes, identity:{bytes:bytes.length,sha256:digest}, validate:(reply: unknown) => validate(reply) === true};
 }
+
+
+const benOrReportKinds = {describe:"description",check:"check",replay:"replay"} as const;
+
+/** Require the full reports requested by the Ben-Or timing loop. */
+export function benOrReplyMatchesOperation(operation: unknown, reply: unknown): boolean {
+  if (!isRecord(reply) || reply["ok"] !== true || !isRecord(reply["report"])) return false;
+  const report = reply["report"];
+  switch (operation) {
+    case "describe":
+    case "check":
+      return report["kind"] === benOrReportKinds[operation];
+    case "replay":
+      return report["kind"] === benOrReportKinds.replay &&
+        !Object.hasOwn(report,"fairness") && !Object.hasOwn(report,"guards");
+    default:
+      return false;
+  }
+}
