@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { registerContinuationCases } from "./browser-continuation-cases.mts";
 import { registerContrastCases } from "./browser-contrast-cases.mjs";
 import { registerResultCases } from "./browser-result-cases.mjs";
-import { registerGroupCases } from "./browser-group-cases.mjs";
+import { registerGroupCases } from "./browser-group-cases.mts";
 import { registerWorkerBatchCases } from "./browser-worker-batch-cases.mts";
 import { registerNativeParityCases } from "./browser-native-parity-cases.mts";
 import {registerWorkerBenchmarkCases} from "./browser-worker-benchmark-cases.mjs";

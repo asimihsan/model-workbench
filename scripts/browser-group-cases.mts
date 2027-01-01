@@ -1,21 +1,47 @@
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {CheckRequest} from "@workbench/check-request";
+import type {StudyBatchRequest} from "@workbench/study-batch-request";
 import {checkBatch} from "./check-webmcp-batch.mjs";
 
-export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run}) {
-  if (process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0") {
+type VerifiedCheck = Extract<CheckRequest, {operation: "check_verified"}>;
+
+interface Hooks {
+  test: typeof playwright.test;
+  expect: typeof playwright.expect;
+  ready(page: Page): Promise<void>;
+  example(page: Page, name: string): Promise<void>;
+  advance(page: Page): Promise<void>;
+  source(name: string): string;
+  openSource(page: Page, source: string): Promise<void>;
+  run(page: Page, outcome: string): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    groupRequests?: string[];
+    dropLast?: boolean;
+  }
+}
+
+export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run}: Hooks) {
+  if (process.env["WORKBENCH_EXPECT_OWNED_SOLVER"] === "0") {
     test("verified solver keeps shared behavioral tools available", async ({playwright,browserName,baseURL}) => {
       test.skip(browserName !== "chromium", "Native WebMCP requires Chromium");
       const browser = await playwright.chromium.launch({args:["--enable-features=WebMCP"]});
       try {
-        const page = await browser.newPage({baseURL});
+        const page = await browser.newPage(baseURL ? {baseURL} : {});
         await ready(page);
-        await expect.poll(() => page.evaluate(async () =>
-          (await document.modelContext.getTools()).some(tool=>tool.name==="model_workbench_check_all")
-        )).toBe(true);
+        await expect.poll(() => page.evaluate(async () => {
+          const api = (document as Document & {modelContext?: {getTools(): Promise<{name: string}[]>}}).modelContext;
+          if (!api) throw Error("Missing WebMCP browser API");
+          return (await api.getTools()).some(tool=>tool.name==="model_workbench_check_all");
+        })).toBe(true);
         await checkBatch(page,source("rollback"),{owned:false});
       } finally { await browser.close(); }
     });
   }
-  async function open(page) {
+  async function open(page: Page) {
     await ready(page);
     await example(page, "rollback");
     const panel = page.locator("#group-checks");
@@ -23,7 +49,8 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     return panel;
   }
   test("group of checks rejects an equal-length replacement from another scenario",async({page})=>{
-    await page.addInitScript(()=>{
+    const otherScenarios: NonNullable<StudyBatchRequest["filters"]>["scenarios"] = ["LeaseOnly"];
+    await page.addInitScript(`(()=>{
       const send=Worker.prototype.postMessage;
       let replaced=false;
       Worker.prototype.postMessage=function(packet,...rest){
@@ -32,14 +59,14 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
           const request=JSON.parse(envelope.request);
           if(request.operation==="study_safety_batch"){
             replaced=true;
-            request.filters.scenarios=["LeaseOnly"];
+            request.filters.scenarios=${JSON.stringify(otherScenarios)};
             envelope.request=JSON.stringify(request);
             packet=JSON.stringify(envelope);
           }
         }
         return send.call(this,packet,...rest);
       };
-    });
+    })();`);
     await ready(page);
     await openSource(page,source("fencing").split("  check NoStaleWrites in Safe")[0]+`
   check NoStaleWrites in Safe
@@ -58,7 +85,7 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await expect(panel.locator("li")).toContainText(["Holds","Holds","Violation found","Holds"]);
   });
   test("group of checks shares Fencing safety, opts out and replays a violation", async({page})=>{
-    await page.addInitScript(()=>{
+    await page.addInitScript(`(()=>{
       window.groupRequests=[];
       const send=Worker.prototype.postMessage;
       Worker.prototype.postMessage=function(packet,...rest){
@@ -71,8 +98,11 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
         }
         return send.call(this,packet,...rest);
       };
+    })();`);
+    const takeRequests=()=>page.evaluate(()=>{
+      if (!window.groupRequests) throw Error("Missing group request recorder");
+      return window.groupRequests.splice(0);
     });
-    const takeRequests=()=>page.evaluate(()=>window.groupRequests.splice(0));
     await ready(page);
     const model = source("fencing").split("  check NoStaleWrites in Safe")[0] + `
   find reachable NewOwnerWrote in Safe expect found
@@ -121,7 +151,7 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
       "reorderable · Quiescent — Reachable state found",
       "fifo · ConvergedWhenQuiescent — Holds in this finite scope",
       "reorderable · ConvergedWhenQuiescent — Violation found",
-    ];
+    ] as const;
     await expect(rows).toContainText(expected);
     await panel.getByText("This scenario").click();
     await expect(rows).toHaveCount(2);
@@ -211,7 +241,8 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
   });
   for (const interrupt of ["cancel","swap"]) {
     test("group of checks discards partial results on " + interrupt, async ({page}) => {
-      await page.addInitScript((interrupt) => {
+      const otherScenario: VerifiedCheck["scenario"] = "fifo";
+      await page.addInitScript(`((interrupt) => {
         const send = Worker.prototype.postMessage;
         let count = 0;
         Worker.prototype.postMessage = function(packet,...rest) {
@@ -220,14 +251,14 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
             if (envelope.request?.includes('"check_verified"') && JSON.parse(envelope.request).property === "Quiescent" && ++count === 2) {
               if (interrupt === "cancel") return;
               const request = JSON.parse(envelope.request);
-              request.scenario = "fifo";
+              request.scenario = ${JSON.stringify(otherScenario)};
               envelope.request = JSON.stringify(request);
               packet = JSON.stringify(envelope);
             }
           }
           return send.call(this,packet,...rest);
         };
-      }, interrupt);
+      })(${JSON.stringify(interrupt)});`);
       const panel = await open(page);
       await page.locator("#run").click();
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
@@ -252,7 +283,7 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     });
   }
   test("group of checks refuses a declaration list missing the only violation", async ({page}) => {
-    await page.addInitScript(() => {
+    await page.addInitScript(`(()=>{
       const Original = window.Worker;
       window.Worker = class extends Original {
         constructor(...args) {
@@ -271,7 +302,7 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
           });
         }
       };
-    });
+    })();`);
     const panel = await open(page);
     await panel.getByText("All declared checks").click();
     await expect(panel.locator("li")).toHaveCount(4);

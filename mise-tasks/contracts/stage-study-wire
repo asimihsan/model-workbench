@@ -81,13 +81,14 @@ node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext
 cat > "$working/lessons-tsconfig.json" <<'JSON'
 {
   "extends": "../../crates/web/bridge/tsconfig.playwright.json",
-  "compilerOptions": {"paths": {"@workbench/*": ["./*.d.mts"]}},
+  "compilerOptions": {"allowJs": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../scripts/site-lesson-receipts.mts",
     "../../scripts/browser-artifact-cases.mts",
     "../../scripts/browser-reduction-cases.mts",
     "../../scripts/browser-policy-cases.mts",
-    "../../scripts/browser-relaxation.mts"
+    "../../scripts/browser-relaxation.mts",
+    "../../scripts/browser-group-cases.mts"
   ]
 }
 JSON
