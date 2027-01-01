@@ -13,7 +13,7 @@ import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {readFile} from "node:fs/promises";
-import {checkInspectionPin,checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
+import {checkInspectionPin,checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mts";
 import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {checkBundle} from "./check-webmcp-bundle.mts";
 import {serveSite} from "./site-server.mjs";
