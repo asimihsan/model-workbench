@@ -15,7 +15,7 @@ pub(crate) struct Request {
     pub scenario: String,
     pub property: String,
     pub work_limit: Option<u64>,
-    pub json: bool,
+    pub(crate) output: crate::check::Output,
     pub proof_out: Option<PathBuf>,
     pub proof_work_limit: Option<u64>,
 }
@@ -24,12 +24,12 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let mut report = Report::new(&request, limit);
     let result = check(&request, limit, &mut report);
-    if request.json
+    if request.output.is_json()
         && let Err(error) = &result
     {
         report.diagnostic = Some(result_json::diagnostic(error));
     }
-    report.write(out, request.json)?;
+    report.write(out, request.output.is_json())?;
     result
 }
 

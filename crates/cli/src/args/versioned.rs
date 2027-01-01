@@ -4,12 +4,12 @@ use model_workbench::{CheckOptions, Diagnostic, SolverMode};
 use model_workbench_protocol::check::v2::BatchFilters;
 
 use super::{Command, input};
-use crate::check::versioned;
+use crate::check::{Output, versioned};
 
 pub(super) struct Selection {
     pub(super) model: PathBuf,
     pub(super) all: bool,
-    pub(super) json: bool,
+    pub(super) output: Output,
     pub(super) share_safety: bool,
     pub(super) jobs: NonZeroUsize,
     pub(super) scenario: Option<String>,
@@ -50,7 +50,7 @@ pub(super) fn select(
         } else {
             ""
         };
-        let format = if selection.json {
+        let format = if selection.output.is_json() {
             "v2 check reports"
         } else {
             "automatic text checks"
@@ -62,7 +62,7 @@ pub(super) fn select(
     let Selection {
         model,
         all,
-        json,
+        output,
         share_safety,
         jobs,
         scenario,
@@ -81,21 +81,21 @@ pub(super) fn select(
     } = selection;
     if all {
         if instance.is_some() {
-            return Err(input(if json {
+            return Err(input(if output.is_json() {
                 "--instance requires a single check"
             } else {
                 "--all cannot be combined with --instance"
             }));
         }
         if trace.is_some() {
-            return Err(input(if json {
+            return Err(input(if output.is_json() {
                 "--trace requires a single check"
             } else {
                 "--all cannot be combined with --trace"
             }));
         }
         if instance_out.is_some() {
-            return Err(input(if json {
+            return Err(input(if output.is_json() {
                 "--instance-out requires a single check"
             } else {
                 "--all cannot be combined with --instance-out"
@@ -106,7 +106,7 @@ pub(super) fn select(
         }
         Ok(Command::VerifiedBatch(versioned::batch::Request {
             model,
-            json,
+            output,
             share_safety,
             jobs,
             solver,
@@ -130,9 +130,9 @@ pub(super) fn select(
         }
         Ok(Command::VerifiedCheck(versioned::Request {
             model,
-            json,
+            output,
             scenario: scenario.ok_or_else(|| {
-                input(if json {
+                input(if output.is_json() {
                     "missing --scenario"
                 } else {
                     "missing --scenario (or --all)"

@@ -17,13 +17,18 @@ use crate::{
     output_error, render, result_json,
 };
 
+pub(crate) enum BatchOutput {
+    Text,
+    VerdictWords,
+    Json,
+}
+
 pub(crate) struct BatchRequest {
     pub(crate) model: PathBuf,
     pub(crate) options: workbench::CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
     pub(crate) filters: BatchFilters,
-    pub(crate) json: bool,
-    pub(crate) verdict_words: bool,
+    pub(crate) output: BatchOutput,
     pub(crate) quality: bool,
     pub(crate) jobs: NonZeroUsize,
 }
@@ -42,11 +47,12 @@ pub(crate) fn run_batch(
         options,
         trace_dir,
         filters,
-        json,
-        verdict_words,
+        output,
         quality,
         jobs,
     } = request;
+    let json = matches!(output, BatchOutput::Json);
+    let verdict_words = matches!(output, BatchOutput::VerdictWords);
     let model = model.as_path();
     let options = &options;
     let trace_dir = trace_dir.as_deref();

@@ -17,7 +17,7 @@ pub(crate) mod batch;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
-    pub(crate) json: bool,
+    pub(crate) output: crate::check::Output,
     pub(crate) scenario: String,
     pub(crate) property: String,
     pub(crate) work_limit: Option<u64>,
@@ -49,7 +49,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .map(Some),
             Some(Err(error)) => Err(error.clone()),
             None => {
-                if !request.json {
+                if !request.output.is_json() {
                     trace_output::note_existing(path);
                 }
                 Ok(None)
@@ -102,7 +102,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .and_then(|check| check.empty_cache_execution),
         trace: publication.as_ref().map(versioned::artifact::publication),
     };
-    if request.json {
+    if request.output.is_json() {
         serde_json::to_writer(&mut *out, &report).map_err(|error| output_error(error.into()))?;
         writeln!(out).map_err(output_error)?;
     } else if let Ok(checked) = &checked {
@@ -116,7 +116,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         text(out, &display, checked).map_err(output_error)?;
     }
     if let Some(error) = publication_failed {
-        if !request.json {
+        if !request.output.is_json() {
             crate::note(&format!("trace publication failed: {error}"));
         }
         return Ok(2);

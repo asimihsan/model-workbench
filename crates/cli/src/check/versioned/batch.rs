@@ -29,7 +29,7 @@ pub(crate) use ordered::MAX_JOBS;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
-    pub(crate) json: bool,
+    pub(crate) output: crate::check::Output,
     pub(crate) share_safety: bool,
     pub(crate) jobs: NonZeroUsize,
     pub(crate) solver: Option<SolverMode>,
@@ -155,7 +155,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         },
         diagnostic: prepared.as_ref().err().map(diagnostic),
     };
-    let mut output = if request.json {
+    let mut output = if request.output.is_json() {
         Output::Json(BatchWriter::begin(out, &header).map_err(output_error)?)
     } else {
         if let Err(error) = prepared.as_ref() {
@@ -180,7 +180,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             });
             let trace_failed = matches!(trace, Some(Err(_)));
             let legacy_trace_error = trace_failed
-                && !request.json
+                && !request.output.is_json()
                 && request.solver.is_none()
                 && matches!(
                     result.as_ref().map(|report| &report.evidence),

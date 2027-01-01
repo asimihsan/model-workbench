@@ -54,7 +54,7 @@ pub(crate) fn read(
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| crate::args::input(format!("{}: {error}", path.display())))?;
+        .map_err(|error| crate::diagnostic::input(format!("{}: {error}", path.display())))?;
     if bytes.len() > limit {
         return Err(Diagnostic {
             kind: oversize,
@@ -68,14 +68,14 @@ pub(crate) fn read(
 /// Prepare a writable directory without reserving or replacing evidence files.
 pub(crate) fn prepare_trace_directory(path: &Path) -> Result<(), Diagnostic> {
     if path.as_os_str().is_empty() {
-        return Err(crate::args::input(
+        return Err(crate::diagnostic::input(
             "--trace-dir requires a nonempty directory path",
         ));
     }
     std::fs::create_dir_all(path)
         .and_then(|()| tempfile::NamedTempFile::new_in(path)?.close())
         .map_err(|error| {
-            crate::args::input(format!(
+            crate::diagnostic::input(format!(
                 "cannot prepare trace directory {}: {error}",
                 path.display()
             ))
@@ -107,31 +107,7 @@ fn write_atomically(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Diag
         }
         Ok(())
     };
-    write()
-        .map_err(|error| crate::args::input(format!("cannot publish {}: {error}", path.display())))
-}
-
-/// Render a witness as Mermaid and publish it, warning about actions no step took.
-pub(crate) fn draw(
-    diagram: &crate::args::Diagram,
-    input: workbench::WitnessDiagramInput<'_>,
-) -> Result<(), workbench::Diagnostic> {
-    let options = workbench::MermaidOptions {
-        lanes: diagram.lanes.clone(),
-        style: diagram.style.clone(),
-        caption: diagram.caption.clone(),
-        detail: diagram.detail,
-    };
-    let drawn = workbench::witness_mermaid(input, &options);
-    for action in &drawn.unused_actions {
-        crate::note(&format!(
-            "style or lane action {action} matched no step of this witness"
-        ));
-    }
-    for variable in &drawn.unknown_variables {
-        crate::note(&format!(
-            "style variable {variable} is not a variable of the model"
-        ));
-    }
-    publish(&diagram.path, drawn.text.as_bytes())
+    write().map_err(|error| {
+        crate::diagnostic::input(format!("cannot publish {}: {error}", path.display()))
+    })
 }

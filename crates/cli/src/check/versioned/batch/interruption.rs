@@ -77,7 +77,7 @@ model Interrupt {
     let name = |index: usize| crate::check::trace_output::batch_name(&description.queries[index]);
     let request = |trace_dir| Request {
         model: model.clone(),
-        json: true,
+        output: crate::check::Output::Json,
         share_safety,
         jobs,
         solver: None,
@@ -159,8 +159,11 @@ fn batch_completion_requires_delivering_totals() {
             RejectSummary::default(),
             crate::check::BatchRequest {
                 model: model.clone(),
-                json,
-                verdict_words: false,
+                output: if json {
+                    crate::check::BatchOutput::Json
+                } else {
+                    crate::check::BatchOutput::Text
+                },
                 quality: false,
                 jobs: std::num::NonZeroUsize::MIN,
                 options: CheckOptions::default(),
@@ -175,7 +178,7 @@ fn batch_completion_requires_delivering_totals() {
             RejectSummary::default(),
             Request {
                 model: model.clone(),
-                json,
+                output: crate::check::Output::select(json),
                 share_safety: false,
                 jobs,
                 solver: None,
@@ -193,7 +196,7 @@ fn batch_completion_requires_delivering_totals() {
                 RejectSummary::default(),
                 batch::Request {
                     model: model.clone(),
-                    json,
+                    output: crate::check::Output::select(json),
                     share_safety: false,
                     jobs,
                     classes: Vec::new(),
@@ -231,8 +234,7 @@ fn interrupted_quality_output_does_not_publish_later_workers_traces() {
                 options: CheckOptions::default(),
                 trace_dir: Some(traces.clone()),
                 filters: BatchFilters::default(),
-                json: false,
-                verdict_words: false,
+                output: crate::check::BatchOutput::Text,
                 quality: true,
                 jobs: NonZeroUsize::new(jobs).unwrap(),
             },

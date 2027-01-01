@@ -5,7 +5,7 @@ use std::{io::Write, path::PathBuf};
 use model_workbench as workbench;
 
 use crate::{
-    args::Diagram,
+    diagram,
     exit::{Status, note_failure},
     files, note, output_error, render, result_json,
 };
@@ -18,7 +18,23 @@ pub(crate) mod reduced;
 pub(crate) mod selection;
 mod trace_output;
 pub(crate) mod versioned;
-pub(crate) use batch::{BatchRequest, run_batch};
+pub(crate) use batch::{BatchOutput, BatchRequest, run_batch};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Output {
+    Text,
+    Json,
+}
+
+impl Output {
+    pub(crate) fn select(json: bool) -> Self {
+        if json { Self::Json } else { Self::Text }
+    }
+
+    pub(crate) fn is_json(self) -> bool {
+        matches!(self, Self::Json)
+    }
+}
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
@@ -27,7 +43,7 @@ pub(crate) struct Request {
     pub(crate) options: workbench::CheckOptions,
     pub(crate) progress: bool,
     pub(crate) quality: bool,
-    pub(crate) json: bool,
+    pub(crate) output: Output,
     pub(crate) ad_hoc: bool,
     pub(crate) declared_or_ad_hoc: bool,
     pub(crate) derived_model: Option<PathBuf>,
@@ -35,7 +51,7 @@ pub(crate) struct Request {
     pub(crate) replace_trace: bool,
     pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
-    pub(crate) diagram: Option<Diagram>,
+    pub(crate) diagram: Option<diagram::Request>,
 }
 
 fn publish_derived<'a>(
@@ -70,7 +86,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         options,
         progress,
         quality,
-        json,
+        output,
         ad_hoc,
         declared_or_ad_hoc,
         derived_model,
@@ -80,6 +96,8 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         instance_out,
         diagram,
     } = request;
+    let diagram = diagram.map(diagram::Request::load).transpose()?;
+    let json = output.is_json();
     let mut record = json.then(|| {
         result_json::Check::new(&scenario, &property, &options, progress, instance.is_some())
     });
@@ -226,16 +244,13 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
             let witness = report.witness.as_ref();
             let ending = workbench::WitnessEnding::for_outcome(report.outcome);
             match (witness, ending) {
-                (Some(witness), Some(ending)) => files::draw(
-                    diagram,
-                    workbench::WitnessDiagramInput {
-                        selection: &report.selection,
-                        instance: report.instance.as_ref(),
-                        ending,
-                        witness,
-                        lasso: report.lasso.as_ref(),
-                    },
-                ),
+                (Some(witness), Some(ending)) => diagram.draw(workbench::WitnessDiagramInput {
+                    selection: &report.selection,
+                    instance: report.instance.as_ref(),
+                    ending,
+                    witness,
+                    lasso: report.lasso.as_ref(),
+                }),
                 _ => {
                     note(&format!(
                         "no witness, so {} was not written",

@@ -23,7 +23,7 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
         let status = run(
             &mut out,
             Request {
-                json: true,
+                output: crate::check::Output::Json,
                 share_safety: false,
                 jobs: NonZeroUsize::MIN,
                 model: path.clone(),
@@ -69,7 +69,7 @@ fn schema_keeps_batch_trace_receipts_bound_to_requested_witnesses() {
         run(
             &mut output,
             Request {
-                json: true,
+                output: crate::check::Output::Json,
                 share_safety: false,
                 jobs: NonZeroUsize::MIN,
                 model,

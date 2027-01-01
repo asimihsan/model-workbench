@@ -28,7 +28,7 @@ use super::{
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
-    pub(crate) json: bool,
+    pub(crate) output: crate::check::Output,
     pub(crate) filters: BatchFilters,
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) work_limit: Option<u64>,
@@ -101,7 +101,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         },
         diagnostic: prepared.as_ref().err().map(versioned::diagnostic),
     };
-    let mut output = if request.json {
+    let mut output = if request.output.is_json() {
         Output::Json(wire::BatchWriter::begin(out, &header).map_err(output_error)?)
     } else {
         if let Err(error) = &prepared {

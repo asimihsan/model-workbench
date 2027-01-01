@@ -3,6 +3,8 @@ mod bundle;
 mod check;
 mod compare_runs;
 mod contrast;
+mod diagnostic;
+mod diagram;
 mod enumeration;
 mod exit;
 mod fairness;
@@ -15,6 +17,7 @@ mod quality;
 mod recording;
 mod refinement;
 mod render;
+mod replay;
 mod replay_shortening;
 mod result_json;
 mod review;
@@ -87,7 +90,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Bundle(request) => bundle::run(&mut out, request),
         Command::ReplayProof(request) => proof_replay::run(&mut out, request),
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),
-        Command::Contrast(request) => contrast::run(&mut out, request),
+        Command::Contrast(request) => contrast::run(&mut out, *request),
         Command::Enumerate(request) => enumeration::run(&mut out, request),
         Command::Sensitivity(request) => sensitivity::run(&mut out, request),
         Command::Refine(request) => refinement::run(&mut out, request),
@@ -107,82 +110,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::CheckAll(request) => check::run_batch(&mut out, request),
         Command::VerifiedBatch(request) => check::versioned::batch::run(&mut out, request),
         Command::Fairness(request) => fairness::run(&mut out, request),
-        Command::Replay {
-            model,
-            trace,
-            work_limit,
-            explain_fairness,
-            guard_work,
-            shorten_loop,
-            diagram,
-        } => {
-            let document = files::source(&model)?;
-            let bytes = files::trace(&trace)?;
-            let options = workbench::ReplayOptions {
-                work_limit,
-                ..Default::default()
-            };
-            if let Some(path) = shorten_loop {
-                return replay_shortening::run(&mut out, &document, &bytes, &options, &path);
-            }
-            let (report, fairness, disabling_edges, guards) = if let Some(guard_work) = guard_work {
-                let observed = workbench::replay_with_fairness_guards(
-                    &document, &bytes, &options, guard_work,
-                )?;
-                (
-                    observed.transitions.replay.report,
-                    observed.transitions.replay.fairness,
-                    observed.transitions.disabling_edges,
-                    Some(observed.guards),
-                )
-            } else if explain_fairness {
-                let observed =
-                    workbench::replay_with_fairness_transitions(&document, &bytes, &options)?;
-                (
-                    observed.replay.report,
-                    observed.replay.fairness,
-                    observed.disabling_edges,
-                    None,
-                )
-            } else {
-                (
-                    workbench::replay_with_options(&document, &bytes, &options)?,
-                    None,
-                    Vec::new(),
-                    None,
-                )
-            };
-            let drawing = diagram
-                .as_ref()
-                .map(|diagram| {
-                    files::draw(
-                        diagram,
-                        workbench::WitnessDiagramInput {
-                            selection: &report.selection,
-                            instance: Some(&report.instance),
-                            ending: workbench::WitnessEnding::Replayed,
-                            witness: &report.witness,
-                            lasso: report.lasso.as_ref(),
-                        },
-                    )
-                })
-                .transpose();
-            render::replay(&mut out, &report).map_err(output_error)?;
-            if explain_fairness {
-                render::replay_fairness(
-                    &mut out,
-                    &report.witness,
-                    fairness.as_ref(),
-                    &disabling_edges,
-                )
-                .map_err(output_error)?;
-            }
-            if let Some(guards) = guards {
-                render::replay_guards(&mut out, &guards).map_err(output_error)?;
-            }
-            drawing?;
-            Ok(0)
-        }
+        Command::Replay(request) => replay::run(&mut out, request),
     }
 }
 
@@ -191,5 +119,5 @@ fn note(message: &str) {
 }
 
 fn output_error(error: io::Error) -> workbench::Diagnostic {
-    args::input(format!("cannot write report: {error}"))
+    diagnostic::input(format!("cannot write report: {error}"))
 }

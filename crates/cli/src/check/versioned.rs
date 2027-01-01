@@ -24,7 +24,7 @@ mod text;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
-    pub(crate) json: bool,
+    pub(crate) output: crate::check::Output,
     pub(crate) scenario: String,
     pub(crate) property: String,
     pub(crate) solver: Option<SolverMode>,
@@ -109,7 +109,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                         request.proof_out.as_deref(),
                     ],
                 )?;
-                if !request.json {
+                if !request.output.is_json() {
                     crate::note("query synthesized without an expectation");
                 }
             } else {
@@ -200,7 +200,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         trace: trace.as_ref().map(artifact::publication),
         configuration: configuration.as_ref().map(artifact::publication),
     };
-    if request.json {
+    if request.output.is_json() {
         serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
         writeln!(out).map_err(output_error)?;
     } else if let Ok(checked) = &result {
@@ -222,13 +222,13 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 .map(|(_, error)| error)
         });
     if let Some(error) = publication_error {
-        if !request.json && request.solver.is_none() {
+        if !request.output.is_json() && request.solver.is_none() {
             // Preserve terminal diagnostic exit codes for legacy artifact errors.
             return Err(error.clone());
         }
         return Ok(2);
     }
-    if !request.json
+    if !request.output.is_json()
         && let Ok(checked) = &result
     {
         note_failed_expectation(checked);
