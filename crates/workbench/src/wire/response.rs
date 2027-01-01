@@ -32,7 +32,7 @@ use serde::Serialize;
 
 use super::{
     Capped, Diagnostic, DiagnosticKind, Json, Session, WIRE_BYTE_LIMIT, execute,
-    verified_check::VerifiedResult,
+    ordinary::OrdinaryResult, verified_check::VerifiedResult,
 };
 
 pub(super) enum EngineReport {
@@ -69,6 +69,10 @@ pub(super) enum EngineReport {
         work_limit: WorkUnits,
     },
     RelaxFairness(Relaxation),
+    OrdinaryCheck {
+        report: OrdinaryResult,
+        receipt: bool,
+    },
     VerifiedCheck(VerifiedResult),
     Replay(ReplayReport),
     ReplayDiagram(Diagram),
@@ -145,6 +149,9 @@ impl Session {
             }
             Ok(EngineReport::RelaxFairness(report)) => {
                 self.encode_canonical_report(report, FAIRNESS_PRESENTATION)
+            }
+            Ok(EngineReport::OrdinaryCheck { report, receipt }) => {
+                self.encode_canonical_result(report.canonical(), receipt)
             }
             Ok(EngineReport::VerifiedCheck(report)) => {
                 self.encode_canonical_result(report.canonical(), VERIFIED_CHECK_PRESENTATION)

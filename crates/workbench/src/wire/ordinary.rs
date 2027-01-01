@@ -9,17 +9,25 @@ use model_workbench_protocol::{
         OrdinaryKind, OrdinaryOutcome, TraceAttachment, TraceCheckReport, TraceKind,
     },
 };
-use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::{CheckOptions, Diagnostic, Json};
 
-pub(super) fn present(
+pub(super) struct OrdinaryResult {
     report: crate::CheckReport,
-    options: Option<&CheckOptions>,
+    options: Option<CheckOptions>,
     trace: bool,
     instance: bool,
-) -> Result<Json, Diagnostic> {
+    instance_artifact: Option<String>,
+    trace_artifact: Option<String>,
+}
+
+pub(super) fn prepare(
+    report: crate::CheckReport,
+    options: Option<CheckOptions>,
+    trace: bool,
+    instance: bool,
+) -> Result<OrdinaryResult, Diagnostic> {
     let instance_artifact = report
         .instance
         .as_ref()
@@ -31,68 +39,90 @@ pub(super) fn present(
         .map(|_| crate::encode_trace(&report).map(json_text))
         .transpose()?;
 
-    let check = OrdinaryCheckFields {
-        selection: &report.selection,
-        outcome: outcome(report.outcome),
-        expectation: report.expectation.map(Into::into),
-        engine: report.engine.into(),
-        coverage: report.coverage.into(),
-        execution: report.execution.into(),
-        stats: report.stats.into(),
-        canonical_keys: options
-            .and_then(|options| options.symmetry.as_ref().map(|rows| rows.keys.as_slice())),
-    };
-    let presentation = if let Some(options) = options.filter(|_| trace || instance) {
-        let request = AttachmentRequest {
-            source_sha256: &report.source_sha256,
-            generation: options.generation,
-            work_limit: options.work_limit.map(WorkUnits),
+    Ok(OrdinaryResult {
+        report,
+        options,
+        trace,
+        instance,
+        instance_artifact,
+        trace_artifact,
+    })
+}
+
+impl OrdinaryResult {
+    pub(super) fn canonical(self) -> Result<Json, Diagnostic> {
+        let Self {
+            report,
+            options,
+            trace,
+            instance,
+            instance_artifact,
+            trace_artifact,
+        } = self;
+        let check = OrdinaryCheckFields {
+            selection: &report.selection,
+            outcome: outcome(report.outcome),
+            expectation: report.expectation.map(Into::into),
+            engine: report.engine.into(),
+            coverage: report.coverage.into(),
+            execution: report.execution.into(),
+            stats: report.stats.into(),
+            canonical_keys: options
+                .as_ref()
+                .and_then(|options| options.symmetry.as_ref().map(|rows| rows.keys.as_slice())),
         };
-        let trace_attachment = || TraceAttachment {
-            trace_sha256: digest(trace_artifact.as_deref()),
-            trace: trace_artifact,
-        };
-        if instance {
-            let instance = InstanceAttachment {
-                instance_sha256: digest(instance_artifact.as_deref()),
-                instance_artifact,
+        let presentation = if let Some(options) = options.as_ref().filter(|_| trace || instance) {
+            let request = AttachmentRequest {
+                source_sha256: &report.source_sha256,
+                generation: options.generation,
+                work_limit: options.work_limit.map(WorkUnits),
             };
-            if trace {
-                OrdinaryCheckReport::InstanceAndTrace(InstanceAndTraceCheckReport {
-                    kind: ArtifactsKind::CheckArtifactsV1,
-                    check,
-                    request,
-                    instance,
-                    trace: trace_attachment(),
-                })
+            let trace_attachment = || TraceAttachment {
+                trace_sha256: digest(trace_artifact.as_deref()),
+                trace: trace_artifact,
+            };
+            if instance {
+                let instance = InstanceAttachment {
+                    instance_sha256: digest(instance_artifact.as_deref()),
+                    instance_artifact,
+                };
+                if trace {
+                    OrdinaryCheckReport::InstanceAndTrace(InstanceAndTraceCheckReport {
+                        kind: ArtifactsKind::CheckArtifactsV1,
+                        check,
+                        request,
+                        instance,
+                        trace: trace_attachment(),
+                    })
+                } else {
+                    OrdinaryCheckReport::Instance(InstanceCheckReport {
+                        kind: ArtifactsKind::CheckArtifactsV1,
+                        check,
+                        request,
+                        instance,
+                    })
+                }
             } else {
-                OrdinaryCheckReport::Instance(InstanceCheckReport {
-                    kind: ArtifactsKind::CheckArtifactsV1,
+                OrdinaryCheckReport::Trace(TraceCheckReport {
+                    kind: TraceKind::CheckTraceV1,
                     check,
                     request,
-                    instance,
+                    trace: trace_attachment(),
                 })
             }
         } else {
-            OrdinaryCheckReport::Trace(TraceCheckReport {
-                kind: TraceKind::CheckTraceV1,
+            OrdinaryCheckReport::Full(FullCheckReport {
+                kind: OrdinaryKind::Check,
                 check,
-                request,
-                trace: trace_attachment(),
+                instance: report.instance.as_ref(),
+                witness: report.witness.as_ref(),
+                lasso: report.lasso.as_ref(),
+                instance_artifact,
+                trace: trace_artifact,
             })
-        }
-    } else {
-        OrdinaryCheckReport::Full(FullCheckReport {
-            kind: OrdinaryKind::Check,
-            check,
-            instance: report.instance.as_ref(),
-            witness: report.witness.as_ref(),
-            lasso: report.lasso.as_ref(),
-            instance_artifact,
-            trace: trace_artifact,
-        })
-    };
-    Ok(json!(presentation))
+        };
+        super::response::canonical_report(presentation)
+    }
 }
 
 pub(super) fn outcome(value: crate::Outcome) -> OrdinaryOutcome {

@@ -228,9 +228,8 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             let document = session.document(&source)?;
             let options = check_options(options, storage);
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
-            let report =
-                ordinary::present(report, Some(&options), include_trace, include_instance)?;
-            Ok(EngineReport::Json { report, receipt })
+            let report = ordinary::prepare(report, Some(options), include_trace, include_instance)?;
+            Ok(EngineReport::OrdinaryCheck { report, receipt })
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch(batch) => {
@@ -266,8 +265,8 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &instance,
                 &check_options(options, storage),
             )?;
-            let report = ordinary::present(report, None, false, false)?;
-            Ok(EngineReport::Json {
+            let report = ordinary::prepare(report, None, false, false)?;
+            Ok(EngineReport::OrdinaryCheck {
                 report,
                 receipt: PINNED_CHECK_PRESENTATION,
             })
