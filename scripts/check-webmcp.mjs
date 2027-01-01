@@ -3,7 +3,7 @@ import {checkSummary} from "./check-webmcp-summary.mts";
 import {checkColdReduction} from "./check-webmcp-reduction.mts";
 // Exercise the browser registration surface against the actual packaged engine.
 import {checkSelectedPin} from "./check-webmcp-pair.mts";
-import {checkCoverage} from "./check-webmcp-coverage.mts";
+import {checkCoverage,checkPendingCoverageReports} from "./check-webmcp-coverage.mts";
 import {checkFairnessReports} from "./check-webmcp-fairness-reports.mts";
 import {checkReductionReports} from "./check-webmcp-reduction-reports.mts";
 import {checkContinuationReports} from "./check-webmcp-continuation-reports.mts";
@@ -68,7 +68,8 @@ try {
   await checkFairnessReports(page,{source,fair,outbox,printShop});
   await checkReductionReports(page,source,delivery);
   await checkContinuationReports(page,source,delivery);
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,garden}) => {
+  await checkPendingCoverageReports(page,source,backup);
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,garden}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -92,12 +93,6 @@ try {
       return answer;
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
-    const upload = {source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"5000000"};
-    const coverage = await invoke("pending_coverage",upload);
-    const drop = coverage.report.rows.find(row=>row.action==="connectionDrops");
-    if (!coverage.report.exhaustive || drop.named!=="1" || drop.pending!=="0") throw Error("Wrong drop timing");
-    if ((await invoke("pending_coverage",{...upload,work_limit:"1"})).status!=="cutoff") throw Error("Missing cutoff");
-    await invoke("pending_coverage",args);
     const predicate = "Y".repeat(177);
     const generated = "model Demo { predicate "+predicate+" = true " +
       Array.from({length:270},(_,i)=>"scenario S"+i+" {} find instance "+predicate+" in S"+i).join(" ")+" }";
@@ -390,7 +385,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,garden});
+  },{source,changed,fair,publishing,garden});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,

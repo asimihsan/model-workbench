@@ -1,5 +1,6 @@
 import type {Page, Route} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {InvariantCoverageToolArguments} from "@workbench/invariant-coverage-tool-arguments";
+import type {ObservationRequest} from "@workbench/observation-request";
 import type {PendingCoverageToolArguments} from "@workbench/pending-coverage-tool-arguments";
 
 type CoverageCase =
@@ -110,4 +111,48 @@ async function checkFinalHop(page: Page,source: string,backup: string) {
     } finally { window.Worker = original; }
   },{source,backup});
   if (failures.length) throw Error("Accepted altered coverage "+JSON.stringify(failures));
+}
+
+export async function checkPendingCoverageReports(page: Page, source: string, backup: string) {
+  await page.evaluate(async ({source,backup}) => {
+    const api = document.modelContext;
+    if (!api) throw Error("Missing WebMCP browser API");
+    const tool = (await api.getTools()).find(t=>t.name==="model_workbench_pending_coverage");
+    if (!tool) throw Error("Missing pending coverage tool");
+    const path = "./pkg/engine.js";
+    const engine = await import(path) as {
+      default(): Promise<unknown>;
+      WorkbenchSession: new () => {execute(request: string): string; free(): void};
+    };
+    await engine.default();
+    const session = new engine.WorkbenchSession();
+    function fields(value: unknown): Record<string, unknown> {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Expected a pending coverage object");
+      return value as Record<string, unknown>;
+    }
+    const run = async (args: PendingCoverageToolArguments) => {
+      const result = await api.executeTool(tool,args);
+      const answer = fields(typeof result==="string"?JSON.parse(result):result);
+      const request = {operation:"pending_coverage",...args} satisfies ObservationRequest;
+      const direct = fields(JSON.parse(session.execute(JSON.stringify(request))));
+      if (direct["ok"] ? JSON.stringify(direct["report"])!==JSON.stringify(answer["report"]) :
+          answer["status"]!=="diagnostic" || answer["kind"]!==fields(direct["error"])["kind"]) {
+        throw Error("Pending coverage diverged from direct WASM execution: "+answer["status"]);
+      }
+      const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(args.source));
+      const hash = Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+      if (answer["source_sha256"] !== hash) throw Error("Incorrect model identity");
+      return answer;
+    };
+    try {
+      const upload = {source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"5000000"};
+      const coverage = fields((await run(upload))["report"]);
+      const rows = coverage["rows"];
+      if (!Array.isArray(rows)) throw Error("Missing pending coverage rows");
+      const drop = (rows as unknown[]).map(fields).find(row=>row["action"]==="connectionDrops");
+      if (!coverage["exhaustive"] || drop?.["named"]!=="1" || drop["pending"]!=="0") throw Error("Wrong drop timing");
+      if ((await run({...upload,work_limit:"1"}))["status"]!=="cutoff") throw Error("Missing cutoff");
+      await run({source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"});
+    } finally { session.free(); }
+  },{source,backup});
 }
