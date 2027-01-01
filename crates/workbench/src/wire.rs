@@ -1,6 +1,7 @@
 //! Stable JSON gateway shared by native callers and thin WASM bindings.
 //! All semantic `u64` quantities use decimal strings, including work limits.
 use crate::{CheckOptions, Diagnostic, DiagnosticKind};
+use model_workbench_protocol::wire::bundle::{BUNDLE_PRESENTATION, BundleArguments, BundleReport};
 use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
@@ -77,10 +78,15 @@ pub fn execute_json(request: &str) -> String {
 
 fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFailure> {
     let storage = session.storage;
-    let report: Result<Json, Diagnostic> = match decode_request(request)? {
-        Request::ResolveBundle { entry, bundle } => {
-            let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
-            Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
+    match decode_request(request)? {
+        Request::ResolveBundle(BundleArguments { entry, bundle }) => {
+            let model = crate::bundle_model(&entry, bundle.sources())?;
+            Ok(EngineReport::Json {
+                report: response::canonical_report(BundleReport::ResolvedBundle {
+                    source: model.source(),
+                })?,
+                receipt: BUNDLE_PRESENTATION,
+            })
         }
         Request::CompareFairness(CompareFairnessArguments {
             source,
@@ -104,10 +110,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 },
                 reuse_graph,
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: FAIRNESS_PRESENTATION,
-            });
+            })
         }
         Request::RelaxFairness(RelaxFairnessArguments {
             evidence_row,
@@ -125,10 +131,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit.0,
                 evidence_row,
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: FAIRNESS_PRESENTATION,
-            });
+            })
         }
         Request::InspectFairness(InspectFairnessArguments {
             source,
@@ -162,26 +168,26 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     assumptions: contrast_assumptions(&inspection),
                 },
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: FAIRNESS_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "behavioral-reduction-study")]
         Request::CheckReducedSafety(ReductionArguments { source, request }) => {
             let report = reduced_run::execute(session.document(&source)?, request)?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: REDUCTION_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "behavioral-reduction-study")]
         Request::InspectReduction(ReductionArguments { source, request }) => {
             let report = reduction::inspect(session.document(&source)?, request)?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: REDUCTION_PRESENTATION,
-            });
+            })
         }
         Request::InspectProperty(ObservationArguments {
             source,
@@ -195,19 +201,19 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &property,
                 work_limit.0,
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: INSPECT_PROPERTY_PRESENTATION,
-            });
+            })
         }
         Request::Describe(request) => {
             let receipt = request.requires_presentation();
             let report = describe::execute(session, request)?;
             // Preserve the established sorted JSON representation and presentation digest.
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: json!(report),
                 receipt,
-            });
+            })
         }
         #[cfg(feature = "branch-observation-study")]
         Request::InvariantCoverage(ObservationArguments {
@@ -223,10 +229,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit,
                 storage,
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: COVERAGE_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "branch-observation-study")]
         Request::PendingCoverage(ObservationArguments {
@@ -242,10 +248,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit,
                 storage,
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: COVERAGE_PRESENTATION,
-            });
+            })
         }
         Request::Check(request) => {
             let receipt = request.requires_presentation();
@@ -262,7 +268,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
             let report =
                 ordinary::present(report, Some(&options), include_trace, include_instance)?;
-            return Ok(EngineReport::Json { report, receipt });
+            Ok(EngineReport::Json { report, receipt })
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch(batch) => {
@@ -272,7 +278,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 work_limit: batch.work_limit.map(|limit| limit.0),
                 ..CheckOptions::default()
             };
-            return study_batch::execute(
+            study_batch::execute(
                 document,
                 options,
                 batch.filters,
@@ -280,7 +286,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 batch.solver,
                 batch.include_instances,
             )
-            .map(EngineReport::StudySafetyBatch);
+            .map(EngineReport::StudySafetyBatch)
         }
         Request::CheckPinned(PinnedCheckArguments {
             source,
@@ -299,10 +305,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &check_options(options, storage),
             )?;
             let report = ordinary::present(report, None, false, false)?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: PINNED_CHECK_PRESENTATION,
-            });
+            })
         }
         Request::CheckVerified(VerifiedCheckArguments {
             source,
@@ -321,24 +327,24 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 instance.as_deref(),
                 &check_options(options, storage),
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: VERIFIED_CHECK_PRESENTATION,
-            });
+            })
         }
         Request::Contrast(request) => {
             let report = contrast::execute(session, request)?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: model_workbench_protocol::wire::contrast::CONTRAST_PRESENTATION,
-            });
+            })
         }
         Request::Continuation(request) => {
             let report = continuation::execute(session, request)?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: CONTINUATION_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "model-session-study")]
         Request::CheckRecording(CheckRecordingArguments {
@@ -357,10 +363,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 &recording,
                 work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report,
                 receipt: RECORDING_CHECK_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "model-session-study")]
         Request::RecordingResponse(RecordingResponseArguments {
@@ -377,10 +383,10 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 grounding,
                 work_limit.map_or(crate::DEFAULT_WORK_LIMIT, |units| units.0),
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: RECORDING_RESPONSE_PRESENTATION,
-            });
+            })
         }
         #[cfg(feature = "model-session-study")]
         Request::RecordingContinuation(RecordingContinuationArguments {
@@ -405,32 +411,27 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                     storage,
                 },
             )?;
-            return Ok(EngineReport::Json {
+            Ok(EngineReport::Json {
                 report: response::canonical_report(report)?,
                 receipt: RECORDING_RESPONSE_PRESENTATION,
-            });
+            })
         }
         Request::Replay(request) => {
             let report = replay::execute(session, request)?;
-            return Ok(EngineReport::Replay(report));
+            Ok(EngineReport::Replay(report))
         }
         Request::ShortenLoop(request) => {
             let report =
                 shortening::execute(session, &request.source, &request.trace, request.work_limit)?;
-            return Ok(EngineReport::ShortenLoop(report));
+            Ok(EngineReport::ShortenLoop(report))
         }
         Request::ReplayDiagram(request) => {
             let report = replay::diagram(session, request)?;
-            return Ok(EngineReport::ReplayDiagram(report));
+            Ok(EngineReport::ReplayDiagram(report))
         }
-    };
-    report
-        .map(|report| EngineReport::Json {
-            report,
-            receipt: false,
-        })
-        .map_err(WireFailure::from)
+    }
 }
+
 fn check_options(options: WireCheckOptions, storage: crate::StorageMode) -> CheckOptions {
     use model_workbench_protocol::check::v2::ExecutionMode;
     CheckOptions {

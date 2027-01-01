@@ -65,6 +65,8 @@ tool-replay-arguments
 tool-replay-diagram-arguments
 tool-shorten-loop-arguments
 tool-verified-check-arguments
+wire-bundle-reply
+wire-bundle-request
 wire-check-request
 wire-continuation-reply
 wire-continuation-request

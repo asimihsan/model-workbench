@@ -3,6 +3,8 @@ use std::{
     ops::Range,
 };
 
+pub use model_workbench_protocol::wire::bundle::{BUNDLE_MANIFEST_BYTE_LIMIT, BundleSource};
+use model_workbench_protocol::wire::bundle::{SourceBundle, valid_bundle_id};
 use model_workbench_syntax::{Node, SyntaxNode};
 use sha2::{Digest, Sha256};
 
@@ -12,22 +14,10 @@ use crate::{
 };
 
 const MAX_SOURCES: usize = 32;
-const MAX_ID_BYTES: usize = 64;
-
-/// Maximum encoded size accepted by the standalone bundle command.
-pub const BUNDLE_MANIFEST_BYTE_LIMIT: usize = 2 * 1024 * 1024;
-
-#[derive(Debug, serde::Deserialize)]
-enum Schema {
-    #[serde(rename = "model-workbench/source-bundle/v1")]
-    V1,
-}
 
 /// Text sources supplied as data, without implicit file or network access.
 #[derive(Debug)]
-pub struct BundleManifest {
-    sources: Vec<BundleSource>,
-}
+pub struct BundleManifest(SourceBundle);
 
 impl BundleManifest {
     /// Decode the versioned manifest with its standalone size limit.
@@ -35,46 +25,14 @@ impl BundleManifest {
         if bytes.len() > BUNDLE_MANIFEST_BYTE_LIMIT {
             return Err(cutoff("source bundle manifest exceeds its byte limit"));
         }
-        let crate::strict_json::Strict(value) = serde_json::from_slice(bytes)
-            .map_err(|error| input(format!("invalid source bundle: {error}")))?;
-        Self::from_json(value)
-    }
-
-    pub(crate) fn from_json(value: serde_json::Value) -> Result<Self, Diagnostic> {
-        let schema = value.get("schema").and_then(serde_json::Value::as_str);
-        let sources = value.get("sources").and_then(serde_json::Value::as_array);
-        if schema.is_none()
-            || !sources.is_some_and(|sources| sources.iter().all(|source| source.is_object()))
-        {
-            return Err(input("source bundle and its sources must use JSON records"));
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct ManifestRecord {
-            #[serde(rename = "schema")]
-            _schema: Schema,
-            sources: Vec<BundleSource>,
-        }
-
-        let manifest: ManifestRecord = serde_json::from_value(value)
-            .map_err(|error| input(format!("invalid source bundle: {error}")))?;
-        Ok(Self {
-            sources: manifest.sources,
-        })
+        serde_json::from_slice(bytes)
+            .map(Self)
+            .map_err(|error| input(format!("invalid source bundle: {error}")))
     }
 
     pub fn resolve(&self, entry: &str) -> Result<BundledModel, Diagnostic> {
-        bundle_model(entry, &self.sources)
+        bundle_model(entry, self.0.sources())
     }
-}
-
-/// A named model source and its explicit dependencies within a bundle.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BundleSource {
-    pub id: String,
-    pub source: String,
-    pub requires: Vec<String>,
 }
 
 /// A standalone model produced by resolving an entry and its dependencies.
@@ -141,7 +99,7 @@ impl BundledModel {
 /// sibling IDs. The standalone source binds the dependency graph and full
 /// bytes of each participating model, including its comments.
 pub fn bundle_model(entry: &str, sources: &[BundleSource]) -> Result<BundledModel, Diagnostic> {
-    if !valid_id(entry) {
+    if !valid_bundle_id(entry) {
         return Err(input("invalid bundle entry ID"));
     }
     let indexed = index(sources)?;
@@ -207,7 +165,7 @@ fn index(sources: &[BundleSource]) -> Result<BTreeMap<&str, &BundleSource>, Diag
         remaining = remaining
             .checked_sub(part.source.len())
             .ok_or_else(|| cutoff(format!("bundle exceeds {SOURCE_BYTE_LIMIT} source bytes")))?;
-        if !valid_id(&part.id) {
+        if !valid_bundle_id(&part.id) {
             return Err(input(format!("invalid bundle source ID {:?}", part.id)));
         }
         if indexed.insert(part.id.as_str(), part).is_some() {
@@ -221,7 +179,7 @@ fn index(sources: &[BundleSource]) -> Result<BTreeMap<&str, &BundleSource>, Diag
         }
         let mut unique = BTreeSet::new();
         for dependency in &part.requires {
-            if !valid_id(dependency) || !unique.insert(dependency) {
+            if !valid_bundle_id(dependency) || !unique.insert(dependency) {
                 return Err(input(format!(
                     "{} has an invalid or repeated dependency",
                     part.id
@@ -230,14 +188,6 @@ fn index(sources: &[BundleSource]) -> Result<BTreeMap<&str, &BundleSource>, Diag
         }
     }
     Ok(indexed)
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_ID_BYTES
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn visit<'a>(

@@ -1,5 +1,6 @@
 //! Request decoding and the available operations for this feature profile.
 
+use model_workbench_protocol::wire::bundle::BundleArguments;
 use model_workbench_protocol::wire::continuation::ContinuationArguments;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
@@ -12,7 +13,6 @@ use model_workbench_protocol::wire::recording::{
 #[cfg(feature = "behavioral-reduction-study")]
 use model_workbench_protocol::wire::reduction::ReductionArguments;
 use serde::{Deserialize, Serialize};
-use serde_json::Value as Json;
 
 use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad};
 
@@ -37,10 +37,7 @@ macro_rules! requests {
 }
 
 requests! {
-    ResolveBundle => "resolve_bundle" {
-        entry: String,
-        bundle: Json,
-    },
+    ResolveBundle => "resolve_bundle" (BundleArguments<'static>),
     CompareFairness => "compare_fairness" (CompareFairnessArguments<'static>),
     RelaxFairness => "relax_fairness" (RelaxFairnessArguments<'static>),
     InspectFairness => "inspect_fairness" (InspectFairnessArguments<'static>),

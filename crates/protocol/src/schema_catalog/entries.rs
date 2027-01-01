@@ -496,6 +496,20 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-bundle-reply",
+        crate::wire::bundle::reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-bundle-request",
+        crate::wire::bundle::request_schema,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-check-request",
         crate::wire::check::request_schema,
         Deserialize,
