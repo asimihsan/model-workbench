@@ -317,7 +317,7 @@ test("coverage receipts bind one exact query and never upgrade a cutoff", async 
         {operation:pending?"invariant_coverage":"pending_coverage"}])
       await assert.rejects(receiptResult(original,{...request,...change}));
     for (const change of [{work:"4"},{verdict:"unknown"},{verdict:"violation"},
-        {states:"1",work:"0"},{states:"01"},{states:undefined},{states:"18446744073709551616"},pending?{exhaustive:true}:
+        {states:"1",work:"0"},{states:"01"},{states:undefined},{unrecognized:true},{states:"18446744073709551616"},pending?{exhaustive:true}:
         {actions:{...table.actions,exhaustive:true}}])
       await assert.rejects(receiptResult(packet(change),request));
     const holds = packet({verdict:"holds"});

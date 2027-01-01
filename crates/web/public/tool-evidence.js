@@ -348,7 +348,7 @@ export async function receiptResult(packet, request, local = false) {
   }
   const source = request.source;
   const operation = request.operation;
-  const rawInput = ["check_recording", "shorten_loop", "replay_diagram"].includes(operation)
+  const rawInput = ["check_recording", "shorten_loop", "replay_diagram", "invariant_coverage", "pending_coverage"].includes(operation)
     ? {...request}
     : undefined;
   const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
@@ -374,6 +374,10 @@ export async function receiptResult(packet, request, local = false) {
     const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
+  if (operation === "invariant_coverage" || operation === "pending_coverage") {
+    const {coverageReceipt} = await import("./observation-transport.js");
+    return coverageReceipt(raw, rawInput, digest);
+  }
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
   if (request.operation === "check" && usesReceipt(request)) {
@@ -395,30 +399,6 @@ export async function receiptResult(packet, request, local = false) {
     }
     if (request.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
     if (request.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
-    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
-  }
-  if (["invariant_coverage","pending_coverage"].includes(request.operation)) {
-    // The Worker checks the full typed table against WASM. Bind those same
-    // bytes to this call before deriving a status for the page or tool.
-    const source_sha256 = await digest(request.source);
-    if (ok !== true || !sameJson(Object.keys(reply).sort(),["ok","report"]) ||
-        encoder.encode(raw).length + 64 > 65536 ||
-        report.kind !== request.operation+"_v1" || report.source_sha256 !== source_sha256 ||
-        report.scenario !== request.scenario || report.property !== request.property ||
-        report.work_limit !== request.work_limit || !paid(report.work,request.work_limit) ||
-        !["holds","violation","cutoff"].includes(report.verdict) ||
-        !paid(report.states,"18446744073709551615") ||
-        report.states !== "0" && report.work === "0" ||
-        report.states === "0" && report.verdict === "violation") throw Error();
-    const complete = report.verdict === "holds" && report.states !== "0";
-    if (request.operation === "pending_coverage") {
-      if (!Array.isArray(report.rows) || typeof report.exhaustive !== "boolean" ||
-          report.exhaustive && !complete ||
-          report.states === "0" && report.verdict !== "cutoff") throw Error();
-    } else if (!Array.isArray(report.actions?.rows) ||
-        !["observed","unsupported"].includes(report.branches?.status) ||
-        !complete && (report.actions.exhaustive || report.branches.exhaustive)) throw Error();
-    const result = {status:report.verdict === "cutoff" ? "cutoff" : "checked",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   if (request.operation === "check_reduced_safety") {
