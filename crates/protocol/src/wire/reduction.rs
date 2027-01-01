@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{reduction_plan::Request, strict_json::Strict};
 
+pub const REDUCTION_PRESENTATION: bool = true;
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -63,13 +65,81 @@ fn request_record<'de, D: Deserializer<'de>>(d: D) -> Result<Request<'static>, D
 #[cfg(feature = "report-schema")]
 pub(crate) fn request_schema() -> schemars::Schema {
     let mut schema = crate::report_schema::for_deserialize::<ReductionRequest<'static>>();
-    let limit = schema
+    nonnull_analysis_allowance(&mut schema);
+    schema.insert(
+        "x-workbench-presentation-policy".into(),
+        serde_json::json!({
+            "inspect_reduction": REDUCTION_PRESENTATION,
+            "check_reduced_safety": REDUCTION_PRESENTATION,
+        }),
+    );
+    schema
+}
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn plan_reply_schema() -> schemars::Schema {
+    let mut schema = super::closed_reply_schema::<crate::reduction_plan::Report<'static>>(&[
+        "Engine",
+        "DiagnosticReport",
+        "Span",
+    ]);
+    nonnull_analysis_allowance(&mut schema);
+    *wire_definition(&mut schema, "/Report/properties/source_sha256") =
+        serde_json::json!({"type": "string"});
+    schema
+}
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn reduced_check_reply_schema() -> schemars::Schema {
+    use serde_json::{Value, json};
+
+    let mut schema =
+        super::closed_reply_schema::<crate::reduced_safety::portable::Run<'static>>(&[
+            "Engine",
+            "DiagnosticReport",
+            "Span",
+        ]);
+    nonnull_analysis_allowance(&mut schema);
+    for (pointer, reference) in [
+        ("/Request/properties/binding_strategy", "BindingStrategy"),
+        ("/Request/properties/empty_cache_limits", "EmptyCacheLimits"),
+        ("/Report/properties/binding_execution", "BindingExecution"),
+        (
+            "/Report/properties/empty_cache_execution",
+            "EmptyCacheExecution",
+        ),
+        ("/Report/properties/trace", "Publication"),
+    ] {
+        *wire_definition(&mut schema, pointer) = json!({"$ref": format!("#/$defs/{reference}")});
+    }
+    *wire_definition(&mut schema, "/Report/properties/source_sha256") = json!({"type": "string"});
+    *wire_definition(&mut schema, "/Request/properties/trace_requested") =
+        json!({"type": "boolean", "const": true});
+    for branch in wire_definition(&mut schema, "/Publication/oneOf")
+        .as_array_mut()
+        .expect("trace publication alternatives")
+    {
+        branch["additionalProperties"] = Value::Bool(false);
+    }
+    schema
+}
+
+#[cfg(feature = "report-schema")]
+fn nonnull_analysis_allowance(schema: &mut schemars::Schema) {
+    // A missing allowance uses the search budget. Keep the retained
+    // report schemas independent of the live gateway.
+    *wire_definition(schema, "/Request/properties/analysis_work_limit") =
+        serde_json::json!({"$ref": "#/$defs/WorkUnits"});
+}
+
+#[cfg(feature = "report-schema")]
+fn wire_definition<'a>(
+    schema: &'a mut schemars::Schema,
+    pointer: &str,
+) -> &'a mut serde_json::Value {
+    schema
         .as_object_mut()
         .and_then(|schema| schema.get_mut("$defs"))
-        .and_then(|defs| defs.pointer_mut("/Request/properties/analysis_work_limit"))
-        .expect("reduction analysis allowance schema");
-    // A missing allowance uses the search budget. An explicit null is
-    // invalid at the gateway. Keep the retained report root independent.
-    *limit = serde_json::json!({"$ref": "#/$defs/WorkUnits"});
-    schema
+        .and_then(|defs| defs.pointer_mut(pointer))
+        .unwrap_or_else(|| panic!("missing reduction wire schema at {pointer}"))
 }

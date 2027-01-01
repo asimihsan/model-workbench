@@ -89,14 +89,10 @@ impl WireFailure {
 pub(super) fn requires_presentation(report: &Json) -> bool {
     matches!(
         report["kind"].as_str(),
-        Some("invariant_coverage_v1" | "pending_coverage_v1" | "reduced_safety_v1")
+        Some("invariant_coverage_v1" | "pending_coverage_v1")
     ) || matches!(
         report["schema"].as_str(),
-        Some(
-            "model-workbench/reduction-plan/v1"
-                | "model-workbench/recording-check/v1"
-                | "model-workbench/operation-recording-check/v1"
-        )
+        Some("model-workbench/recording-check/v1" | "model-workbench/operation-recording-check/v1")
     )
 }
 

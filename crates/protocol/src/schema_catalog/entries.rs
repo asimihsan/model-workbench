@@ -551,6 +551,20 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-reduced-check-reply",
+        crate::wire::reduction::reduced_check_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
+        "wire-reduction-plan-reply",
+        crate::wire::reduction::plan_reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-reduction-request",
         crate::wire::reduction::request_schema,
         Deserialize,
