@@ -2,6 +2,7 @@
 
 pub mod batch;
 mod bounded;
+pub mod contrast;
 pub mod describe;
 pub mod ordinary_check;
 pub mod replay;

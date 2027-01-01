@@ -356,6 +356,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-contrast-arguments",
+        for_deserialize::<crate::tools::contrast::ContrastToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "tool-describe-arguments",
         for_deserialize::<crate::tools::describe::DescribeToolArguments>,
         Deserialize,
