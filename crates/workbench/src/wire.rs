@@ -270,37 +270,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 receipt: VERIFIED_CHECK_PRESENTATION,
             });
         }
-        Request::Contrast {
-            source,
-            mode,
-            baseline,
-            alternative,
-            property,
-            instance,
-            baseline_trace,
-            observables,
-            state,
-            work_limit,
-        } => {
-            let document = session.document(&source)?;
-            let instance = instance
-                .map(|json| crate::decode_instance(document, json.as_bytes()))
-                .transpose()?;
-            let options = crate::ContrastOptions {
-                work_limit: limit(work_limit)?,
-                instance: instance.as_ref(),
-                baseline_trace: baseline_trace.as_deref().map(str::as_bytes),
-                observables: &observables,
-            };
-            contrast::execute(
-                document,
-                mode,
-                &property,
-                (&baseline, &alternative),
-                &options,
-                state,
-            )
-        }
+        Request::Contrast(request) => contrast::execute(session, request),
         Request::Continuation {
             source,
             scenario,

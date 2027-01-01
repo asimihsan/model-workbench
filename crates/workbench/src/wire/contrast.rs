@@ -3,12 +3,12 @@ use crate::{BehaviorAssessment, ContrastReport, ContrastStatus, FairnessKind};
 use model_workbench_protocol::wire::WireDiagnostic;
 use std::borrow::Cow;
 
+use model_workbench_protocol::wire::contrast::ContrastArguments;
 use model_workbench_protocol::{
     WorkUnits,
     check::v2::Span,
-    contrast::v1::{AssumptionGroup, Assumptions, Obligation, StageStatus, Strength},
+    contrast::v1::{AssumptionGroup, Assumptions, Mode, Obligation, StageStatus, Strength},
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod assessment;
@@ -17,34 +17,45 @@ pub use assessment::contrast_evidence;
 
 const INLINE_TRACE_LIMIT: usize = 1024 * 1024;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum Mode {
-    Fairness,
-    Behavior,
-}
-
 pub(super) fn execute(
-    document: &crate::Document,
-    mode: Mode,
-    property: &str,
-    (baseline, alternative): (&str, &str),
-    options: &crate::ContrastOptions<'_>,
-    state: Option<u32>,
+    session: &mut super::Session,
+    request: ContrastArguments<'_>,
 ) -> Result<Value, crate::Diagnostic> {
+    let ContrastArguments {
+        source,
+        mode,
+        property,
+        baseline,
+        alternative,
+        instance,
+        baseline_trace,
+        observables,
+        state,
+        work_limit,
+    } = request;
+    let document = session.document(&source)?;
+    let instance = instance
+        .map(|json| crate::decode_instance(document, json.as_bytes()))
+        .transpose()?;
+    let options = &crate::ContrastOptions {
+        work_limit: work_limit.map(|limit| limit.0),
+        instance: instance.as_ref(),
+        baseline_trace: baseline_trace.as_deref().map(str::as_bytes),
+        observables: &observables,
+    };
     let report = match mode {
         Mode::Fairness => crate::assess_fairness_contrast_with_options(
             document,
-            property,
-            baseline,
-            alternative,
+            &property,
+            &baseline,
+            &alternative,
             options,
         ),
         Mode::Behavior => crate::contrast::assess_behavior_contrast_at(
             document,
-            property,
-            baseline,
-            alternative,
+            &property,
+            &baseline,
+            &alternative,
             options,
             state.map(|index| index as usize),
         ),

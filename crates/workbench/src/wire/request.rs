@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 
 #[cfg(feature = "model-session-study")]
 use super::recording_check;
-use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad, continuation, contrast};
+use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad, continuation};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Operation {
@@ -96,19 +96,7 @@ requests! {
     StudySafetyBatch => "study_safety_batch" (model_workbench_protocol::check::v2::StudyBatchArguments),
     CheckPinned => "check_pinned" (model_workbench_protocol::wire::check::PinnedCheckArguments<'static>),
     CheckVerified => "check_verified" (model_workbench_protocol::wire::check::VerifiedCheckArguments<'static>),
-    Contrast => "contrast" {
-        source: String,
-        mode: contrast::Mode,
-        baseline: String,
-        alternative: String,
-        property: String,
-        instance: Option<String>,
-        baseline_trace: Option<String>,
-        #[serde(default)]
-        observables: Vec<String>,
-        state: Option<u32>,
-        work_limit: Option<String>,
-    },
+    Contrast => "contrast" (model_workbench_protocol::wire::contrast::ContrastArguments<'static>),
     Continuation => "continuation" {
         source: String,
         scenario: String,
