@@ -13,7 +13,8 @@ assets=(tool-worker.js tool-evidence.js tool-relaxation.js tool-reduction.js dia
 for asset in "${assets[@]}"; do
   cp -- "crates/web/public/$asset" "$output/$asset"
 done
-bun build crates/web/bridge/runtime/tool-summary.ts --outdir "$output" \
+bun build crates/web/bridge/runtime/tool-summary.ts crates/web/bridge/runtime/tool-receipt.ts \
+  --outdir "$output" \
   --entry-naming '[name].[ext]' --format esm --target browser
 
 bash mise-tasks/contracts/stage-tool-arguments "$output"

@@ -541,20 +541,20 @@ export function usesReceipt({operation,include_trace,include_instance}) {
 
 export async function receiptResult(packet, request, local = false) {
   const encoder = new TextEncoder();
-  const digest = async text => Array.from(new Uint8Array(
-    await crypto.subtle.digest("SHA-256",encoder.encode(text))),
-    b => b.toString(16).padStart(2,"0")).join("");
-  if (!packet?.raw) {
-    if (packet?.status === "diagnostic" && typeof packet.message === "string" &&
-        packet.source_sha256 === await digest(request.source))
-      return {status:"diagnostic",kind:packet.kind,message:packet.message,span:packet.span,
-        truncated:packet.truncated,source_sha256:packet.source_sha256};
-    if (packet?.status === "output_limit") return {status:"output_limit"};
-    throw Error();
+  // Preserve the packet and its diagnostic span before lazy loading the reader.
+  const snapshot = packet && typeof packet === "object" && !Array.isArray(packet)
+    ? {...packet}
+    : packet;
+  if (snapshot !== packet && snapshot.span && typeof snapshot.span === "object" && !Array.isArray(snapshot.span)) {
+    snapshot.span = {...snapshot.span};
   }
-  const {raw,presentation_sha256} = packet;
-  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? ordinaryPacketLimit - 64 : 65536) ||
-      presentation_sha256 !== await digest(raw)) throw Error();
+  const source = request.source;
+  const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
+  const limit = local ? 67108864 : packetLimit - 64;
+  const {digestText: digest, readToolReceipt} = await import("./tool-receipt.js");
+  const receipt = await readToolReceipt(snapshot, source, limit);
+  if (receipt.kind === "result") return receipt.result;
+  const {raw} = receipt;
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
   if (request.operation === "check" && usesReceipt(request)) {
