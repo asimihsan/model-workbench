@@ -9,8 +9,7 @@ use crate::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance, ReplayOptions, Step,
 };
 
-/// Maximum number of exact destinations returned by one request.
-pub const CONTINUATION_CHOICE_LIMIT: usize = 64;
+pub use model_workbench_protocol::wire::continuation::CONTINUATION_CHOICE_LIMIT;
 
 /// A position in an original, source-bound temporal failure.
 pub struct TemporalBranchPoint<'a> {

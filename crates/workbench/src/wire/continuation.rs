@@ -1,36 +1,20 @@
-use serde::Deserialize;
+use model_workbench_protocol::wire::continuation::ContinuationCommand;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ChoiceCompleteness, ContinuationOutcome, Diagnostic, Document, ReplayOptions, Step,
+    ChoiceCompleteness, ContinuationOutcome, Diagnostic, Document, ReplayOptions,
     TemporalBranchPoint, TemporalContinuationRequest, continuation_choices, continue_temporal,
 };
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Command {
-    Choices { limit: u32 },
-    Check { selected: Step },
-}
-
-pub(super) fn command_shape(command: &Json) -> bool {
-    let selected = &command["selected"];
-    command.is_object()
-        && (command["kind"] != "check"
-            || (selected.is_object()
-                && crate::strict_json::binding_shapes(&selected["arguments"])
-                && crate::strict_json::binding_shapes(&selected["destination"])))
-}
 
 pub(super) fn execute(
     document: &Document,
     point: &TemporalBranchPoint<'_>,
-    command: Command,
+    command: ContinuationCommand,
     options: &ReplayOptions,
 ) -> Result<Json, Diagnostic> {
     match command {
-        Command::Choices { limit } => {
+        ContinuationCommand::Choices { limit } => {
             let report = continuation_choices(document, point, limit as usize, options)?;
             let completeness = match report.completeness {
                 ChoiceCompleteness::Complete => "complete",
@@ -43,7 +27,7 @@ pub(super) fn execute(
                 "completeness": completeness, "work": report.work.to_string(),
             }))
         }
-        Command::Check { selected } => {
+        ContinuationCommand::Check { selected } => {
             let request = TemporalContinuationRequest {
                 trace: point.trace,
                 scenario: point.scenario,

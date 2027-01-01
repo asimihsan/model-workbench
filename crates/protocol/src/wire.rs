@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use crate::{check::v2::DiagnosticKind, strict_json::Strict};
 
 pub mod check;
+pub mod continuation;
 pub mod contrast;
 pub mod describe;
 pub mod fairness;

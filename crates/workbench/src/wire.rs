@@ -5,6 +5,7 @@ use model_workbench_protocol::wire::check::{
     CheckOptions as WireCheckOptions, OrdinaryCheckArguments, PINNED_CHECK_PRESENTATION,
     PinnedCheckArguments, VERIFIED_CHECK_PRESENTATION, VerifiedCheckArguments,
 };
+use model_workbench_protocol::wire::continuation::ContinuationArguments;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, FAIRNESS_PRESENTATION, InspectFairnessArguments,
     RelaxFairnessArguments,
@@ -297,7 +298,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 receipt: model_workbench_protocol::wire::contrast::CONTRAST_PRESENTATION,
             });
         }
-        Request::Continuation {
+        Request::Continuation(ContinuationArguments {
             source,
             scenario,
             property,
@@ -306,7 +307,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
             through,
             command,
             work_limit,
-        } => {
+        }) => {
             let document = session.document(&source)?;
             let instance = crate::decode_instance(document, instance.as_bytes())
                 .map_err(crate::trace::replay_input)?;
@@ -321,7 +322,7 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 },
                 command,
                 &crate::ReplayOptions {
-                    work_limit: limit(work_limit)?,
+                    work_limit: work_limit.map(|limit| limit.0),
                     storage,
                 },
             )

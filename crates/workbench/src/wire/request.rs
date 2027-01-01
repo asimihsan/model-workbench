@@ -1,5 +1,6 @@
 //! Request decoding and the available operations for this feature profile.
 
+use model_workbench_protocol::wire::continuation::ContinuationArguments;
 use model_workbench_protocol::wire::fairness::{
     CompareFairnessArguments, InspectFairnessArguments, RelaxFairnessArguments,
 };
@@ -8,7 +9,7 @@ use serde_json::Value as Json;
 
 #[cfg(feature = "model-session-study")]
 use super::recording_check;
-use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad, continuation};
+use super::{Diagnostic, DiagnosticKind, WIRE_BYTE_LIMIT, bad};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Operation {
@@ -75,16 +76,7 @@ requests! {
     CheckPinned => "check_pinned" (model_workbench_protocol::wire::check::PinnedCheckArguments<'static>),
     CheckVerified => "check_verified" (model_workbench_protocol::wire::check::VerifiedCheckArguments<'static>),
     Contrast => "contrast" (model_workbench_protocol::wire::contrast::ContrastArguments<'static>),
-    Continuation => "continuation" {
-        source: String,
-        scenario: String,
-        property: String,
-        instance: String,
-        trace: String,
-        through: u32,
-        command: continuation::Command,
-        work_limit: Option<String>,
-    },
+    Continuation => "continuation" (ContinuationArguments<'static>),
     #[cfg(feature = "model-session-study")]
     CheckRecording => "check_recording" {
         source: String,
@@ -131,11 +123,6 @@ pub(super) fn decode_request(request: &str) -> Result<Request, Diagnostic> {
             .is_some_and(|filters| !filters.is_object())
     {
         return Err(bad("request records must be JSON objects"));
-    }
-    if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
-        return Err(bad(
-            "continuation command and selected step must use JSON records",
-        ));
     }
     #[cfg(feature = "behavioral-reduction-study")]
     if matches!(
