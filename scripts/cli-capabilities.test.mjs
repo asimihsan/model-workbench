@@ -25,6 +25,11 @@ const coveredOptions = {
     "--influence", "--json", "--property", "--scenario", "--work-limit",
     ...(full ? ["--analysis-work-limit", "--explain-search", "--symmetry-class"] : []),
   ]),
+  refine: () => [
+    "--abstract-property", "--abstract-scenario", "--evidence-dir", "--json",
+    "--property", "--scenario", "--work-limit",
+  ],
+  "replay-refinement": () => ["--work-limit"],
   replay: () => [
     "--caption", "--diagram-detail", "--diagram-style", "--explain-fairness", "--explain-guards",
     "--lane", "--mermaid", "--shorten-loop", "--work-limit",
@@ -34,9 +39,7 @@ const pendingOptionOwners = {
   "check-recording": "J38",
   contrast: "J40",
   fairness: "J40",
-  refine: "J37",
   "replay-proof": "J37",
-  "replay-refinement": "J37",
   "review draft": "J38",
   "review inventory": "J38",
   "review verify": "J38",

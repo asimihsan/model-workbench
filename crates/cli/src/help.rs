@@ -83,22 +83,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "refine",
-        available: true,
-        about: "Check a refinement mapping",
-        forms: &[
-            "model-workbench refine CONCRETE ABSTRACT MAPPING --scenario S --property P --abstract-scenario T --abstract-property Q [--work-limit N] [--evidence-dir DIR] [--json | --json-v1]",
-        ],
-        notes: &[],
-    },
-    Topic {
-        name: "replay-refinement",
-        available: true,
-        about: "Verify saved refinement evidence",
-        forms: &["model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]"],
-        notes: &[],
-    },
-    Topic {
         name: "fairness",
         available: true,
         about: "Evaluate scheduling assumptions",
@@ -225,12 +209,14 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     )
 }
 
-pub(crate) fn library_commands() -> [clap::Command; 8] {
+pub(crate) fn library_commands() -> [clap::Command; 10] {
     [
         crate::args::check::Arguments::command(),
         crate::bundle::Arguments::command(),
         crate::compare_runs::Arguments::command(),
         crate::quality::Arguments::command(),
+        crate::refinement::Request::command(),
+        crate::refinement::ReplayRequest::command(),
         crate::enumeration::Request::command(),
         crate::inspection::Arguments::command(),
         crate::scenario_compare::Arguments::command(),

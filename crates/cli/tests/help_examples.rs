@@ -7,6 +7,10 @@ const STARTUP: &str = "examples/startup/startup.model";
 const PRINT_SHOP: &str = "examples/print-shop/print_shop.model";
 const QUALITY_MANIFEST: &str = "examples/print-shop/quality.json";
 const BUNDLE_MANIFEST: &str = "examples/rollback/releases.bundle.json";
+const DEVICE_LOG: &str = "crates/workbench/tests/fixtures/device_log.model";
+const SHORT_LOG: &str = "crates/workbench/tests/fixtures/log_in_short.model";
+const REFINEMENT_MAPPING: &str = "crates/workbench/tests/fixtures/log_refinement.json";
+const REFINEMENT_EVIDENCE: &str = "safety.refinement.json";
 const TRACE: &str = "waiting trace.json";
 
 struct Example {
@@ -134,6 +138,43 @@ const INSPECT: &[Example] = &[Example {
     creates: None,
 }];
 
+const REFINE: &[Example] = &[Example {
+    args: &[
+        "refine",
+        DEVICE_LOG,
+        SHORT_LOG,
+        REFINEMENT_MAPPING,
+        "--scenario",
+        "PositionFirst",
+        "--property",
+        "NothingSkipped",
+        "--abstract-scenario",
+        "Fair",
+        "--abstract-property",
+        "NeverAhead",
+        "--work-limit",
+        "100000000",
+        "--json",
+        "--evidence-dir",
+        ".",
+    ],
+    status: 1,
+    marker: "\"schema\":\"model-workbench/refinement/v1\"",
+    creates: Some(REFINEMENT_EVIDENCE),
+}];
+
+const REPLAY_REFINEMENT: &[Example] = &[Example {
+    args: &[
+        "replay-refinement",
+        DEVICE_LOG,
+        SHORT_LOG,
+        REFINEMENT_EVIDENCE,
+    ],
+    status: 0,
+    marker: "Verified Safety failure after 5 steps",
+    creates: None,
+}];
+
 const COVERED: &[(&str, &[Example])] = &[
     ("check", CHECK),
     ("replay", REPLAY),
@@ -143,14 +184,14 @@ const COVERED: &[(&str, &[Example])] = &[
     ("quality", QUALITY),
     ("enumerate", ENUMERATE),
     ("inspect-property", INSPECT),
+    ("refine", REFINE),
+    ("replay-refinement", REPLAY_REFINEMENT),
 ];
 const PENDING: &[&str] = &[
     "check-recording",
     "contrast",
     "fairness",
-    "refine",
     "replay-proof",
-    "replay-refinement",
     "review draft",
     "review inventory",
     "review verify",
@@ -232,6 +273,9 @@ fn covered_examples_run_as_printed() {
         PRINT_SHOP,
         QUALITY_MANIFEST,
         STARTUP,
+        DEVICE_LOG,
+        SHORT_LOG,
+        REFINEMENT_MAPPING,
     ] {
         let destination = dir.path().join(fixture);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();

@@ -795,7 +795,7 @@ and a `mapping` object.
   `target_field` read concrete state variables. The kind `action_argument`
   reads a concrete action parameter.
 
-`--json` and `--json-v1` emit `model-workbench/refinement/v1`. Exit 0 means
+`--json` emits `model-workbench/refinement/v1`. Exit 0 means
 all three obligations hold within scope. Exit 1 means at least one fails.
 Exit 2 means a diagnostic. Exit 3 means a work or evidence size limit.
 Check the abstract invariant independently to establish that it holds.

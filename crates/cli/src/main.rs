@@ -74,6 +74,11 @@ fn main() -> ExitCode {
         }
         Some("compare-runs") => compare_runs::Arguments::try_parse_from(arguments)
             .map(|args| Ok(Command::CompareRuns(args))),
+        Some("refine") => {
+            refinement::Request::try_parse_from(arguments).map(|args| Ok(Command::Refine(args)))
+        }
+        Some("replay-refinement") => refinement::ReplayRequest::try_parse_from(arguments)
+            .map(|args| Ok(Command::ReplayRefinement(args))),
         Some("compare") => scenario_compare::Arguments::try_parse_from(arguments)
             .map(|input| input.try_into().map(Command::Compare)),
         _ => Ok(help::select(&arguments).map_or_else(|| args::parse(arguments.into_iter()), Ok)),

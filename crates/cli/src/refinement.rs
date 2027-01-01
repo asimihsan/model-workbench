@@ -1,4 +1,6 @@
-use std::{ffi::OsString, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
+
+use clap::Parser;
 
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, RefinementEvidence, RefinementObligation,
@@ -10,103 +12,82 @@ use crate::{args, files, output_error};
 
 const MAPPING_BYTE_LIMIT: usize = 128 * 1024;
 
+#[derive(Parser)]
+#[command(
+    name = "refine",
+    bin_name = "model-workbench refine",
+    about = "Check a refinement mapping",
+    after_long_help = concat!(
+        "Exit 1 means an obligation failed. Use the emitted evidence with ",
+        "replay-refinement.\n\n",
+        "Examples:\n  model-workbench refine \\\n",
+        "    crates/workbench/tests/fixtures/device_log.model \\\n",
+        "    crates/workbench/tests/fixtures/log_in_short.model \\\n",
+        "    crates/workbench/tests/fixtures/log_refinement.json \\\n",
+        "    --scenario PositionFirst --property NothingSkipped \\\n",
+        "    --abstract-scenario Fair --abstract-property NeverAhead \\\n",
+        "    --work-limit 100000000 --json --evidence-dir ."
+    )
+)]
 pub(crate) struct Request {
+    /// Concrete model file to check.
+    #[arg(value_name = "CONCRETE")]
     concrete: PathBuf,
+    /// Abstract model file the concrete model must refine.
+    #[arg(value_name = "ABSTRACT")]
     abstraction: PathBuf,
+    /// JSON mapping between concrete and abstract fields and actions.
+    #[arg(value_name = "MAPPING")]
     mapping: PathBuf,
+    /// Scenario in the concrete model.
+    #[arg(long, value_name = "NAME")]
     scenario: String,
+    /// Safety property in the concrete model.
+    #[arg(long, value_name = "NAME")]
     property: String,
+    /// Scenario in the abstract model.
+    #[arg(long, value_name = "NAME")]
     abstract_scenario: String,
+    /// Safety property in the abstract model.
+    #[arg(long, value_name = "NAME")]
     abstract_property: String,
+    /// Total work budget for checking refinement.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_WORK_LIMIT)]
     work_limit: u64,
+    /// Existing directory for evidence of failed obligations.
+    #[arg(long, value_name = "DIR")]
     evidence_dir: Option<PathBuf>,
+    /// Print the model-workbench/refinement/v1 report as JSON.
+    #[arg(long)]
     json: bool,
 }
 
+#[derive(Parser)]
+#[command(
+    name = "replay-refinement",
+    bin_name = "model-workbench replay-refinement",
+    about = "Verify saved refinement evidence",
+    after_long_help = concat!(
+        "Run the refine example first to create the evidence file.\n\n",
+        "Examples:\n  model-workbench replay-refinement \\\n",
+        "    crates/workbench/tests/fixtures/device_log.model \\\n",
+        "    crates/workbench/tests/fixtures/log_in_short.model \\\n",
+        "    safety.refinement.json"
+    )
+)]
 pub(crate) struct ReplayRequest {
+    /// Concrete model used by refine.
+    #[arg(value_name = "CONCRETE")]
     concrete: PathBuf,
+    /// Abstract model used by refine.
+    #[arg(value_name = "ABSTRACT")]
     abstraction: PathBuf,
+    /// Saved JSON evidence for a failed refinement obligation.
+    #[arg(value_name = "EVIDENCE")]
     evidence: PathBuf,
+    /// Total work budget for verifying the evidence.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_WORK_LIMIT)]
     work_limit: u64,
-}
-
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let concrete = args::required(&mut args, "CONCRETE")?.into();
-    let abstraction = args::required(&mut args, "ABSTRACT")?.into();
-    let mapping = args::required(&mut args, "MAPPING")?.into();
-    let (mut scenario, mut property, mut abstract_scenario, mut abstract_property) =
-        (None, None, None, None);
-    let (mut work_limit, mut evidence_dir, mut json) = (None, None, false);
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(args::text(&mut args, "--scenario")?)
-            }
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?)
-            }
-            Some("--abstract-scenario") if abstract_scenario.is_none() => {
-                abstract_scenario = Some(args::text(&mut args, "--abstract-scenario")?)
-            }
-            Some("--abstract-property") if abstract_property.is_none() => {
-                abstract_property = Some(args::text(&mut args, "--abstract-property")?)
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(parse_limit(&mut args)?)
-            }
-            Some("--evidence-dir") if evidence_dir.is_none() => {
-                evidence_dir = Some(args::required(&mut args, "--evidence-dir")?.into())
-            }
-            Some("--json" | "--json-v1") if !json => json = true,
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated refinement option {flag:?}"
-                )));
-            }
-        }
-    }
-    Ok(Request {
-        concrete,
-        abstraction,
-        mapping,
-        scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        abstract_scenario: abstract_scenario
-            .ok_or_else(|| args::input("missing --abstract-scenario"))?,
-        abstract_property: abstract_property
-            .ok_or_else(|| args::input("missing --abstract-property"))?,
-        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
-        evidence_dir,
-        json,
-    })
-}
-
-pub(crate) fn parse_replay(
-    mut args: impl Iterator<Item = OsString>,
-) -> Result<ReplayRequest, Diagnostic> {
-    let concrete = args::required(&mut args, "CONCRETE")?.into();
-    let abstraction = args::required(&mut args, "ABSTRACT")?.into();
-    let evidence = args::required(&mut args, "EVIDENCE")?.into();
-    let work_limit = match args.next() {
-        None => DEFAULT_WORK_LIMIT,
-        Some(flag) if flag == "--work-limit" => parse_limit(&mut args)?,
-        _ => return Err(args::input("replay-refinement accepts --work-limit")),
-    };
-    if args.next().is_some() {
-        return Err(args::input("unexpected extra replay-refinement argument"));
-    }
-    Ok(ReplayRequest {
-        concrete,
-        abstraction,
-        evidence,
-        work_limit,
-    })
-}
-
-fn parse_limit(args: &mut impl Iterator<Item = OsString>) -> Result<u64, Diagnostic> {
-    args::text(args, "--work-limit")?
-        .parse()
-        .map_err(|_| args::input("--work-limit requires an unsigned integer"))
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -188,4 +169,85 @@ pub(crate) fn run_replay(out: &mut impl Write, request: ReplayRequest) -> Result
     )
     .map_err(output_error)?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::error::ErrorKind;
+
+    use super::*;
+
+    const REFINE: &[&str] = &[
+        "refine",
+        "concrete model",
+        "abstract model",
+        "mapping",
+        "--scenario",
+        "S",
+        "--property",
+        "P",
+        "--abstract-scenario",
+        "T",
+        "--abstract-property",
+        "Q",
+    ];
+    const REPLAY: &[&str] = &["replay-refinement", "concrete", "abstract", "evidence"];
+
+    #[test]
+    fn typed_refinement_arguments_keep_selections_paths_and_defaults() {
+        let request = Request::try_parse_from(REFINE).unwrap();
+        assert_eq!(request.concrete, PathBuf::from("concrete model"));
+        assert_eq!(request.abstraction, PathBuf::from("abstract model"));
+        assert_eq!(request.mapping, PathBuf::from("mapping"));
+        assert_eq!((&*request.scenario, &*request.property), ("S", "P"));
+        assert_eq!(
+            (&*request.abstract_scenario, &*request.abstract_property),
+            ("T", "Q")
+        );
+        assert_eq!(request.work_limit, DEFAULT_WORK_LIMIT);
+        assert!(request.evidence_dir.is_none());
+        assert!(!request.json);
+        let replay = ReplayRequest::try_parse_from(REPLAY).unwrap();
+        assert_eq!(replay.evidence, PathBuf::from("evidence"));
+        assert_eq!(replay.work_limit, DEFAULT_WORK_LIMIT);
+    }
+
+    #[test]
+    fn both_commands_allow_zero_work_and_reject_u64_overflow() {
+        let zero = ["--work-limit", "0"];
+        let refine = Request::try_parse_from([REFINE, &zero].concat()).unwrap();
+        let replay = ReplayRequest::try_parse_from([REPLAY, &zero].concat()).unwrap();
+        assert_eq!((refine.work_limit, replay.work_limit), (0, 0));
+
+        let overflow = ["--work-limit", "18446744073709551616"];
+        assert_eq!(
+            Request::try_parse_from([REFINE, &overflow].concat())
+                .err()
+                .unwrap()
+                .kind(),
+            ErrorKind::ValueValidation,
+        );
+        assert_eq!(
+            ReplayRequest::try_parse_from([REPLAY, &overflow].concat())
+                .err()
+                .unwrap()
+                .kind(),
+            ErrorKind::ValueValidation,
+        );
+    }
+
+    #[test]
+    fn missing_and_repeated_operands_and_retired_alias_are_rejected() {
+        for extra in [&["--scenario", "again"][..], &["--json-v1"]] {
+            assert!(Request::try_parse_from([REFINE, extra].concat()).is_err());
+        }
+        assert!(Request::try_parse_from(&REFINE[..REFINE.len() - 1]).is_err());
+        assert!(ReplayRequest::try_parse_from(&REPLAY[..REPLAY.len() - 1]).is_err());
+        assert!(
+            ReplayRequest::try_parse_from(
+                [REPLAY, &["--work-limit", "1", "--work-limit", "1"]].concat()
+            )
+            .is_err()
+        );
+    }
 }
