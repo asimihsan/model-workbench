@@ -13,3 +13,5 @@ mise run contracts:check-binding-producers > "$temporary/native.jsonl"
 node --test crates/web/bridge/contracts/check-package-assets.test.mjs
 node crates/web/bridge/contracts/check-packaged-bindings.mjs \
   "$1" "$temporary/bindings" "$temporary/native.jsonl" "$2" "$3"
+
+mise run contracts:check-packaged-wire -- "$1" "$2" "$3"

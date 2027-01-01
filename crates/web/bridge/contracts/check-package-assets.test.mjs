@@ -26,6 +26,12 @@ test("both the build manifest and current generation constrain binding bytes", a
   await writeManifest();
   assert.deepEqual((await readBindingPackage(dist, revision, expected)).get(binding), original);
 
+  delete stamp.artifacts_sha256[engineAssets[0]];
+  await writeManifest();
+  await assert.rejects(readBindingPackage(dist, revision, expected), /missing build artifact digest/);
+  stamp.artifacts_sha256[engineAssets[0]] = sha256(engineAssets[0]);
+  await writeManifest();
+
   const altered = Buffer.from("export const stale = true;");
   await writeFile(join(dist, binding), altered);
   await assert.rejects(readBindingPackage(dist, revision, expected), /stale build artifact/);

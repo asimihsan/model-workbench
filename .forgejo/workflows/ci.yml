@@ -509,7 +509,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:solver-test
-      - name: Verify and measure packaged check report bindings
+      - name: Verify packaged wire inventory and measure check report bindings
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"

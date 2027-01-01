@@ -12,6 +12,13 @@ pub fn execute(request: &str) -> String {
     model_workbench::wire::execute_json(request)
 }
 
+/// Return the operations and schema roots compiled into this engine.
+#[wasm_bindgen]
+pub fn wire_operations() -> String {
+    serde_json::to_string(model_workbench::wire::OPERATIONS)
+        .expect("wire operation records contain only strings")
+}
+
 /// Check original JSON bytes for wire and domain consistency. Replay and source
 /// binding still need verification before the report can be used as evidence.
 #[wasm_bindgen]

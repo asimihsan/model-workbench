@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Compare packaged WASM operation roots with the compiled browser profile"
+set -euo pipefail
+if [[ $# != 3 ]]; then
+  echo 'Usage: mise run contracts:check-packaged-wire -- REVISION DEFAULT_DIST FALLBACK_DIST' >&2
+  exit 2
+fi
+cd "${MISE_PROJECT_ROOT:?}"
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+mise run contracts:wire-inventory > "$temporary/compiled.json"
+node crates/web/bridge/contracts/check-wire-package.mjs "$1" "$temporary/compiled.json" "$2" "$3"
