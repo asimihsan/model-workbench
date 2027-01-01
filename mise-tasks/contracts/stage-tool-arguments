@@ -47,7 +47,8 @@ cat > "$working/playwright-tsconfig.json" <<'JSON'
     "../../scripts/check-webmcp-recording.mts",
     "../../scripts/check-webmcp-scenarios.mts",
     "../../scripts/check-webmcp-batch.mts",
-    "../../scripts/check-webmcp-contrast.mts"
+    "../../scripts/check-webmcp-contrast.mts",
+    "../../scripts/check-webmcp-policy.mts"
   ]
 }
 JSON
