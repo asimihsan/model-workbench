@@ -1,6 +1,6 @@
 // Measure an exact production Worker against the native campaign receipts.
 import assert from "node:assert/strict";
-import { benOrReplyMatchesOperation, benchmarkBuildIdentity, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
+import { plainBenchmarkReplyMatches, benchmarkBuildIdentity, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -50,7 +50,7 @@ for (const operation of ["describe", "check", "replay"]) {
 function validateReplyContracts({samples}) {
   for (const {operation,response} of samples) {
     const validate = replyValidators.get(operation);
-    assert(validate && validate(response) && benOrReplyMatchesOperation(operation,response), `Invalid ${operation} benchmark reply`);
+    assert(validate && validate(response) && plainBenchmarkReplyMatches(operation,response), `Invalid ${operation} benchmark reply`);
   }
 }
 

@@ -30,6 +30,7 @@ export function benchmarkBuildIdentity(value: unknown, revision: string) {
 const replyValidators = {
   check:"validate-ordinary-check-reply.mjs",
   check_verified:"validate-verified-check-reply.mjs",
+  continuation:"validate-continuation-reply.mjs",
   describe:"validate-describe-reply.mjs",
   replay:"validate-replay-reply.mjs",
 } as const;
@@ -38,8 +39,16 @@ const replyValidators = {
 export async function benchmarkReplyValidator(
   distribution: string, artifacts: Readonly<Record<string, string>>, operation: keyof typeof replyValidators,
 ) {
+  return readBenchmarkReplyValidator(artifacts,operation,name => readFile(path.join(distribution,name)));
+}
+
+export async function readBenchmarkReplyValidator(
+  artifacts: Readonly<Record<string, string>>,
+  operation: keyof typeof replyValidators,
+  readAsset: (name: string) => Promise<Buffer>,
+) {
   const name = replyValidators[operation];
-  const bytes = await readFile(path.join(distribution,name));
+  const bytes = await readAsset(name);
   const digest = createHash("sha256").update(bytes).digest("hex");
   assert.equal(digest, artifacts[name], name);
   const module: unknown = await import(`data:text/javascript;base64,${bytes.toString("base64")}`);
@@ -49,18 +58,22 @@ export async function benchmarkReplyValidator(
 }
 
 
-const benOrReportKinds = {describe:"description",check:"check",replay:"replay"} as const;
+const plainReportKinds = {describe:"description",check:"check",replay:"replay"} as const;
 
-/** Require the full reports requested by the Ben-Or timing loop. */
-export function benOrReplyMatchesOperation(operation: unknown, reply: unknown): boolean {
+/** Require the report variant requested by a plain benchmark operation. */
+export function plainBenchmarkReplyMatches(operation: unknown, reply: unknown): boolean {
   if (!isRecord(reply) || reply["ok"] !== true || !isRecord(reply["report"])) return false;
   const report = reply["report"];
   switch (operation) {
     case "describe":
     case "check":
-      return report["kind"] === benOrReportKinds[operation];
+      return report["kind"] === plainReportKinds[operation];
+    case "choices":
+      return report["kind"] === "continuation_choices";
+    case "branch":
+      return report["kind"] === "continuation_check";
     case "replay":
-      return report["kind"] === benOrReportKinds.replay &&
+      return report["kind"] === plainReportKinds.replay &&
         !Object.hasOwn(report,"fairness") && !Object.hasOwn(report,"guards");
     default:
       return false;

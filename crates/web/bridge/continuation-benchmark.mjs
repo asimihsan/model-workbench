@@ -1,6 +1,6 @@
 // Opt-in timing for the exact published build with the real browser Worker.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, plainBenchmarkReplyMatches, readBenchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -64,7 +64,7 @@ async function stepTo(page, through) {
     .waitFor({ state: "visible" });
 }
 
-async function observe(page, selector, operation) {
+async function observe(page, selector, operation, replyValidators) {
   const result = await page.evaluate(({ selector, operation }) =>
     window.continuationBenchmark.observe(selector, operation), { selector, operation });
   if (!result.response.ok || !Number.isFinite(result.elapsedMs)) {
@@ -75,6 +75,9 @@ async function observe(page, selector, operation) {
         error: result.response.error },
     });
   }
+  const validator = replyValidators[operation === "replay" ? "replay" : "continuation"];
+  assert(validator.validate(result.response) && plainBenchmarkReplyMatches(operation,result.response),
+    `Invalid ${operation} benchmark reply`);
   return result;
 }
 
@@ -94,10 +97,10 @@ async function restartWorker(page, selector, command) {
   return previousWorker;
 }
 
-async function sample(page, fixture, original, through, cold) {
+async function sample(page, fixture, original, through, cold, replyValidators) {
   const listButton = "#continuation-list";
   const previousListWorker = cold ? await restartWorker(page, listButton, "choices") : null;
-  const list = await observe(page, listButton, "choices");
+  const list = await observe(page, listButton, "choices", replyValidators);
   if (cold) assert(list.worker > previousListWorker);
   const sourceTrace = hash(original.trace);
   const { choices, completeness, trace_sha256 } = list.response.report;
@@ -109,7 +112,7 @@ async function sample(page, fixture, original, through, cold) {
   for (const [branch, index] of Object.entries(indices)) {
     const button = `.continuation-choices li:nth-child(${index + 1}) button`;
     const previousWorker = cold ? await restartWorker(page, button, "check") : null;
-    const measured = await observe(page, button, "branch");
+    const measured = await observe(page, button, "branch", replyValidators);
     const { request, response } = measured;
     const expected = branch === "failure" ? "fair_failure"
       : fixture.id === "order-delivery" ? "no_fair_failure" : "discharged";
@@ -122,7 +125,7 @@ async function sample(page, fixture, original, through, cold) {
     else assert.equal(measured.worker, list.worker);
     branches[branch] = measured;
   }
-  const replay = await observe(page, "#continuation-replay-failure", "replay");
+  const replay = await observe(page, "#continuation-replay-failure", "replay", replyValidators);
   assert.equal(replay.worker, branches.failure.worker);
   assert.equal(replay.request.trace, branches.failure.response.report.failure_trace);
   const { selection, instance, witness, lasso } = replay.response.report;
@@ -160,16 +163,27 @@ async function buildIdentity(page, base, revision) {
   for (const name of ["index.html", "pkg/engine-worker.js", "pkg/engine.js", "pkg/engine_bg.wasm"]) {
     assert.match(build.artifacts_sha256[name], /^[a-f0-9]{64}$/);
   }
+  const verifiedAssets = new Map();
   for (const [name, digest] of Object.entries(build.artifacts_sha256)) {
     assert(/^[a-zA-Z0-9_./-]+$/.test(name) && !name.split("/").includes("..") && !name.startsWith("/"));
     const asset = await page.request.get(new URL(name, base).href);
     assert(asset.ok(), `missing asset ${name}`);
-    assert.equal(hash(await asset.body()), digest, name);
+    const bytes = await asset.body();
+    assert.equal(hash(bytes), digest, name);
+    if (name.startsWith("validate-") && name.endsWith("-reply.mjs")) verifiedAssets.set(name,bytes);
   }
   const entry = await page.request.get(base);
   assert(entry.ok(), "missing browser entry point");
   assert.equal(hash(await entry.body()), build.artifacts_sha256["index.html"]);
-  return build;
+  const replyValidators = {};
+  for (const operation of ["check", "continuation", "replay"]) {
+    replyValidators[operation] = await readBenchmarkReplyValidator(build.artifacts_sha256,operation,async name => {
+      const bytes = verifiedAssets.get(name);
+      assert(bytes, `missing benchmark validator ${name}`);
+      return bytes;
+    });
+  }
+  return {build,replyValidators};
 }
 
 export function summarize(rows, measure) {
@@ -180,7 +194,7 @@ export function summarize(rows, measure) {
     p95Ms: times[Math.ceil(times.length * 0.95) - 1] };
 }
 
-async function trial(page, base, fixture, sourceDigest, index, emit) {
+async function trial(page, base, fixture, sourceDigest, index, emit, replyValidators) {
   await page.addInitScript(installObservation);
   const began = performance.now();
   const url = new URL(base);
@@ -197,6 +211,8 @@ async function trial(page, base, fixture, sourceDigest, index, emit) {
   const check = await page.evaluate(() => window.continuationBenchmark.lastCheck());
   assert.equal(hash(check.request.source), sourceDigest);
   assert.equal(check.worker, 1);
+  assert(replyValidators.check.validate(check.response) && plainBenchmarkReplyMatches("check",check.response),
+    "Invalid ordinary benchmark reply");
   const original = check.response.report;
   assert.equal(original.outcome, "violation");
   assert.equal(original.selection.scenario, fixture.scenario);
@@ -208,11 +224,11 @@ async function trial(page, base, fixture, sourceDigest, index, emit) {
     globalOutcome: original.outcome, states: original.stats.states,
     namedEdges: original.stats.named_edges, globalWork: original.stats.work,
   };
-  const first = await sample(page, fixture, original, through, true);
+  const first = await sample(page, fixture, original, through, true, replyValidators);
   emit({ ...evidence, ...first, loadMs, mode: "fresh", browserDescendantsRssKiB: browserRss() });
   await stepTo(page, through - 1);
   await stepTo(page, through);
-  const repeat = await sample(page, fixture, original, through, false);
+  const repeat = await sample(page, fixture, original, through, false, replyValidators);
   assert.equal(repeat.listWorker, first.lastWorker, "the repeated branch must use the same Worker");
   emit({ ...evidence, ...repeat, mode: "warm", browserDescendantsRssKiB: browserRss() });
 }
@@ -228,10 +244,12 @@ async function main(base, revision, output) {
     const browser = await engine.launch();
     try {
       const identity = await browser.newPage();
+      let replyValidators;
       try {
         const observed = await buildIdentity(identity, base, revision);
-        if (build) assert.deepEqual(observed, build);
-        else build = observed;
+        if (build) assert.deepEqual(observed.build, build);
+        else build = observed.build;
+        replyValidators = observed.replyValidators;
       } finally {
         await identity.close();
       }
@@ -244,7 +262,7 @@ async function main(base, revision, output) {
           const page = await browser.newPage();
           page.setDefaultTimeout(15_000);
           try {
-            await trial(page, base, fixture, sourceSha256, index, row => rows.push(row));
+            await trial(page, base, fixture, sourceSha256, index, row => rows.push(row), replyValidators);
           } catch (error) {
             failures.push({ index, mode: rows.at(-1)?.index === index ? "warm" : "fresh",
               message: error.message, investigation: error.investigation });
