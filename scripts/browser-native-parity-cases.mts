@@ -1,12 +1,8 @@
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync} from "node:fs";
+import {readNativeFixtures} from "./browser-native-fixtures.mjs";
 import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
 import type {WorkerRequest} from "@workbench/worker-request";
-
-interface Fixture {
-  request: string;
-  expected: unknown;
-}
 
 interface Hooks {
   test: typeof playwright.test;
@@ -15,18 +11,6 @@ interface Hooks {
 }
 
 const fixturePath = new URL("../target/browser-native-fixtures.json", import.meta.url);
-
-function readFixtures(): Fixture[] {
-  const input: unknown = JSON.parse(readFileSync(fixturePath, "utf8"));
-  if (!Array.isArray(input)) throw new Error("native fixtures must be an array");
-  return input.map((value: unknown, index) => {
-    if (typeof value !== "object" || value === null ||
-        !("request" in value) || typeof value.request !== "string" || !("expected" in value)) {
-      throw new Error(`invalid native parity fixture ${index}`);
-    }
-    return {request: value.request, expected: value.expected};
-  });
-}
 
 async function runWorker({requests, fresh}: {requests: string[]; fresh: boolean}): Promise<unknown[]> {
   const validatorUrl = new URL("./pkg/validate-worker-response.mjs", location.href).href;
@@ -72,7 +56,7 @@ async function runWorker({requests, fresh}: {requests: string[]; fresh: boolean}
 
 export function registerNativeParityCases({test, expect, ready}: Hooks) {
   const available = existsSync(fixturePath);
-  const fixtures = available ? readFixtures() : [];
+  const fixtures = available ? readNativeFixtures(fixturePath) : [];
   // Keep each group below Playwright's individual test deadline on slower hosts.
   test.describe("production browser Worker matches all native wire fixtures", () => {
     test.skip(!available, "Run mise run web:test to generate native fixtures");

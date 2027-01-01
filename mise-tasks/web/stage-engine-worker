@@ -47,7 +47,8 @@ else
   "files": [
     "../../scripts/check-browser-worker-transport.spec.mts",
     "../../scripts/browser-native-parity-cases.mts",
-    "../../scripts/browser_benchmark_identity.mts"
+    "../../scripts/browser_benchmark_identity.mts",
+    "../../scripts/browser-worker-batch-cases.mts"
   ]
 }
 JSON
