@@ -3,7 +3,7 @@ import {once} from "node:events";
 import {createServer} from "node:http";
 import {createRequire} from "node:module";
 import test from "node:test";
-import {getReadingAsset} from "./site-reading.mjs";
+import {getReadingAsset} from "./site-reading.mts";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json",import.meta.url));
 const {request} = require("@playwright/test");

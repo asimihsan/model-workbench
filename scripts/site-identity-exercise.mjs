@@ -1,5 +1,5 @@
 import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
-import { checkReading } from "./site-reading.mjs";
+import { checkReading } from "./site-reading.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 

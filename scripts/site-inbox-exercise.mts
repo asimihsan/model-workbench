@@ -1,9 +1,35 @@
 import {rejectUnboundLesson} from "./site-lesson-receipts.mts";
-import { checkReading } from "./site-reading.mjs";
+import { checkReading } from "./site-reading.mts";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {CheckRequest} from "@workbench/check-request";
+import type {RecordingRequest} from "@workbench/recording-request";
+import type {RecordingCheckReply} from "@workbench/recording-check-reply";
+import {fixtureList, fixtureObject} from "./browser-recording-fixtures.mts";
 
-export async function inspectInbox(page, expect, origin, mount) {
+type Mutation = "scenario" | "recording" | "marker" | "identity" | "alternative" | "array-like" | "matched" | "mismatch";
+type RecordingReport = Extract<RecordingCheckReply, {ok: true}>["report"];
+
+interface InboxProbe {
+  post: Worker["postMessage"];
+  count: number;
+  refreshed?: boolean;
+}
+
+interface TestWorker extends Worker {
+  question?: string;
+  substitution?: InboxProbe;
+}
+
+declare global {
+  interface Window {
+    inboxSwap?: InboxProbe;
+  }
+}
+
+export async function inspectInbox(page: Page, expect: typeof playwright.expect, origin: string, mount: string) {
   await page.goto(origin + mount + "docs/durable-inbox/");
   await page.locator("article").getByRole("link",{name:"Compare three SQLite recordings in your browser"}).click();
   await expect(page).toHaveURL(origin + mount + "docs/recording-tutorial/");
@@ -16,7 +42,7 @@ export async function inspectInbox(page, expect, origin, mount) {
   if (page.viewportSize()?.width === 390 && page.viewportSize()?.height === 844) {
     await expect(check).toBeInViewport({ratio:1});
   }
-  await check.evaluate(button=>{button.click(); document.querySelector("#inbox-stop").click();});
+  await check.evaluate(button=>{(button as HTMLButtonElement).click(); document.querySelector<HTMLButtonElement>("#inbox-stop")!.click();});
   await expect(lab.getByRole("status")).toHaveText("Cancelled.");
   await expect(check).toBeFocused();
   await check.press("Enter");
@@ -37,18 +63,18 @@ export async function inspectInbox(page, expect, origin, mount) {
   await rejectUnboundLesson(page,expect,check,lab,detail);
   // Forgotten has a real violation and replay on the same model. Neither
   // is evidence for the lesson's Split question.
-  for (const change of ["scenario","recording","marker","identity","alternative","array-like"]) {
+  for (const change of ["scenario","recording","marker","identity","alternative","array-like"] as const) {
     await page.evaluate(installRecordingProbe,change);
     try {
       await check.click();
       await expect(lab.getByRole("status")).not.toContainText("Checking",{timeout:35000});
-      if (change==="scenario") assert.equal(await page.evaluate(()=>window.inboxSwap.refreshed),true);
-      assert.equal(await page.evaluate(()=>window.inboxSwap.count),1);
+      if (change==="scenario") assert.equal(await page.evaluate(()=>window.inboxSwap?.refreshed),true);
+      assert.equal(await page.evaluate(()=>window.inboxSwap?.count),1);
       await expect(lab.getByRole("status")).toContainText("Unresolved",{timeout:1000});
       await expect(detail).toBeHidden();
       await expect(preview).toBeHidden();
     } finally {
-      await page.evaluate(()=>{ Worker.prototype.postMessage=window.inboxSwap.post; delete window.inboxSwap; });
+      await page.evaluate(restoreRecordingProbe);
     }
   }
   // A stale recording must invalidate both the explanation and the copy preview.
@@ -61,7 +87,7 @@ export async function inspectInbox(page, expect, origin, mount) {
     await expect(preview).toBeHidden();
     await expect(page.locator(".page-copy pre")).toBeEmpty();
   } finally { await page.unroute(altered); }
-  async function download(label, source, mimeType = "application/json") {
+  async function download(label: string, source: string, mimeType = "application/json") {
     const pending = page.waitForEvent("download");
     await article.getByRole("link", {name: label, exact: true}).click();
     const file = await pending;
@@ -73,7 +99,8 @@ export async function inspectInbox(page, expect, origin, mount) {
   }
   await download("inbox model", "examples/durable-inbox/durable_inbox.model", "text/plain");
   const sample = "site/docs/inbox-sample/";
-  const pairs = [];
+  type Download = Awaited<ReturnType<typeof download>>;
+  const pairs: {recording: Download; report: Download}[] = [];
   for (const id of ["a", "b", "c"]) {
     const recording = await download("Recording " + id.toUpperCase(), sample + id + ".recording.json");
     const report = await download("Report " + id.toUpperCase(), sample + id + ".check.json");
@@ -93,10 +120,12 @@ export async function inspectInbox(page, expect, origin, mount) {
     await panel.getByRole("button", {name: "Check " + name + " · " + scenario}).click();
     await expect(panel).toContainText("Reproduced saved report " + name);
   }
-  async function load(index, message) {
-    await page.locator("#conformance-recording-file").setInputFiles(pairs[index].recording);
+  async function load(index: number, message: string) {
+    const pair = pairs[index];
+    assert(pair, "Missing downloaded recording and report");
+    await page.locator("#conformance-recording-file").setInputFiles(pair.recording);
     if (index) await expect(panel).toContainText("does not match the selected recording");
-    await page.locator("#recording-check-file").setInputFiles(pairs[index].report);
+    await page.locator("#recording-check-file").setInputFiles(pair.report);
     await expect(panel).toContainText(message);
     await expect(panel).not.toContainText("Reproduced saved report");
   }
@@ -108,13 +137,15 @@ export async function inspectInbox(page, expect, origin, mount) {
   await next.click();
   const pending = page.waitForEvent("download");
   await panel.getByRole("button", {name: "Save observations through mismatch"}).click();
-  const original = JSON.parse(pairs[0].recording.buffer.toString());
-  const saved = JSON.parse(await fs.readFile(await (await pending).path(), "utf8"));
-  assert.deepEqual(saved, {...original, steps: original.steps.slice(0, 2)});
+  const first = pairs[0];
+  assert(first, "Missing original recording");
+  const original = fixtureObject(JSON.parse(first.recording.buffer.toString()));
+  const saved: unknown = JSON.parse(await fs.readFile(await (await pending).path(), "utf8"));
+  assert.deepEqual(saved, {...original, steps: fixtureList(original["steps"]).slice(0, 2)});
   for (const [index, steps, count, reply] of [
     [1, 7, "Once", "deduplicated"],
     [2, 5, "Repeated", "effect_committed"],
-  ]) {
+  ] as const) {
     await load(index, "Saved check matched " + steps + " commands");
     for (let i = 0; i < 5; i++) await next.click();
     await expect(panel).toContainText("Command 5 · deliver");
@@ -139,14 +170,14 @@ export async function inspectInbox(page, expect, origin, mount) {
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
 }
 
-export async function compareRustWorkers(page, expect, origin, mount) {
+export async function compareRustWorkers(page: Page, expect: typeof playwright.expect, origin: string, mount: string) {
   await page.goto(origin+mount+"docs/rust-conformance-tutorial/");
   const lab = page.locator("#rust-lab");
   const run = lab.getByRole("button",{name:"Check both workers"});
   const status = lab.getByRole("status");
   const result = lab.locator("#rust-result");
   const preview = page.locator(".guided-copy details");
-  await run.evaluate(button=>{button.click(); document.querySelector("#rust-stop").click();});
+  await run.evaluate(button=>{(button as HTMLButtonElement).click(); document.querySelector<HTMLButtonElement>("#rust-stop")!.click();});
   await expect(status).toHaveText("Cancelled.");
   await expect(run).toBeFocused();
   await lab.locator("select").selectOption("3");
@@ -163,22 +194,22 @@ export async function compareRustWorkers(page, expect, origin, mount) {
   await lab.locator("select").selectOption("5");
   await expect(preview).toBeHidden();
   await expect(result).toBeHidden();
-  for (const target of ["matched","mismatch"]) {
+  for (const target of ["matched","mismatch"] as const) {
     await page.evaluate(installRecordingProbe,target);
     try {
       await run.click();
       await expect(run).toBeEnabled({timeout:35000});
-      assert.equal(await page.evaluate(()=>window.inboxSwap.count),1);
+      assert.equal(await page.evaluate(()=>window.inboxSwap?.count),1);
       await expect(status).toContainText("Could not verify",{timeout:500});
       await expect(result).toBeHidden();
       await expect(preview).toBeHidden();
     } finally {
-      await page.evaluate(()=>{Worker.prototype.postMessage=window.inboxSwap.post;delete window.inboxSwap;});
+      await page.evaluate(restoreRecordingProbe);
     }
   }
   await run.evaluate(button=>{
-    button.click();
-    document.querySelector("article a[download]").focus();
+    (button as HTMLButtonElement).click();
+    document.querySelector<HTMLAnchorElement>("article a[download]")!.focus();
   });
   await expect(result).toBeVisible({timeout:30000});
   await expect(page.locator("article a[download]").first()).toBeFocused();
@@ -193,48 +224,81 @@ export async function compareRustWorkers(page, expect, origin, mount) {
   } finally { await page.unroute(altered); }
 }
 
+function restoreRecordingProbe() {
+  if (!window.inboxSwap) throw Error("Missing Inbox recording probe");
+  Worker.prototype.postMessage = window.inboxSwap.post;
+  delete window.inboxSwap;
+}
+
 // Preserve the packet digest so these cases still exercise the lesson's
 // checks after transport validation. Each test requires one actual change.
-function installRecordingProbe(change) {
-  window.inboxSwap = {post:Worker.prototype.postMessage, count:0};
-  Worker.prototype.postMessage = function(input,...args) {
-    if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
-      window.inboxSwap.count++;
+function installRecordingProbe(change: Mutation) {
+  function record(value: unknown): Record<string, unknown> | undefined {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    return value as Record<string, unknown>;
+  }
+
+  function fields(value: unknown): Record<string, unknown> {
+    const result = record(value);
+    if (!result) throw Error("Expected an Inbox receipt object");
+    return result;
+  }
+
+  function list(value: unknown): unknown[] {
+    if (!Array.isArray(value)) throw Error("Expected an Inbox receipt list");
+    return value;
+  }
+
+  const verified = "check_verified" satisfies CheckRequest["operation"];
+  const recording = "check_recording" satisfies RecordingRequest["operation"];
+  const expectedStatus = (change === "matched" ? "matched" : "mismatch") satisfies RecordingReport["result"]["status"];
+  const probe: InboxProbe = {post:Worker.prototype.postMessage, count:0};
+  window.inboxSwap = probe;
+  Worker.prototype.postMessage = function(this: TestWorker,input: unknown,...args: unknown[]) {
+    const request = record(input);
+    if (change === "scenario" && request?.["operation"] === verified && request["scenario"] === "Split") {
+      probe.count++;
       this.question = JSON.stringify(input);
-      this.substitution = window.inboxSwap;
-      input = {...input,scenario:"Forgotten"};
-    } else if (change === "recording" && input?.operation === "check_recording" &&
-        JSON.parse(input.recording).steps.length === 7) {
-      window.inboxSwap.count++;
-      input = {...input,recording:input.recording+" "};
-    } else if (input?.operation === "check_recording" && !["scenario","recording"].includes(change)) {
+      this.substitution = probe;
+      input = {...request,scenario:"Forgotten"};
+    } else if (change === "recording" && request?.["operation"] === recording &&
+        typeof request["recording"] === "string" && list(fields(JSON.parse(request["recording"]))["steps"]).length === 7) {
+      probe.count++;
+      input = {...request,recording:request["recording"]+" "};
+    } else if (request?.["operation"] === recording && change !== "scenario" && change !== "recording") {
       const receive = this.onmessage;
-      this.onmessage = async event => {
-        const packet = event.data;
-        const reply = packet?.raw && JSON.parse(packet.raw);
-        const result = reply?.report?.result;
-        if (result?.status === (change === "matched" ? "matched" : "mismatch")) {
+      if (!receive) throw Error("Missing Inbox Worker reply handler");
+      this.onmessage = async (event: MessageEvent<unknown>) => {
+        const packet = record(event.data);
+        const raw = packet?.["raw"];
+        const reply = typeof raw === "string" && raw ? record(JSON.parse(raw)) : undefined;
+        const result = record(record(reply?.["report"])?.["result"]);
+        if (packet && result?.["status"] === expectedStatus) {
           if (change === "matched") {
-            result.path.steps[0].action="anotherAction";
+            fields(list(fields(result["path"])["steps"])[0])["action"]="anotherAction";
           } else if (change === "array-like") {
-            result.expected_examples = {0:result.expected_examples[0],length:1};
+            result["expected_examples"] = {0:list(result["expected_examples"])[0],length:1};
           } else if (change === "identity" || change === "mismatch") {
-            result.observed.arguments[0].value.value.name="Second";
+            const argument = fields(list(fields(result["observed"])["arguments"])[0]);
+            fields(fields(argument["value"])["value"])["name"]="Second";
           } else {
-            const example = structuredClone(result.expected_examples[0]);
-            example.fields.find(field=>field.name==="inbox").value.value=[];
-            if (change === "alternative") result.expected_examples.push(example);
-            else result.expected_examples[0]=example;
+            const examples = list(result["expected_examples"]);
+            const example = fields(structuredClone(examples[0]));
+            const inbox = list(example["fields"]).map(fields).find(field=>field["name"]==="inbox");
+            fields(inbox?.["value"])["value"]=[];
+            if (change === "alternative") examples.push(example);
+            else examples[0]=example;
           }
-          packet.raw = JSON.stringify(reply);
-          const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(packet.raw));
-          packet.presentation_sha256 = Array.from(new Uint8Array(hash),
+          const changed = JSON.stringify(reply);
+          packet["raw"] = changed;
+          const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(changed));
+          packet["presentation_sha256"] = Array.from(new Uint8Array(hash),
             byte=>byte.toString(16).padStart(2,"0")).join("");
-          window.inboxSwap.count++;
+          probe.count++;
         }
         receive.call(this,event);
       };
     }
-    return window.inboxSwap.post.call(this,input,...args);
+    Reflect.apply(probe.post, this, [input, ...args]);
   };
 }
