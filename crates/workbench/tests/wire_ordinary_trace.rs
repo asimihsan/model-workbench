@@ -134,6 +134,17 @@ proptest! {
             let pinned=model_workbench::check_instance(&doc,"S","Pick",&instance,Some(5000)).unwrap();
             assert_eq!(pinned.outcome,model_workbench::Outcome::InstanceFound);
             assert_eq!(row["instance_sha256"],hash(bytes));
+            let request = json!({
+                "operation":"check_pinned", "source":source, "scenario":"S", "property":"Pick",
+                "instance":bytes, "options":{"work_limit":"5000"}
+            });
+            let raw = session.execute_json(&request.to_string());
+            let pinned_reply: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(raw, pinned_reply.to_string());
+            assert_eq!(pinned_reply["ok"], true);
+            assert_eq!(pinned_reply["report"]["kind"], "check");
+            assert_eq!(pinned_reply["report"]["outcome"], "instance_found");
+            assert_eq!(session.presentation_sha256(), None);
         }else{
             assert_eq!(row["outcome"],"cutoff");
             assert_eq!(row.get("instance_sha256"),Some(&Value::Null));
