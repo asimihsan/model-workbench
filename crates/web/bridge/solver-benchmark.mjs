@@ -1,6 +1,6 @@
 // Compare the production Worker from two builds of the same revision.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, benchmarkVerifiedCheckValidator } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -19,11 +19,14 @@ const variants = Object.keys(directories);
 const memoryCeilingBytes = 512 * 1024 * 1024;
 const assets = new Map();
 const builds = {};
+const replyValidators = new Map();
 const worker = await readFile(new URL("./capacity-worker.mjs", import.meta.url));
 for (const [variant, directory] of Object.entries(directories)) {
   const identity = benchmarkBuildIdentity(
     JSON.parse(await readFile(path.join(directory, "build.json"), "utf8")), revision);
-  const files = {};
+  const validator = await benchmarkVerifiedCheckValidator(directory,identity.artifacts_sha256);
+  replyValidators.set(variant,validator.validate);
+  const files = {[validator.name]:validator.identity};
   assets.set(`/${variant}/`, ["text/html", "<!doctype html><title>Solver benchmark</title>"]);
   assets.set(`/${variant}/capacity-worker.mjs`, ["text/javascript", worker]);
   for (const name of ["engine-worker.js", "engine.js", "engine_bg.wasm"]) {
@@ -103,6 +106,9 @@ function validate(fixture, variant, sample, sourceSha256) {
   assert(Number.isFinite(sample.startupMs) && sample.startupMs >= 0);
   assert(Number.isSafeInteger(sample.readyBytes) && sample.readyBytes > 0 && sample.readyBytes % 65536 === 0);
   const [cold, warm] = sample.samples;
+  const validateReply = replyValidators.get(variant);
+  assert(validateReply && validateReply(cold.response) && validateReply(warm.response),
+    `Invalid ${variant} verified check reply`);
   assert.deepEqual(warm.response, cold.response);
   return sample.samples.map(({ response, elapsedMs, wasmBytes }, index) => {
     assert(Number.isFinite(elapsedMs) && elapsedMs >= 0);
