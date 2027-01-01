@@ -1,4 +1,4 @@
-import {checkScenarios,checkScenarioDrift} from "./check-webmcp-scenarios.mjs";
+import {checkScenarios,checkScenarioDrift} from "./check-webmcp-scenarios.mts";
 import {checkSummary} from "./check-webmcp-summary.mts";
 import {checkColdReduction} from "./check-webmcp-reduction.mts";
 // Exercise the browser registration surface against the actual packaged engine.
