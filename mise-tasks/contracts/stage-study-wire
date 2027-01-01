@@ -46,6 +46,7 @@ families=(
 evidence_sources=(
   tool-evidence-checks.js
   tool-ordinary-summary.js
+  tool-ordinary-attachments.js
   tool-replay-evidence.js
   tool-fairness-evidence.js
   tool-continuation-evidence.js

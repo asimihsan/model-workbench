@@ -450,6 +450,28 @@ test("ordinary trace export binds the original witness, selection and source", a
   }
 });
 
+test("ordinary attachment projections reject malformed records and keep native receipt bytes", async () => {
+  const {createHash} = await import("node:crypto");
+  const digest = text => createHash("sha256").update(text).digest("hex");
+  const selection = {model:"Queue",scenario:"S",property:"P",scope:{},bindings:[]};
+  const report = {selection,outcome:"violation",stats:{states:"1"}};
+  const envelope = (version,payload) => JSON.stringify({version,sha256:digest(JSON.stringify(payload)),payload});
+  for (const payload of [null,[]]) {
+    assert.equal(await ordinaryTraceMatches({...report,trace:envelope(1,payload)},"s",digest),false);
+  }
+  const {ordinaryInstanceMatches} = await stagedModule("tool-ordinary-attachments.js");
+  const bindings = [{name:"free",value:true}];
+  const payload = {source_sha256:"s",model:"Queue",origin_scenario:"S",instance:{scope:{},bindings}};
+  const instance_artifact = envelope(1,payload);
+  const validated = [];
+  const validate = async bytes => {validated.push(bytes); return true;};
+  const trace = witnessBindings => envelope(1,{source_sha256:"s",bindings:witnessBindings});
+  assert(await ordinaryInstanceMatches({...report,instance_artifact,trace:trace(bindings)},"s",digest,validate));
+  assert.equal(await ordinaryInstanceMatches({...report,instance_artifact,trace:trace([])},"s",digest,validate),false);
+  assert.equal(await ordinaryInstanceMatches({...report,instance_artifact:envelope(1,null)},"s",digest,validate),false);
+  assert.deepEqual(validated,[instance_artifact,instance_artifact]);
+});
+
 test("coverage receipts bind one exact query and never upgrade a cutoff", async () => {
   const {createHash} = await import("node:crypto");
   const hash = text => createHash("sha256").update(text).digest("hex");

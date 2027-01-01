@@ -1,5 +1,6 @@
-import {record, sameJson, selectionMatches, tracePayload} from "./tool-evidence-checks.js";
+import {record, sameJson} from "./tool-evidence-checks.js";
 import {completeDiagram, diagramReceiptMatches} from "./tool-replay-evidence.js";
+import {ordinaryInstanceMatches, ordinaryTraceMatches} from "./tool-ordinary-attachments.js";
 import {ordinarySummary} from "./tool-ordinary-summary.js";
 
 export {recordingMatches} from "./tool-recording-evidence.js";
@@ -7,42 +8,8 @@ export {continuationMatches} from "./tool-continuation-evidence.js";
 export {fairnessInspectionMatches} from "./tool-fairness-evidence.js";
 export {contrastMatches} from "./tool-contrast.js";
 export {diagramMatches, replayMatches} from "./tool-replay-evidence.js";
+export {ordinaryTraceMatches} from "./tool-ordinary-attachments.js";
 export {generationMatches, ordinarySummary} from "./tool-ordinary-summary.js";
-
-// A structural counterexample can select a configuration without a trace.
-// For a behavioral witness require the same free choices in both envelopes.
-async function ordinaryInstanceMatches(report, sourceHash, digest) {
-  const {instance_artifact,selection,outcome,trace} = report;
-  const selected = ["instance_found","violation","found"].includes(outcome);
-  if (instance_artifact === null) return !selected;
-  if (!selected) return false;
-  const {version,sha256,payload} = JSON.parse(instance_artifact);
-  if (!await globalThis.WorkbenchUiReady) return false;
-  const ui=await import("./pkg/ui.js");
-  if (!ui.valid_configuration_receipt(instance_artifact)) return false;
-  const {scope,bindings} = payload.instance;
-  return version === 1 && payload.source_sha256 === sourceHash && payload.model === selection.model &&
-    payload.origin_scenario === selection.scenario && sameJson(scope,selection.scope) &&
-    Array.isArray(bindings) && Array.isArray(selection.bindings) &&
-    selection.bindings.every(fixed=>bindings.some(actual=>sameJson(fixed,actual))) &&
-    (trace == null || sameJson(tracePayload(trace).bindings,bindings)) &&
-    JSON.stringify({version,sha256,payload}) === instance_artifact &&
-    await digest(JSON.stringify(payload)) === sha256;
-}
-
-export async function ordinaryTraceMatches(report, sourceHash, digest) {
-  const {trace,selection,outcome} = report;
-  if (trace === null) return outcome !== "found" && !(outcome === "violation" && report.stats.states !== "0");
-  if (typeof trace !== "string" || !["found","violation"].includes(outcome)) return false;
-  const {version,payload,sha256} = JSON.parse(trace);
-  return (version === 1 ? !Object.hasOwn(payload,"lasso") : version === 2 && record(payload.lasso)) &&
-    payload.source_sha256 === sourceHash && payload.model === selection.model &&
-    payload.scenario === selection.scenario && payload.property === selection.property &&
-    Array.isArray(payload.bindings) && Array.isArray(selection.bindings) &&
-    selection.bindings.every(b=>payload.bindings.some(actual=>sameJson(actual,b))) &&
-    Array.isArray(payload.witness?.initial) && Array.isArray(payload.witness.steps) &&
-    JSON.stringify({version,sha256,payload}) === trace && await digest(JSON.stringify(payload)) === sha256;
-}
 
 // First-party exercises use the engine's named trace format. Ordinary
 // replay also accepts positional artifacts, which need Rust normalization.
@@ -155,7 +122,11 @@ export async function receiptResult(packet, request, local = false) {
       result[key] = value;
     }
     if (nestedInput.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
-    if (nestedInput.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
+    if (nestedInput.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest,async artifact => {
+      if (!await globalThis.WorkbenchUiReady) return false;
+      const ui = await import("./pkg/ui.js");
+      return ui.valid_configuration_receipt(artifact);
+    })) throw Error();
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   throw Error("Unregistered receipt operation");
