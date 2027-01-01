@@ -1,11 +1,26 @@
 import {refreshLessonSummaries} from "./site-lesson-receipts.mts";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import type playwright from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {Page} from "../crates/web/bridge/node_modules/@playwright/test/index.js";
+import type {PendingCoverageReply} from "@workbench/pending-coverage-reply";
+
+type StormPolicy = "off" | "late" | "any";
+type Mutation = "counts" | "binding" | "zero" | "budget" | "undercharge";
+type PendingReport = Extract<PendingCoverageReply, {ok: true}>["report"];
+
+declare global {
+  interface Window {
+    alter?: Mutation;
+    changed?: number;
+    denyCopy?: (reason: unknown) => void;
+  }
+}
 
 // Independent transition relation for this one-bed example. Each event
 // can occur at most once. Record the source state of every possible storm.
-function storms(policy) {
-  const pending = [];
+function storms(policy: StormPolicy): [number, number, number] {
+  const pending: boolean[] = [];
   const reachable = new Set([0]);
   const tools = 1, hail = 2, water = 4;
   for (const state of reachable) {
@@ -18,7 +33,7 @@ function storms(policy) {
   return [reachable.size,pending.length,pending.filter(Boolean).length];
 }
 
-export async function investigateGarden(page,expect,origin,mount) {
+export async function investigateGarden(page: Page,expect: typeof playwright.expect,origin: string,mount: string) {
   await page.goto(origin+mount+"docs/garden-tutorial/");
   const lab = page.locator("#garden-lab");
   const run = lab.locator("#garden-run");
@@ -28,13 +43,17 @@ export async function investigateGarden(page,expect,origin,mount) {
   const source = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
   for (const [name,expected] of [["garden.model",source],["late-hail.model",
     source.replace("when hailPossible","when watered and hailPossible")
-      .replace("in HailWithShed expect violation","in HailWithShed expect holds")]]) {
+      .replace("in HailWithShed expect violation","in HailWithShed expect holds")]] as const) {
     const href = await page.locator('article a[download][href$="/'+name+'"]').getAttribute("href");
+    assert(href, "Missing Garden model download");
     const response = await page.request.get(new URL(href,page.url()).href);
     assert.equal(await response.text(),expected);
   }
   await expect(run).toBeVisible();
-  await run.evaluate(button=>{button.click();document.querySelector("#garden-stop").click();});
+  await run.evaluate(button=>{
+    (button as HTMLButtonElement).click();
+    document.querySelector<HTMLButtonElement>("#garden-stop")!.click();
+  });
   await expect(status).toHaveText("Cancelled.");
   await expect(run).toBeFocused();
   await run.press("Enter");
@@ -69,11 +88,11 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(pageOnly).toBeFocused();
   await expect(pageOnly).not.toHaveValue(/Hail at any time · violation/);
   await page.evaluate(()=>{
-    navigator.clipboard.writeText = () => new Promise((_,reject)=>{window.denyCopy=reject;});
+    navigator.clipboard.writeText = () => new Promise<void>((_,reject)=>{window.denyCopy=reject;});
   });
   await include.press("Enter");
   await run.focus();
-  await page.evaluate(()=>window.denyCopy(Error("Delayed denial")));
+  await page.evaluate(()=>window.denyCopy!(Error("Delayed denial")));
   await expect(manual).toBeVisible();
   await expect(run).toBeFocused();
   await lab.locator("#garden-cutoff").press("Enter");
@@ -86,42 +105,64 @@ export async function investigateGarden(page,expect,origin,mount) {
   // Alter only the message returned by the real worker. A valid replay
   // cannot establish different coverage counts or a different scenario.
   await page.evaluate(()=>{
+    function record(value: unknown): Record<string, unknown> | undefined {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+      return value as Record<string, unknown>;
+    }
+
+    function matchingRow(rows: unknown, field: string, label: string): Record<string, unknown> {
+      const row: unknown = Array.isArray(rows) ? rows.find((entry: unknown) => record(entry)?.[field] === label) : undefined;
+      const fields = record(row);
+      if (!fields) throw Error("Missing Garden evidence for " + label);
+      return fields;
+    }
+
+    const pendingKind = "pending_coverage_v1" satisfies PendingReport["kind"];
     window.Worker = class extends Worker {
-      constructor(...args) {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
         super(...args);
-        this.addEventListener("message",async event=>{
+        this.addEventListener("message",async (event: MessageEvent<unknown>)=>{
           if (!event.isTrusted) return;
-          const {data} = event;
-          const packet = data.raw && JSON.parse(data.raw);
-          const report = packet ? packet.report : data.report;
+          const data = record(event.data);
+          const mutation = window.alter;
+          if (!data || !mutation || window.changed === undefined) return;
+          const raw = data["raw"];
+          const packet = typeof raw === "string" && raw ? record(JSON.parse(raw)) : undefined;
+          const report = record(packet ? packet["report"] : data["report"]);
+          if (!report) return;
           const before = window.changed;
-          if (report?.kind === "pending_coverage_v1" && report.scenario === "HailWithShed") {
-            if (window.alter === "zero" && report.verdict === "cutoff") {
-              report.rows.find(r=>r.action==="hailFalls").named = "1";
+          if (report["kind"] === pendingKind && report["scenario"] === "HailWithShed") {
+            if (mutation === "zero" && report["verdict"] === "cutoff") {
+              matchingRow(report["rows"],"action","hailFalls")["named"] = "1";
               window.changed++;
             }
-            if (["budget","undercharge"].includes(window.alter) && report.verdict === "holds") {
-              report.work = window.alter === "undercharge" ? "1" : "100001";
+            if ((mutation === "budget" || mutation === "undercharge") && report["verdict"] === "holds") {
+              report["work"] = mutation === "undercharge" ? "1" : "100001";
               window.changed++;
             }
           }
-          if (window.alter === "counts" && report?.kind === "pending_coverage_v1" &&
-              report.verdict === "violation") {
-            Object.assign(report.rows.find(r=>r.action==="hailFalls"),{named:"5",pending:"4"});
+          if (mutation === "counts" && report["kind"] === pendingKind && report["verdict"] === "violation") {
+            Object.assign(matchingRow(report["rows"],"action","hailFalls"),{named:"5",pending:"4"});
             window.changed++;
           }
-          if (window.alter === "binding" && report?.result?.selection.scenario === "HailWithShed" &&
-              report.result.verdict === "holds") {
-            report.result.selection.bindings.find(b=>b.name==="hailPossible").value.value = false;
+          const result = record(report["result"]);
+          const selection = record(result?.["selection"]);
+          if (mutation === "binding" && selection?.["scenario"] === "HailWithShed" &&
+              result?.["verdict"] === "holds") {
+            const binding = matchingRow(selection["bindings"],"name","hailPossible");
+            const value = record(binding["value"]);
+            if (!value) throw Error("Missing Garden binding value");
+            value["value"] = false;
             window.changed++;
           }
           // Keep the transport check valid so the lesson must still reject
           // a plausible but wrong table. Synthetic events skip this hook.
           if (packet && window.changed !== before) {
             event.stopImmediatePropagation();
-            data.raw = JSON.stringify(packet);
-            const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data.raw));
-            data.presentation_sha256 = Array.from(new Uint8Array(hash),
+            const changed = JSON.stringify(packet);
+            data["raw"] = changed;
+            const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(changed));
+            data["presentation_sha256"] = Array.from(new Uint8Array(hash),
               b=>b.toString(16).padStart(2,"0")).join("");
             this.dispatchEvent(new MessageEvent("message",{data}));
           }
@@ -129,8 +170,8 @@ export async function investigateGarden(page,expect,origin,mount) {
       }
     };
   });
-  const accepted = [];
-  for (const mutation of ["counts","binding","zero","budget","undercharge"]) {
+  const accepted: Mutation[] = [];
+  for (const mutation of ["counts","binding","zero","budget","undercharge"] as const) {
     await page.evaluate(name=>{window.alter=name;window.changed=0;},mutation);
     await (mutation === "zero" ? lab.locator("#garden-cutoff") : run).press("Enter");
     await expect(run).toBeEnabled({timeout:35000});

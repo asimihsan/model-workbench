@@ -84,6 +84,7 @@ cat > "$working/lessons-tsconfig.json" <<'JSON'
   "compilerOptions": {"allowImportingTsExtensions": true, "paths": {"@workbench/*": ["./*.d.mts"]}},
   "files": [
     "../../scripts/site-lesson-receipts.mts",
+    "../../scripts/site-garden-exercise.mts",
     "../../scripts/browser-artifact-cases.mts",
     "../../scripts/browser-reduction-cases.mts",
     "../../scripts/browser-policy-cases.mts",

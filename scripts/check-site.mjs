@@ -8,7 +8,7 @@ import { investigateBackup } from "./site-backup-exercise.mjs";
 import { investigateDelivery } from "./site-delivery-exercise.mjs";
 import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
 import { compareRustWorkers, inspectInbox } from "./site-inbox-exercise.mjs";
-import { investigateGarden } from "./site-garden-exercise.mjs";
+import { investigateGarden } from "./site-garden-exercise.mts";
 import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
