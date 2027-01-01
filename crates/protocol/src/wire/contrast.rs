@@ -7,6 +7,9 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use super::check::string_enum;
 use crate::{WorkUnits, contrast::v1::Mode, strict_json::Strict};
 
+mod reply;
+pub use reply::*;
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -54,4 +57,9 @@ pub struct ContrastArguments<'a> {
     pub state: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_limit: Option<WorkUnits>,
+}
+
+#[cfg(feature = "report-schema")]
+pub(crate) fn reply_schema() -> schemars::Schema {
+    super::closed_reply_schema::<ContrastReport<'static>>(&["SelectionInfo", "CheckStatistics"])
 }

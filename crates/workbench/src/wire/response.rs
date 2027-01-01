@@ -104,7 +104,7 @@ pub(super) fn requires_presentation(report: &Json) -> bool {
                 | "model-workbench/recording-check/v1"
                 | "model-workbench/operation-recording-check/v1"
         )
-    ) || report["kind"] == "contrast"
+    )
 }
 
 impl Session {

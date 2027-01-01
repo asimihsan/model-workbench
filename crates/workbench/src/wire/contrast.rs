@@ -3,13 +3,19 @@ use crate::{BehaviorAssessment, ContrastReport, ContrastStatus, FairnessKind};
 use model_workbench_protocol::wire::WireDiagnostic;
 use std::borrow::Cow;
 
-use model_workbench_protocol::wire::contrast::ContrastArguments;
+use model_workbench_protocol::wire::contrast::{
+    ContrastArguments, ContrastKind, ContrastReplay, ContrastReport as WireReport,
+    ContrastSide as WireSide, SearchResult,
+};
 use model_workbench_protocol::{
     WorkUnits,
     check::v2::Span,
-    contrast::v1::{AssumptionGroup, Assumptions, Mode, Obligation, StageStatus, Strength},
+    contrast::v1::{
+        AssumptionGroup, Assumptions, FairnessChanges, Mode, Obligation, Origin, ReportStatus,
+        StageStatus, Strength,
+    },
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 mod assessment;
 mod step;
@@ -61,84 +67,95 @@ pub(super) fn execute(
         ),
     }?;
     let (status, diagnostic) = match &report.status {
-        ContrastStatus::Complete => ("complete", None),
-        ContrastStatus::Cutoff(diagnostic) => ("cutoff", diagnostic.clone()),
-        ContrastStatus::Error(diagnostic) => ("error", Some(diagnostic.clone())),
+        ContrastStatus::Complete => (ReportStatus::Complete, None),
+        ContrastStatus::Cutoff(diagnostic) => (ReportStatus::Cutoff, diagnostic.clone()),
+        ContrastStatus::Error(diagnostic) => (ReportStatus::Error, Some(diagnostic.clone())),
     };
-    let mut evidence = json!({
-        "kind": "contrast",
-        "mode": report.mode.name(),
-        "source_sha256": report.source_sha256,
-        "property": report.property,
-        "status": status,
-        "diagnostic": diagnostic.map(WireDiagnostic::from),
-        "work": report.work.to_string(),
-        "work_limit": report.work_limit.to_string(),
-        "work_is_lower_bound": report.stages.iter().any(|stage| stage.charged.is_none()),
-        "instance": report.instance,
-        "baseline": side(&report.baseline),
-        "alternative": side(&report.alternative),
-        "binding_changes": report.binding_changes,
-        "fairness_changes": report.fairness_changes.as_ref().map(|changes| json!({
-            "added": changes.added, "removed": changes.removed,
-        })),
-        "assessment": contrast_evidence(&report),
-        "selected_state": state.map(|index| step::encode(&report, index as usize)),
-    });
-    if !options.observables.is_empty() {
-        evidence["observables"] = json!(options.observables);
-    }
-    Ok(evidence)
+    let evidence = WireReport {
+        kind: ContrastKind::Contrast,
+        mode,
+        source_sha256: &report.source_sha256,
+        property: &report.property,
+        status,
+        diagnostic: diagnostic.map(WireDiagnostic::from),
+        work: WorkUnits(report.work),
+        work_limit: WorkUnits(report.work_limit),
+        work_is_lower_bound: report.stages.iter().any(|stage| stage.charged.is_none()),
+        instance: report.instance.as_ref(),
+        baseline: side(&report.baseline),
+        alternative: side(&report.alternative),
+        binding_changes: &report.binding_changes,
+        fairness_changes: report
+            .fairness_changes
+            .as_ref()
+            .map(|changes| FairnessChanges {
+                added: Cow::Borrowed(&changes.added),
+                removed: Cow::Borrowed(&changes.removed),
+            }),
+        assessment: contrast_evidence(&report),
+        selected_state: state.map(|index| step::encode(&report, index as usize)),
+        observables: options.observables,
+    };
+    serde_json::to_value(evidence).map_err(|error| {
+        crate::Diagnostic::new(
+            crate::DiagnosticKind::Evaluation,
+            format!("encode contrast reply: {error}"),
+        )
+    })
 }
 
-fn side(side: &crate::ContrastSide) -> Value {
-    let (status, result, diagnostic) = match side.check.as_ref().map(|check| &check.result) {
-        None if side.origin == crate::ContrastOrigin::Supplied => ("not_applicable", None, None),
-        None => ("unstarted", None, None),
+fn side(side: &crate::ContrastSide) -> WireSide<'_> {
+    let origin = match side.origin {
+        crate::ContrastOrigin::Generated => Origin::Search,
+        crate::ContrastOrigin::Supplied => Origin::Supplied,
+    };
+    let (search_status, result, diagnostic) = match side.check.as_ref().map(|check| &check.result) {
+        None if origin == Origin::Supplied => (StageStatus::NotApplicable, None, None),
+        None => (StageStatus::Unstarted, None, None),
         Some(Ok(report)) => (
             if report.outcome == crate::Outcome::Cutoff {
-                "cutoff"
+                StageStatus::Cutoff
             } else {
-                "complete"
+                StageStatus::Complete
             },
-            Some(json!({
-                "outcome": super::ordinary::outcome(report.outcome),
-                "selection": super::selection(&report.selection),
-                "stats": super::stats(&report.stats),
-            })),
+            Some(SearchResult {
+                outcome: super::ordinary::outcome(report.outcome),
+                selection: &report.selection,
+                stats: report.stats.into(),
+            }),
             None,
         ),
         Some(Err(error)) => (
             if error.kind == crate::DiagnosticKind::Cutoff {
-                "cutoff"
+                StageStatus::Cutoff
             } else {
-                "error"
+                StageStatus::Error
             },
             None,
             Some(WireDiagnostic::from(error.clone())),
         ),
     };
-    json!({
-        "scenario": side.scenario,
-        "origin": if side.origin == crate::ContrastOrigin::Supplied { "supplied" } else { "search" },
-        "search_status": status,
-        "result": result,
-        "diagnostic": diagnostic,
-        "assumptions": side.assumptions.as_ref().map(contrast_assumptions),
-        "replay": side.trace.as_ref().map(|trace| {
+    WireSide {
+        scenario: &side.scenario,
+        origin,
+        search_status,
+        result,
+        diagnostic,
+        assumptions: side.assumptions.as_ref().map(contrast_assumptions),
+        replay: side.trace.as_ref().map(|trace| {
             let bytes = trace.bytes();
             let replay = trace.replay();
-            json!({
-                "status": "verified",
-                "work": replay.work.to_string(),
-                "calls": replay.witness.steps.len(),
-                "lasso": replay.lasso,
-                "trace_omitted": bytes.len() > INLINE_TRACE_LIMIT,
-                "trace": (bytes.len() <= INLINE_TRACE_LIMIT)
+            let trace_omitted = bytes.len() > INLINE_TRACE_LIMIT;
+            ContrastReplay::Verified {
+                work: WorkUnits(replay.work),
+                calls: replay.witness.steps.len(),
+                lasso: replay.lasso.as_ref(),
+                trace_omitted,
+                trace: (!trace_omitted)
                     .then(|| std::str::from_utf8(bytes).expect("trace JSON is UTF-8")),
-            })
+            }
         }),
-    })
+    }
 }
 
 pub fn assumptions(inspection: &crate::FairnessAssumptions) -> Value {

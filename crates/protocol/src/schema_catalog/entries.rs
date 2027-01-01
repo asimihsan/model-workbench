@@ -405,6 +405,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "wire-contrast-reply",
+        crate::wire::contrast::reply_schema,
+        Serialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-contrast-request",
         for_deserialize::<crate::wire::contrast::ContrastRequest<'static>>,
         Deserialize,

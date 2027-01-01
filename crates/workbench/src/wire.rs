@@ -270,7 +270,13 @@ fn execute(request: &str, session: &mut Session) -> Result<EngineReport, WireFai
                 receipt: VERIFIED_CHECK_PRESENTATION,
             });
         }
-        Request::Contrast(request) => contrast::execute(session, request),
+        Request::Contrast(request) => {
+            let report = contrast::execute(session, request)?;
+            return Ok(EngineReport::Json {
+                report,
+                receipt: model_workbench_protocol::wire::contrast::CONTRAST_PRESENTATION,
+            });
+        }
         Request::Continuation {
             source,
             scenario,
@@ -383,14 +389,6 @@ fn check_options(options: WireCheckOptions, storage: crate::StorageMode) -> Chec
     }
 }
 
-fn selection(info: &crate::SelectionInfo) -> Json {
-    json!({"model": info.model, "scenario": info.scenario, "property": info.property, "scope": info.scope, "bindings": info.bindings})
-}
-fn stats(stats: &crate::Stats) -> Json {
-    json!({"work": stats.work.to_string(), "structural_work": stats.structural_work.to_string(),
-        "transition_work": stats.transition_work.to_string(), "candidates_started": stats.candidates_started.to_string(),
-        "admissible_instances": stats.admissible_instances.to_string(), "states": stats.states.to_string(), "named_edges": stats.named_edges.to_string()})
-}
 fn bad(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Input, message)
 }
@@ -423,7 +421,10 @@ mod tests {
                 states: value,
                 named_edges: value,
             };
-            let json = super::stats(&stats);
+            let json = serde_json::to_value(
+                model_workbench_protocol::check::v2::CheckStatistics::from(stats),
+            )
+            .unwrap();
             for value_json in json.as_object().unwrap().values() {
                 assert_eq!(value_json.as_str().unwrap(), value.to_string());
             }

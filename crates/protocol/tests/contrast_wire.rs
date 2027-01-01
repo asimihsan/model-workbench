@@ -115,3 +115,61 @@ fn contrast_normalizes_explicit_nulls_and_rejects_positional_arrays() {
     ]);
     assert!(serde_json::from_value::<ContrastRequest>(positional).is_err());
 }
+
+#[cfg(feature = "report-schema")]
+#[test]
+fn contrast_reply_export_models_closed_typed_evidence() {
+    let entry = model_workbench_protocol::schema_catalog::ENTRIES
+        .iter()
+        .find(|entry| entry.name == "wire-contrast-reply")
+        .unwrap();
+    let schema: Value = serde_json::from_slice(&entry.bytes().unwrap()).unwrap();
+    let success = &schema["anyOf"][0]["properties"];
+    assert_eq!(success["ok"]["const"], true);
+    let root = success["report"]["$ref"].as_str().unwrap();
+    let report = schema.pointer(root.strip_prefix('#').unwrap()).unwrap();
+    assert_eq!(report["additionalProperties"], false);
+    assert_eq!(report["properties"]["kind"]["$ref"], "#/$defs/ContrastKind");
+    for field in [
+        "baseline",
+        "alternative",
+        "assessment",
+        "selected_state",
+        "work",
+    ] {
+        assert!(
+            report["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field)),
+            "{field}"
+        );
+    }
+    assert!(
+        !report["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("observables"))
+    );
+    assert_eq!(
+        schema["$defs"]["ContrastSide"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        schema["$defs"]["SelectedState"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        schema["$defs"]["SearchResult"]["additionalProperties"],
+        false
+    );
+    for record in ["SelectionInfo", "CheckStatistics"] {
+        assert_eq!(
+            schema["$defs"][record]["additionalProperties"], false,
+            "{record}"
+        );
+    }
+    assert!(
+        schema["$defs"]["SelectionInfo"]["properties"]["scope"]["additionalProperties"].is_object()
+    );
+}

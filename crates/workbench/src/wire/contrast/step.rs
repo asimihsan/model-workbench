@@ -1,13 +1,12 @@
 use std::io::{self, Write};
 
-use serde::Serialize;
-use serde_json::{Value, json};
+use model_workbench_protocol::wire::contrast::{IncomingCall, SelectedState};
 
 use crate::{BehaviorPath, ContrastAssessment, ContrastReport};
 
 const STATE_BYTE_LIMIT: usize = 64 * 1024;
 
-pub(super) fn encode(report: &ContrastReport, index: usize) -> Value {
+pub(super) fn encode(report: &ContrastReport, index: usize) -> SelectedState<'_> {
     let witness = report
         .baseline
         .trace
@@ -48,21 +47,15 @@ pub(super) fn encode(report: &ContrastReport, index: usize) -> Value {
         Some(ContrastAssessment::Lasso(_)) if baseline.is_some() => (Some(true), None),
         _ => (None, None),
     };
-    json!({
-        "state": index,
-        "baseline": baseline_json,
-        "incoming_call": call,
-        "incoming_call_omitted": incoming.is_some() && call.is_none(),
-        "baseline_omitted": baseline.is_some() && baseline_json.is_none(),
-        "alternative_reached": reached,
-        "difference": difference,
-    })
-}
-
-#[derive(Serialize)]
-struct IncomingCall<'a> {
-    action: &'a str,
-    arguments: &'a [crate::Binding],
+    SelectedState {
+        state: index,
+        baseline: baseline_json,
+        incoming_call_omitted: incoming.is_some() && call.is_none(),
+        incoming_call: call,
+        baseline_omitted: baseline.is_some() && baseline_json.is_none(),
+        alternative_reached: reached,
+        difference,
+    }
 }
 
 fn fits_display(value: &impl serde::Serialize) -> bool {

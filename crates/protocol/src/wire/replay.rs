@@ -148,33 +148,10 @@ pub(crate) fn request_schema() -> schemars::Schema {
 
 #[cfg(feature = "report-schema")]
 pub(crate) fn reply_schema() -> schemars::Schema {
-    closed_reply_schema::<ReplayReport>(&["SelectionInfo", "Range_of_uint"])
+    super::closed_reply_schema::<ReplayReport>(&["SelectionInfo", "Range_of_uint"])
 }
 
 #[cfg(feature = "report-schema")]
 pub(crate) fn diagram_reply_schema() -> schemars::Schema {
-    closed_reply_schema::<crate::diagram::Diagram>(&["SelectionInfo"])
-}
-
-#[cfg(feature = "report-schema")]
-fn closed_reply_schema<T: schemars::JsonSchema>(records: &[&str]) -> schemars::Schema {
-    use crate::{report_schema::for_serialize, wire::WireReply};
-    let mut schema = for_serialize::<WireReply<T>>();
-    let definitions = schema
-        .as_object_mut()
-        .expect("wire reply schema is an object")
-        .get_mut("$defs")
-        .and_then(serde_json::Value::as_object_mut)
-        .expect("wire reply has local schema definitions");
-    for record in records {
-        definitions
-            .get_mut(*record)
-            .and_then(serde_json::Value::as_object_mut)
-            .expect("wire reply contains the fixed record")
-            .insert(
-                "additionalProperties".into(),
-                serde_json::Value::Bool(false),
-            );
-    }
-    schema
+    super::closed_reply_schema::<crate::diagram::Diagram>(&["SelectionInfo"])
 }
