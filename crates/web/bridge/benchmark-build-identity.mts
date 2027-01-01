@@ -58,8 +58,12 @@ export function benchmarkReplyMatchesRequest(operation: unknown, reply: unknown,
   const report = reply["report"];
   switch (operation) {
     case "describe":
+      return report["kind"] === plainReportKinds.describe &&
+        ["fairness_groups","reduction_choices","variables","locations","selection"].every(key => !Object.hasOwn(report,key));
     case "check":
-      return report["kind"] === plainReportKinds[operation];
+      return report["kind"] === plainReportKinds.check;
+    case "check_verified":
+      return report["kind"] === "verified_check" && !Object.hasOwn(report,"pin_sha256");
     case "choices":
       return report["kind"] === "continuation_choices";
     case "branch":

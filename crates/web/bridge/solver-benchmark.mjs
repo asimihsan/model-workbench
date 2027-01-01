@@ -1,6 +1,6 @@
 // Compare the production Worker from two builds of the same revision.
 import assert from "node:assert/strict";
-import { benchmarkBuildIdentity, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
+import { benchmarkBuildIdentity, benchmarkReplyMatchesRequest, benchmarkReplyValidator } from "./benchmark-build-identity.mts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -123,7 +123,7 @@ function validate(fixture, variant, sample, sourceSha256) {
       return { ...timing, diagnostic: response.error };
     }
     assert.equal(response.ok, true, JSON.stringify(response));
-    assert.equal(response.report.kind, "verified_check");
+    assert(benchmarkReplyMatchesRequest("check_verified",response), "Expected an unpinned verified check reply");
     const result = response.report.result;
     const { verdict, solver, evidence, selection } = result;
     assert.equal(result.source_sha256, sourceSha256);

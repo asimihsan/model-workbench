@@ -39,3 +39,15 @@ test("continuation replay replies match the requested fairness and guard options
   assert(!benchmarkReplyMatchesRequest("replay",{ok:true,report:{...replay,fairness:{}}},guarded));
   assert(benchmarkReplyMatchesRequest("replay",{ok:true,report:{...replay,lasso:null,fairness:null}},guarded));
 });
+
+
+test("benchmarks reject optional evidence from options they never request", () => {
+  const description = {kind:"description"};
+  assert(benchmarkReplyMatchesRequest("describe",{ok:true,report:description}));
+  for (const key of ["fairness_groups","reduction_choices","variables","locations","selection"]) {
+    assert(!benchmarkReplyMatchesRequest("describe",{ok:true,report:{...description,[key]:[]}}));
+  }
+  const check = {kind:"verified_check"};
+  assert(benchmarkReplyMatchesRequest("check_verified",{ok:true,report:check}));
+  assert(!benchmarkReplyMatchesRequest("check_verified",{ok:true,report:{...check,pin_sha256:"0".repeat(64)}}));
+});
