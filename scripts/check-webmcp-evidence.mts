@@ -120,6 +120,21 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
       }
       return answer;
     };
+    // Reuse only checked text in a new request. Keep artifact bytes as received.
+    function reportText(report: unknown, ...path: string[]): string {
+      let value = report;
+      for (const key of path) {
+        if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) {
+          throw Error("Missing report field " + path.join("."));
+        }
+        value = (value as Record<string, unknown>)[key];
+      }
+      if (typeof value !== "string" || value.length === 0) {
+        throw Error("Expected report text at " + path.join("."));
+      }
+      return value;
+    }
+
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const predicate = "Y".repeat(177);
     const generated = "model Demo { predicate "+predicate+" = true " +
@@ -128,8 +143,8 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     const blockedArgs = {...args,source:source.replace("when queueCanTake(", "when false and queueCanTake(")};
     const blockedCoverage = await invoke("invariant_coverage",blockedArgs);
     const repaired = await invoke("contrast",pair);
-    const trace = repaired.report.baseline.replay.trace;
-    const replay = {source,trace,work_limit:args.work_limit};
+    const trace = reportText(repaired.report,"baseline","replay","trace");
+    const replay = {source,trace,work_limit:args.work_limit} satisfies ReplayToolArguments;
     const expanded = await invoke("replay_diagram",{...replay,detail:"full"});
     if (!expanded.report.mermaid.includes("order=Reorderable") ||
         !expanded.report.mermaid.includes("initial<br/>published=")) throw Error("Missing starting assumptions");
@@ -137,16 +152,17 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"} satisfies ContrastToolArguments;
     const fairness = await invoke("contrast",fairPair);
-    const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace,explain_fairness:true});
+    const fairTrace = reportText(fairness.report,"baseline","replay","trace");
+    const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairTrace,explain_fairness:true});
     const diagnose = (guard_work_limit: string) => invoke("replay",{...replay,source:fair,
-      trace:fairness.report.baseline.replay.trace,explain_fairness:true,guard_work_limit});
+      trace:fairTrace,explain_fairness:true,guard_work_limit});
     const guardCutoff = await diagnose("0");
     const full = await diagnose("100000");
     if (guardCutoff.status !== "valid_replay" || !guardCutoff.report.guards.exhausted ||
         guardCutoff.report.guards.edges[0].evidence.status !== "cutoff" ||
         full.report.guards.exhausted || full.report.work !== fairReplay.report.work ||
         Object.hasOwn(fairReplay.report,"guards")) throw Error("Guard work changed replay");
-    const originalLoop = JSON.parse(fairness.report.baseline.replay.trace);
+    const originalLoop = JSON.parse(fairTrace);
     const loopSteps = originalLoop.payload.witness.steps;
     const one = 4;
     if (originalLoop.payload.lasso.loop_start !== 1 || loopSteps.length!==7 ||
@@ -158,7 +174,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     const shorter = await invoke("shorten_loop",doubled);
     if (shorter.status !== "shortened" || shorter.report.outcome.retained_steps!==one ||
         shorter.report.outcome.original_steps!==loopSteps.length) throw Error("Wrong shortened loop");
-    const again = {...doubled,trace:shorter.report.outcome.trace};
+    const again = {...doubled,trace:reportText(shorter.report,"outcome","trace")};
     const kept = JSON.parse(again.trace).payload;
     if (JSON.stringify(kept.lasso)!==JSON.stringify(originalLoop.payload.lasso) ||
         JSON.stringify(kept.witness.steps)!==JSON.stringify(loopSteps.slice(0,one))) throw Error("Changed retained prefix");
@@ -199,7 +215,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
         stopped.report.selected_state.alternative_reached !== null) throw Error("Replay cutoff treated as verified");
     const schedule = {...pair,source:changed,baseline:"A",alternative:"B",property:"Safe"};
     const discovery = await invoke("contrast",schedule);
-    const path = {...schedule,baseline_trace:discovery.report.baseline.replay.trace};
+    const path = {...schedule,baseline_trace:reportText(discovery.report,"baseline","replay","trace")};
     const compared: SmokeReply[] = [];
     for (const state of [0,1,2,3,4]) {
       const current = await invoke("contrast",{...path,state});
@@ -313,7 +329,8 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     }
     reject({...path,state:3},compared[3]!,r=>r.selected_state.alternative_reached=true);
     const pin = await invoke("check_verified",{source:fair,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit:args.work_limit});
-    const fairSelection = {...fairPair,instance:pin.report.instance_artifact,baseline_trace:pin.report.trace,state:0};
+    const fairSelection = {...fairPair,instance:reportText(pin.report,"instance_artifact"),
+      baseline_trace:reportText(pin.report,"trace"),state:0} satisfies ContrastToolArguments;
     const common = await invoke("contrast",fairSelection);
     reject(fairSelection,common,r=>r.instance=null);
     reject(fairSelection,common,r=>r.instance.scope={});
@@ -342,7 +359,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     const variants: {query: ContrastToolArguments; result: SmokeReply}[] = [];
     for (const scenario of ["On","Off"]) {
       const found = await invoke("check_verified",{...policy,scenario,solver:"auto"});
-      const query = {...policy,mode:"fairness",baseline:"Free",alternative:"Weak",instance:found.report.instance_artifact} satisfies ContrastToolArguments;
+      const query = {...policy,mode:"fairness",baseline:"Free",alternative:"Weak",instance:reportText(found.report,"instance_artifact")} satisfies ContrastToolArguments;
       const result = await invoke("contrast",query);
       if (result.report.alternative.result.outcome !== (scenario === "On" ? "holds" : "violation")) throw Error("Wrong pinned progress");
       variants.push({query,result});
@@ -358,7 +375,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
     }
     const structural = {source:publishing,scenario:"S",property:"Valid",solver:"auto",work_limit:args.work_limit} satisfies VerifiedCheckToolArguments;
     const verified = await invoke("check_verified",structural);
-    const pinned = {...structural,instance:verified.report.instance_artifact};
+    const pinned = {...structural,instance:reportText(verified.report,"instance_artifact")};
     const behavior = await invoke("check_verified",{...args,scenario:"reorderable",solver:"exhaustive"});
     return [
       await invoke("describe",{source}),
@@ -377,22 +394,22 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
       discovery,
       fairness,
       await invoke("replay",{...replay,work_limit:"0"}),
-      await invoke("contrast",{...pair,work_limit:String(BigInt(repaired.report.work)-1n)}),
+      await invoke("contrast",{...pair,work_limit:String(BigInt(reportText(repaired.report,"work"))-1n)}),
       await invoke("contrast",{...pair,mode:"fairness"}),
       await invoke("contrast",{...fairPair,mode:"behavior"}),
       await invoke("replay",{...replay,trace:" "+trace+" "}),
       await invoke("replay_diagram",replay),
-      await invoke("replay_diagram",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
+      await invoke("replay_diagram",{...replay,source:fair,trace:fairTrace}),
       await invoke("replay_diagram",{...replay,trace:positional}),
       await invoke("replay_diagram",{...replay,source:source+" "}),
       await invoke("replay_diagram",{...replay,work_limit:"0"}),
       await invoke("replay",{...replay,trace:positional}),
-      await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
+      await invoke("replay",{...replay,source:fair,trace:fairTrace}),
       await invoke("replay",{...replay,trace:JSON.stringify(Object.values(envelope))}),
       await invoke("replay",{...replay,trace:JSON.stringify({...envelope,payload:Object.values(envelope.payload)})}),
       await invoke("invariant_coverage",args),
       blockedCoverage,
-      await invoke("invariant_coverage",{...blockedArgs,work_limit:String(BigInt(blockedCoverage.report.work)-1n)}),
+      await invoke("invariant_coverage",{...blockedArgs,work_limit:String(BigInt(reportText(blockedCoverage.report,"work"))-1n)}),
       await invoke("invariant_coverage",{...args,scenario:"reorderable"}),
       await invoke("invariant_coverage",{...args,property:"Quiescent"}),
       await invoke("invariant_coverage",{
@@ -413,7 +430,7 @@ export function runWebMcpEvidence(page: Page, inputs: Inputs) {
       await invoke("check_verified",{...structural,source:publishing.replace("scenario S","fact Impossible = false\n scenario S")}),
       await invoke("check_verified",{...structural,solver:"owned",work_limit:"0"}),
       behavior,
-      await invoke("replay",{...replay,trace:behavior.report.trace})
+      await invoke("replay",{...replay,trace:reportText(behavior.report,"trace")})
     ];
   },inputs);
 }
