@@ -30,20 +30,24 @@ impl schemars::JsonSchema for WorkUnits {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "pattern": unsigned_work_pattern(),
+            "pattern": unsigned_work_pattern(u64::MAX),
             "description": "A canonical unsigned 64-bit integer encoded as a decimal string."
         })
     }
 }
 
 #[cfg(feature = "report-schema")]
-fn unsigned_work_pattern() -> String {
+pub(crate) fn unsigned_work_pattern(maximum: u64) -> String {
     use std::fmt::Write as _;
 
-    let maximum = u64::MAX.to_string();
+    let maximum = maximum.to_string();
     // Shorter canonical numbers fit. A number of the same width fits if
     // it equals the maximum or its first differing digit is smaller.
-    let mut pattern = format!("^(0|[1-9][0-9]{{0,{}}}|{maximum}", maximum.len() - 2);
+    let mut pattern = if maximum.len() > 1 {
+        format!("^(0|[1-9][0-9]{{0,{}}}|{maximum}", maximum.len() - 2)
+    } else {
+        format!("^(0|{maximum}")
+    };
     for (index, digit) in maximum.bytes().enumerate() {
         let minimum = if index == 0 { b'1' } else { b'0' };
         if digit > minimum {

@@ -413,6 +413,13 @@ pub const ENTRIES: &[Entry] = &[
         false
     ),
     root!(
+        "tool-verified-check-arguments",
+        for_deserialize::<crate::tools::verified_check::VerifiedCheckToolArguments>,
+        Deserialize,
+        Native,
+        false
+    ),
+    root!(
         "wire-check-request",
         crate::wire::check::request_schema,
         Deserialize,

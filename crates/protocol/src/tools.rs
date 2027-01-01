@@ -1,6 +1,8 @@
 //! Arguments accepted by the public WebMCP tools.
 
+mod bounded;
 pub mod describe;
+pub mod verified_check;
 
 use serde::{Deserialize, Serialize};
 

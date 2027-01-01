@@ -147,7 +147,9 @@ fn check_options<'de, D: Deserializer<'de>>(d: D) -> Result<CheckOptions, D::Err
     CheckOptions::deserialize(&options).map_err(D::Error::custom)
 }
 
-fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<T, D::Error> {
+pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    d: D,
+) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(d)?.into_deserializer())
 }
 
