@@ -8,8 +8,9 @@ if (( $# > 1 )) || [[ -n $mode && $mode != --exact-smoke ]]; then
   exit 2
 fi
 cd "${MISE_PROJECT_ROOT:?}"
-node --test scripts/rollback-workspace.test.mjs scripts/site-reading.test.mjs
+node --test scripts/rollback-workspace.test.mjs
 mise run site:build
+node --test scripts/site-reading.test.mjs
 node scripts/check-site.mjs
 mise run web:webmcp
 if [[ $mode == --exact-smoke ]]; then
