@@ -29,19 +29,19 @@ for root in bundle-request bundle-reply continuation-request continuation-reply 
   "${exporter[@]}" write "wire-$root" "$working/$root.json"
 done
 node "$bridge/contracts/generate-wire-transport.mjs" "$working"
-# Family, environment suffix, and reply validators loaded lazily at runtime.
+# Family and reply validators loaded lazily at runtime.
 families=(
-  "study STUDY"
-  "describe DESCRIBE describe"
-  "check CHECK ordinary-check verified-check"
-  "replay REPLAY replay replay-diagram shorten-loop"
-  "contrast CONTRAST contrast"
-  "fairness FAIRNESS fairness-comparison fairness-inspection fairness-relaxation"
-  "continuation CONTINUATION continuation"
-  "reduction REDUCTION reduction-plan reduced-check"
-  "observation OBSERVATION invariant-coverage pending-coverage property-influence"
-  "recording RECORDING recording-check recording-response recording-continuation"
-  "bundle BUNDLE bundle"
+  "study"
+  "describe describe"
+  "check ordinary-check verified-check"
+  "replay replay replay-diagram shorten-loop"
+  "contrast contrast"
+  "fairness fairness-comparison fairness-inspection fairness-relaxation"
+  "continuation continuation"
+  "reduction reduction-plan reduced-check"
+  "observation invariant-coverage pending-coverage property-influence"
+  "recording recording-check recording-response recording-continuation"
+  "bundle bundle"
 )
 sources=("$working/wire-operation-types.mts")
 test_sources=()
@@ -54,40 +54,32 @@ for row in "${families[@]}"; do
     sources+=("$working/$module")
   done
   test_source="scripts/$name-transport.test"
-  if [[ -f "$test_source.mts" ]]; then
-    if [[ -e "$test_source.mjs" ]]; then
-      echo "Multiple transport tests for $name" >&2
-      exit 1
-    fi
-    cp -- "$test_source.mts" "$working/"
-    test_sources+=("$working/$name-transport.test.mts")
+  if [[ -e "$test_source.mjs" ]]; then
+    echo "Unexpected JavaScript transport test for $name" >&2
+    exit 1
   fi
+  cp -- "$test_source.mts" "$working/"
+  test_sources+=("$working/$name-transport.test.mts")
 done
 node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
   --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noEmit "${sources[@]}"
 # Keep Node types out of the separate browser transport source check above.
-if (( ${#test_sources[@]} )); then
-  node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
-    --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
-    --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
-    --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
-fi
+node "$bridge/node_modules/typescript/bin/tsc" --target es2023 --module NodeNext \
+  --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --noPropertyAccessFromIndexSignature \
+  --noImplicitReturns --noFallthroughCasesInSwitch --noEmit --types node \
+  --typeRoots "$bridge/node_modules/@types" "${test_sources[@]}"
 for row in "${families[@]}"; do
   read -r -a family <<< "$row"
   name=${family[0]}
   build=(bun build "$name-transport.mts" --outfile "$name-transport.mjs" --format esm --target browser)
-  for ((index=2; index<${#family[@]}; index++)); do
+  for ((index=1; index<${#family[@]}; index++)); do
     build+=(--external "./validate-${family[index]}-reply.mjs")
   done
   (
     cd -- "$working"
     "${build[@]}"
   )
-  if [[ -f "$working/$name-transport.test.mts" ]]; then
-    node --test "$working/$name-transport.test.mts"
-  else
-    env "WORKBENCH_${family[1]}_WIRE=$working/$name-transport.mjs" node --test "scripts/$name-transport.test.mjs"
-  fi
+  node --test "$working/$name-transport.test.mts"
 done
 if [[ $# -eq 1 ]]; then
   cp -- "$working/wire-operation-roots.json" "$1/"
@@ -95,7 +87,7 @@ if [[ $# -eq 1 ]]; then
     read -r -a family <<< "$row"
     name=${family[0]}
     cp -- "$working/$name-transport.mjs" "$1/$name-transport.js"
-    for ((index=2; index<${#family[@]}; index++)); do
+    for ((index=1; index<${#family[@]}; index++)); do
       cp -- "$working/validate-${family[index]}-reply.mjs" "$1/"
     done
   done
