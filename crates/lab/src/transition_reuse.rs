@@ -14,7 +14,7 @@ pub fn run(args: crate::cli::study::GroupedQuery) -> Result<Value, String> {
         args.query.property.as_str(),
     );
     let limit = args.limit;
-    let classes = crate::projection::parse_classes(&args.groups)?;
+    let classes = crate::cli::study::parse_classes(&args.groups)?;
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
     let (verdict, stats, counts, cutoff, replay_work, analysis_work) = if classes.is_empty() {

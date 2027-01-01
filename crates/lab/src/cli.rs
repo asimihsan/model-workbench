@@ -40,7 +40,7 @@ pub(crate) enum Command {
     ClassDiscovery(study::ClassDiscovery),
     /// Compare isolated, projected, or lifted safety searches.
     #[cfg(feature = "behavioral-reduction-study")]
-    Projection(StudyOperands),
+    Projection(study::Projection),
     /// Write a counterexample trace from projected safety search.
     #[cfg(feature = "behavioral-reduction-study")]
     ProjectionTrace(study::GroupedQuery),
@@ -242,17 +242,6 @@ pub(crate) struct FixedBatch {
     pub mode: FixedMode,
     #[command(flatten)]
     pub batch: Batch,
-}
-
-#[cfg(feature = "behavioral-reduction-study")]
-#[derive(Args, Debug)]
-pub(crate) struct StudyOperands {
-    #[arg(
-        value_name = "OPERAND",
-        trailing_var_arg = true,
-        allow_hyphen_values = true
-    )]
-    pub operands: Vec<String>,
 }
 
 #[cfg(all(test, feature = "behavioral-reduction-study"))]

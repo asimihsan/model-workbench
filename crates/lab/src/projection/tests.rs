@@ -1,5 +1,13 @@
 use super::*;
 
+fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
+    let crate::cli::Command::Projection(args) = crate::cli::study_command("projection", args)?
+    else {
+        unreachable!("projection arguments");
+    };
+    super::run(args)
+}
+
 fn counterexample_trace(args: impl Iterator<Item = String>) -> Result<Vec<u8>, String> {
     let crate::cli::Command::ProjectionTrace(args) =
         crate::cli::study_command("projection-trace", args)?
@@ -427,5 +435,37 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
         "prefix_rejections",
     ] {
         assert_eq!(cached[key], indexed[key], "{key}");
+    }
+}
+
+#[test]
+fn invalid_projection_args_fail_before_reading_the_model() {
+    for (mode, operands, expected) in [
+        (
+            "ordinary",
+            vec!["--empty-cache-limits=0,1"],
+            "requires a class empty-cache mode",
+        ),
+        (
+            "projected-symmetry",
+            vec!["Role", "First"],
+            "operands do not match",
+        ),
+        ("projected-classes", vec!["Role:"], "expected an enum class"),
+        (
+            "projected-classes-empty-cache",
+            vec![
+                "Role:First,Second",
+                "--empty-cache-limits=0,1",
+                "--empty-cache-limits=2,3",
+            ],
+            "cannot be used multiple times",
+        ),
+    ] {
+        let args = [mode, "does-not-exist.model", "S", "P", "0"]
+            .into_iter()
+            .chain(operands);
+        let diagnostic = run(args.map(str::to_owned)).unwrap_err();
+        assert!(diagnostic.contains(expected), "{diagnostic}");
     }
 }

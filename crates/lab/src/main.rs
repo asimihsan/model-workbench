@@ -48,7 +48,7 @@ fn run(command: Command) -> Result<(), String> {
             return Ok(());
         }
         #[cfg(feature = "behavioral-reduction-study")]
-        Command::Projection(args) => projection::run(args.operands.into_iter())?,
+        Command::Projection(args) => projection::run(args)?,
         #[cfg(feature = "behavioral-reduction-study")]
         Command::ProjectionTrace(args) => {
             use std::io::Write;

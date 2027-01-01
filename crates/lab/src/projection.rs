@@ -2,11 +2,10 @@
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    BindingExecution, BindingStrategy, BindingStrategyCounts, DeltaGroupCacheStats, DiagnosticKind,
-    Document, EmptyGroupCacheLimits, EmptyGroupCacheStats, Outcome, PrefixCutoff,
-    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, ProjectionVerdict, TransitionCacheAvailability, TransitionCacheExecution,
-    TransitionCacheKind, check, encode_trace, prepare, replay, study_fixed_ordered_safety,
+    BindingExecution, DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheStats,
+    Outcome, PrefixCutoff, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff,
+    ProjectionOutcome, ProjectionReport, ProjectionVerdict, TransitionCacheExecution, check,
+    encode_trace, prepare, replay, study_fixed_ordered_safety,
     study_fixed_projected_counterexample, study_fixed_projected_payload_bindings,
     study_fixed_projected_payload_classes, study_fixed_projected_payload_delta_cache,
     study_fixed_projected_payload_empty_cache_with_limits,
@@ -15,6 +14,9 @@ use model_workbench::{
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
 use serde_json::{Value, json};
+
+mod report;
+use report::{binding_execution_report, cache_execution_report};
 
 #[derive(Debug, Default)]
 struct Observation {
@@ -33,73 +35,64 @@ struct Observation {
     delta_cache: Option<DeltaGroupCacheStats>,
 }
 
-pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let mode = args.next().ok_or("missing projection study mode")?;
-    let model = args.next().ok_or("missing model source path")?;
-    let scenario = args.next().ok_or("missing scenario")?;
-    let property = args.next().ok_or("missing state invariant")?;
-    let limit = args
-        .next()
-        .ok_or("missing work limit")?
-        .parse::<u64>()
-        .map_err(|_| "invalid work limit")?;
-    const CLASS_CACHE: &str = "projected-classes-empty-cache";
-    const INDEXED_CACHE: &str = "projected-classes-indexed-empty-cache";
-    const PROJECTED_CACHE: &str = "projected-empty-cache";
-    const CLASS_DELTA: &str = "projected-classes-delta-cache";
-    const PROJECTED_DELTA: &str = "projected-delta-cache";
-    const CLASS_PREFIX: &str = "projected-classes-prefix";
-    const CLASS_MEMBERSHIP: &str = "projected-classes-membership";
-    let mut positional = Vec::new();
-    let mut cache_limits = None;
-    for arg in args {
-        if let Some(value) = arg.strip_prefix("--empty-cache-limits=") {
-            if !matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE) || cache_limits.is_some() {
-                return Err(
-                    "--empty-cache-limits requires a class empty-cache mode and may be supplied once"
-                        .into(),
-                );
-            }
-            cache_limits = Some(parse_empty_cache_limits(value)?);
-        } else {
-            positional.push(arg);
-        }
+pub fn run(command: crate::cli::study::Projection) -> Result<Value, String> {
+    use crate::cli::study::{Projection, ProjectionMode::*, Query, parse_classes};
+    use clap::ValueEnum;
+    let Projection {
+        mode,
+        query: Query {
+            model,
+            scenario,
+            property,
+        },
+        limit,
+        operands: args,
+        empty_cache_limits: cache_limits,
+    } = command;
+    if cache_limits.is_some()
+        && !matches!(
+            mode,
+            ProjectedClassesEmptyCache | ProjectedClassesIndexedEmptyCache
+        )
+    {
+        return Err("--empty-cache-limits requires a class empty-cache mode".into());
     }
-    let args = positional;
     let class_mode = matches!(
-        mode.as_str(),
-        "projected-classes"
-            | CLASS_CACHE
-            | INDEXED_CACHE
-            | CLASS_DELTA
-            | CLASS_PREFIX
-            | CLASS_MEMBERSHIP
+        mode,
+        ProjectedClasses
+            | ProjectedClassesEmptyCache
+            | ProjectedClassesIndexedEmptyCache
+            | ProjectedClassesDeltaCache
+            | ProjectedClassesPrefix
+            | ProjectedClassesMembership
     );
-    let swap = match (mode.as_str(), args.as_slice()) {
-        ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered" | "projected-classes" | CLASS_CACHE | INDEXED_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE | PROJECTED_DELTA, []) => None,
-        _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
+    let swap = match (mode, args.as_slice()) {
+        (ProjectedSymmetry, [sort, first, second]) => {
+            Some((sort.as_str(), [first.as_str(), second.as_str()]))
+        }
+        (
+            Ordered
+            | ProjectedClasses
+            | ProjectedClassesEmptyCache
+            | ProjectedClassesIndexedEmptyCache
+            | ProjectedClassesDeltaCache
+            | ProjectedClassesPrefix
+            | ProjectedClassesMembership,
+            [_, ..],
+        )
+        | (
+            Ordinary | Prefix | Projected | ProjectedPrefix | ProjectedEmptyCache
+            | ProjectedDeltaCache,
+            [],
+        ) => None,
+        _ => return Err("projection operands do not match the selected mode".into()),
     };
     let classes = if class_mode {
         parse_classes(&args)?
     } else {
         Vec::new()
     };
-    let representative = matches!(
-        mode.as_str(),
-        "projected"
-            | "projected-prefix"
-            | "ordered"
-            | "projected-symmetry"
-            | "projected-classes"
-            | CLASS_CACHE
-            | INDEXED_CACHE
-            | PROJECTED_CACHE
-            | CLASS_DELTA
-            | PROJECTED_DELTA
-            | CLASS_PREFIX
-            | CLASS_MEMBERSHIP
-    );
+    let representative = !matches!(mode, Ordinary | Prefix);
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
     }
@@ -110,28 +103,28 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let prepare_ns = setup.elapsed().as_nanos().to_string();
 
     let start = Instant::now();
-    let (sample, phases) = crate::phases::collect(|| match mode.as_str() {
-        "prefix" => prefix(&document, &scenario, &property, limit),
-        "projected" | "projected-prefix" => projected(
+    let (sample, phases) = crate::phases::collect(|| match mode {
+        Prefix => prefix(&document, &scenario, &property, limit),
+        Projected | ProjectedPrefix => projected(
             &document,
             &scenario,
             &property,
             limit,
-            mode == "projected-prefix",
+            mode == ProjectedPrefix,
         ),
-        PROJECTED_CACHE => {
+        ProjectedEmptyCache => {
             let result =
                 study_fixed_safety_projection_empty_cache(&document, &scenario, &property, limit)
                     .map_err(|error| error.to_string())?;
             empty_cache_observation(result)
         }
-        PROJECTED_DELTA => {
+        ProjectedDeltaCache => {
             let result =
                 study_fixed_safety_projection_delta_cache(&document, &scenario, &property, limit)
                     .map_err(|error| error.to_string())?;
             delta_cache_observation(result)
         }
-        "projected-symmetry" => {
+        ProjectedSymmetry => {
             let (sort, variants) = swap.expect("the symmetric study requires an enum swap");
             let result = study_fixed_projected_payload_safety(
                 &document, &scenario, &property, sort, variants, limit,
@@ -139,17 +132,22 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "projected-classes" | CLASS_CACHE | INDEXED_CACHE | CLASS_DELTA | CLASS_PREFIX
-        | CLASS_MEMBERSHIP => {
+        ProjectedClasses
+        | ProjectedClassesEmptyCache
+        | ProjectedClassesIndexedEmptyCache
+        | ProjectedClassesDeltaCache
+        | ProjectedClassesPrefix
+        | ProjectedClassesMembership => {
             let groups = classes
                 .iter()
                 .map(|(sort, members)| (*sort, members.as_slice()))
                 .collect::<Vec<_>>();
-            if matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE) {
-                let limits = cache_limits
-                    .map(|(limits, _, _)| limits)
-                    .unwrap_or_default();
-                let check = if mode == INDEXED_CACHE {
+            if matches!(
+                mode,
+                ProjectedClassesEmptyCache | ProjectedClassesIndexedEmptyCache
+            ) {
+                let limits = cache_limits.map(|cache| cache.limits).unwrap_or_default();
+                let check = if mode == ProjectedClassesIndexedEmptyCache {
                     study_fixed_projected_payload_indexed_empty_cache
                 } else {
                     study_fixed_projected_payload_empty_cache_with_limits
@@ -158,21 +156,21 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
                     .map_err(|error| error.to_string())?;
                 return empty_cache_observation(result);
             }
-            if mode == CLASS_DELTA {
+            if mode == ProjectedClassesDeltaCache {
                 let result = study_fixed_projected_payload_delta_cache(
                     &document, &scenario, &property, &groups, limit,
                 )
                 .map_err(|error| error.to_string())?;
                 return delta_cache_observation(result);
             }
-            if matches!(mode.as_str(), CLASS_PREFIX | CLASS_MEMBERSHIP) {
+            if matches!(mode, ProjectedClassesPrefix | ProjectedClassesMembership) {
                 let result = study_fixed_projected_payload_bindings(
                     &document,
                     &scenario,
                     &property,
                     &groups,
                     limit,
-                    mode == CLASS_MEMBERSHIP,
+                    mode == ProjectedClassesMembership,
                 )
                 .map_err(|error| error.to_string())?;
                 return reduced_observation(result);
@@ -183,13 +181,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "ordered" => {
+        Ordered => {
             let sorts = args.iter().map(String::as_str).collect::<Vec<_>>();
             let result = study_fixed_ordered_safety(&document, &scenario, &property, &sorts, limit)
                 .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        _ => ordinary(&document, &scenario, &property, limit),
+        Ordinary => ordinary(&document, &scenario, &property, limit),
     });
     let check_ns = start.elapsed().as_nanos().to_string();
     let sample = sample?;
@@ -200,7 +198,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "schema": "model-workbench-lab/safety-projection/v1",
         "revision": env!("WORKBENCH_BUILD_REVISION"),
         "source_sha256": document.source_sha256(),
-        "mode": mode,
+        "mode": mode.to_possible_value().expect("valid projection mode").get_name(),
         "scenario": scenario,
         "property": property,
         "limit": limit.to_string(),
@@ -220,10 +218,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "replay_work": sample.replay_work.map(|work| work.to_string()),
         "witness_depth": sample.witness_actions.as_ref().map(Vec::len),
     });
-    if let Some((_, keys, ordinals)) = cache_limits {
+    if let Some(cache) = cache_limits {
         report["empty_cache_limits"] = json!({
-            "keys": keys.to_string(),
-            "ordinals": ordinals.to_string(),
+            "keys": cache.keys.to_string(),
+            "ordinals": cache.ordinals.to_string(),
         });
     }
     if let Some(actions) = sample.witness_actions {
@@ -242,13 +240,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if let Some((sort, variants)) = swap {
         report["atom_swap"] = json!([sort, variants[0], variants[1]]);
     }
-    if mode == "ordered" {
+    if mode == Ordered {
         report["anonymous_sorts"] = json!(args);
     }
     if class_mode {
         report["atom_classes"] = json!(classes);
     }
-    if matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE | PROJECTED_CACHE) {
+    if matches!(
+        mode,
+        ProjectedClassesEmptyCache | ProjectedClassesIndexedEmptyCache | ProjectedEmptyCache
+    ) {
         report["empty_cache"] = sample.empty_cache.map_or(Value::Null, |cache| {
             json!({
                 "hits": cache.hits.to_string(),
@@ -258,7 +259,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             })
         });
     }
-    if matches!(mode.as_str(), CLASS_DELTA | PROJECTED_DELTA) {
+    if matches!(mode, ProjectedClassesDeltaCache | ProjectedDeltaCache) {
         report["delta_cache"] = sample.delta_cache.map_or(Value::Null, |cache| {
             json!({
                 "hits": cache.hits.to_string(),
@@ -280,7 +281,7 @@ pub(crate) fn counterexample_trace(
         limit,
         groups: raw_groups,
     } = args;
-    let groups = parse_classes(&raw_groups)?;
+    let groups = crate::cli::study::parse_classes(&raw_groups)?;
     let borrowed: Vec<_> = groups
         .iter()
         .map(|(sort, members)| (*sort, members.as_slice()))
@@ -296,77 +297,6 @@ pub(crate) fn counterexample_trace(
     )
     .map_err(|error| error.to_string())?
     .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
-}
-
-fn cache_execution_report(execution: TransitionCacheExecution) -> Value {
-    let requested = match execution.requested {
-        TransitionCacheKind::EmptyGroups => "empty_groups",
-        TransitionCacheKind::Deltas => "deltas",
-    };
-    let availability = match execution.availability {
-        TransitionCacheAvailability::NotPlanned => json!({"status": "not_planned"}),
-        TransitionCacheAvailability::AnalysisLimit => json!({"status": "analysis_limit"}),
-        TransitionCacheAvailability::Ready {
-            eligible_actions,
-            retention_disabled,
-        } => json!({
-            "status": "ready",
-            "eligible_actions": eligible_actions.to_string(),
-            "retention_disabled": retention_disabled,
-        }),
-    };
-    json!({
-        "requested": requested,
-        "availability": availability,
-        "retention_limited_groups": execution.retention_limited_groups.to_string(),
-    })
-}
-
-fn binding_execution_report(execution: BindingExecution) -> Value {
-    let requested = match execution.requested {
-        BindingStrategy::Enumerate => "enumerate",
-        BindingStrategy::Prefix => "prefix",
-        BindingStrategy::Membership => "membership",
-    };
-    let counters = |counts: BindingStrategyCounts| {
-        json!({
-            "enumerate": counts.enumerate.to_string(),
-            "prefix": counts.prefix.to_string(),
-            "membership": counts.membership.to_string(),
-        })
-    };
-    json!({
-        "requested": requested,
-        "planned_actions": counters(execution.planned_actions),
-        "started_groups": counters(execution.started_groups),
-    })
-}
-
-fn parse_empty_cache_limits(value: &str) -> Result<(EmptyGroupCacheLimits, usize, usize), String> {
-    let (keys, ordinals) = value.split_once(',').ok_or("expected KEYS,ORDINALS")?;
-    let keys = keys.parse().map_err(|_| "invalid empty-cache key limit")?;
-    let ordinals = ordinals
-        .parse()
-        .map_err(|_| "invalid empty-cache ordinal limit")?;
-    let limits = EmptyGroupCacheLimits::new(keys, ordinals)
-        .ok_or("empty-cache limits exceed the study bounds")?;
-    Ok((limits, keys, ordinals))
-}
-
-pub(crate) fn parse_classes(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {
-    args.iter()
-        .map(|group| {
-            let (sort, members) = group
-                .split_once(':')
-                .ok_or("expected an enum class as SORT:MEMBER,MEMBER")?;
-            let members: Vec<_> = members.split(',').collect();
-            if sort.is_empty() || members.len() < 2 || members.iter().any(|name| name.is_empty()) {
-                return Err("expected an enum class as SORT:MEMBER,MEMBER");
-            }
-            Ok((sort, members))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(str::to_owned)
 }
 
 fn ordinary(

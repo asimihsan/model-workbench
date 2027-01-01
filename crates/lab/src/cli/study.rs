@@ -77,6 +77,79 @@ pub(crate) struct Induction {
     pub verify_limit: u64,
 }
 
+#[derive(Args, Debug)]
+pub(crate) struct Projection {
+    /// Select the reference, projected, or symmetry-aware search.
+    #[arg(value_enum)]
+    pub mode: ProjectionMode,
+    #[command(flatten)]
+    pub query: Query,
+    /// Maximum work charged to the study.
+    pub limit: u64,
+    /// Sorts, swap members, or SORT:MEMBER,MEMBER classes required by the chosen mode.
+    #[arg(value_name = "MODE_OPERAND")]
+    pub operands: Vec<String>,
+    /// Bound the retained cache entries in either class empty-cache mode.
+    #[arg(long, value_name = "KEYS,ORDINALS", value_parser = parse_empty_cache_limits)]
+    pub empty_cache_limits: Option<CacheLimits>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ProjectionMode {
+    Ordinary,
+    Prefix,
+    Ordered,
+    Projected,
+    ProjectedPrefix,
+    ProjectedSymmetry,
+    ProjectedClasses,
+    ProjectedEmptyCache,
+    ProjectedDeltaCache,
+    ProjectedClassesEmptyCache,
+    ProjectedClassesIndexedEmptyCache,
+    ProjectedClassesDeltaCache,
+    ProjectedClassesPrefix,
+    ProjectedClassesMembership,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CacheLimits {
+    pub limits: model_workbench::EmptyGroupCacheLimits,
+    pub keys: usize,
+    pub ordinals: usize,
+}
+
+fn parse_empty_cache_limits(value: &str) -> Result<CacheLimits, String> {
+    let (keys, ordinals) = value.split_once(',').ok_or("expected KEYS,ORDINALS")?;
+    let keys = keys.parse().map_err(|_| "invalid empty-cache key limit")?;
+    let ordinals = ordinals
+        .parse()
+        .map_err(|_| "invalid empty-cache ordinal limit")?;
+    let limits = model_workbench::EmptyGroupCacheLimits::new(keys, ordinals)
+        .ok_or("empty-cache limits exceed the study bounds")?;
+    Ok(CacheLimits {
+        limits,
+        keys,
+        ordinals,
+    })
+}
+
+pub(crate) fn parse_classes(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {
+    args.iter()
+        .map(|group| {
+            let (sort, members) = group
+                .split_once(':')
+                .ok_or("expected an enum class as SORT:MEMBER,MEMBER")?;
+            let members: Vec<_> = members.split(',').collect();
+            if sort.is_empty() || members.len() < 2 || members.iter().any(|name| name.is_empty()) {
+                return Err("expected an enum class as SORT:MEMBER,MEMBER");
+            }
+            Ok((sort, members))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::cli::Cli;

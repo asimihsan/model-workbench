@@ -213,7 +213,7 @@ pub fn run(args: crate::cli::study::ClassDiscovery) -> Result<String, String> {
             }
         }
         Explicit => {
-            let classes = crate::projection::parse_classes(groups)?;
+            let classes = crate::cli::study::parse_classes(groups)?;
             let requested = classes
                 .iter()
                 .map(|(k, v)| (*k, v.as_slice()))
