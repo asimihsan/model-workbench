@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
 
-import {checkReply, readOrdinaryAttachment} from "./check-transport.mjs";
+import {checkReply, ordinaryAttachmentReceipt} from "./check-transport.mjs";
 import type {CheckRequest} from "./check-request.mjs";
 import type {OrdinaryCheckReply} from "./ordinary-check-reply.mjs";
 import type {VerifiedCheckReply} from "./verified-check-reply.mjs";
@@ -21,10 +21,16 @@ const stats = {work: "0", structural_work: "0", transition_work: "0", candidates
 const execution = {mode: "auto", direct_initialization: false, direct_actions: 0} as const;
 const ordinary = {selection, outcome: "cutoff", expectation: null, engine: "generic",
   coverage: "labeled", execution, stats} as const;
-const attachment = {source_sha256: "digest", generation: "auto", work_limit: "0"} as const;
+const attachment = {source_sha256: await digest("model M {}"), generation: "auto", work_limit: "0"} as const;
 const instance = {instance_artifact: null, instance_sha256: null};
 const trace = {trace: null, trace_sha256: null};
 const request: OrdinaryRequest = {operation: "check", source: "model M {}", scenario: "S", property: "P"};
+const receiptRequest: OrdinaryRequest = {...request, options:{work_limit:"0",generation:"auto",execution:"auto"}};
+const evidence: Parameters<typeof ordinaryAttachmentReceipt>[3] = {
+  summarize: report => ({status:report.outcome}),
+  traceMatches: async report => report.trace === null,
+  instanceMatches: async report => report.instance_artifact === null,
+};
 
 function engine(raw: string, receipt?: string) {
   return {execute: () => raw, presentation_sha256: () => receipt};
@@ -32,14 +38,14 @@ function engine(raw: string, receipt?: string) {
 const rawReply = (report: unknown) => JSON.stringify({ok: true, report});
 
 test("ordinary phases distinguish full reports and each requested attachment pair", async () => {
-  const shapes = [
+  const shapes: [OrdinaryCase, OrdinaryCase, OrdinaryCase, OrdinaryCase] = [
     [{}, {kind: "check", ...ordinary, instance: null, witness: null, lasso: null, trace: null,
       instance_artifact: null}],
     [{include_trace: true}, {kind: "check_trace_v1", ...ordinary, ...attachment, ...trace}],
     [{include_instance: true}, {kind: "check_artifacts_v1", ...ordinary, ...attachment, ...instance}],
     [{include_instance: true, include_trace: true},
       {kind: "check_artifacts_v1", ...ordinary, ...attachment, ...instance, ...trace}],
-  ] satisfies [OrdinaryCase, OrdinaryCase, OrdinaryCase, OrdinaryCase];
+  ];
   for (const [flags, report] of shapes) {
     const raw = rawReply(report);
     const receipt = Object.keys(flags).length ? await digest(raw) : undefined;
@@ -47,9 +53,12 @@ test("ordinary phases distinguish full reports and each requested attachment pai
     assert.ok(reply.ok);
     assert.deepEqual(reply.report, report);
     if (Object.keys(flags).length) {
-      assert.deepEqual(await readOrdinaryAttachment(raw,{...request,...flags}),report);
+      assert.deepEqual(await ordinaryAttachmentReceipt(raw,{...receiptRequest,...flags},digest,evidence), {
+        status:"cutoff", source_sha256:attachment.source_sha256,
+        ...(flags.include_trace ? {trace:null} : {}), ...(flags.include_instance ? {instance_artifact:null} : {}),
+      });
     } else {
-      await assert.rejects(readOrdinaryAttachment(raw,request), /Invalid ordinary attachment request/);
+      await assert.rejects(ordinaryAttachmentReceipt(raw,receiptRequest,digest,evidence), /Invalid ordinary attachment request/);
     }
   }
   const [, [traceFlags, traceReport], [instanceFlags, instanceReport], [bothFlags, bothReport]] = shapes;
@@ -63,6 +72,8 @@ test("ordinary phases distinguish full reports and each requested attachment pai
     const raw = rawReply(report);
     await assert.rejects(checkReply(engine(raw, await digest(raw)), {...request, ...flags}, digest),
       /Invalid ordinary check reply/);
+    await assert.rejects(ordinaryAttachmentReceipt(raw,{...receiptRequest,...flags},digest,evidence),
+      /Invalid ordinary attachment receipt/);
   }
 });
 

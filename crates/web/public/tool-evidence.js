@@ -30,7 +30,6 @@ export function usesReceipt({operation,include_trace,include_instance}) {
 }
 
 export async function receiptResult(packet, request, local = false) {
-  const encoder = new TextEncoder();
   // Preserve the packet and its diagnostic span before lazy loading the reader.
   const snapshot = packet && typeof packet === "object" && !Array.isArray(packet)
     ? {...packet}
@@ -86,30 +85,16 @@ export async function receiptResult(packet, request, local = false) {
     });
   }
   if (operation === "check") {
-    const {readOrdinaryAttachment} = await import("./check-transport.js");
-    const report = await readOrdinaryAttachment(raw, nestedInput);
-    const source_sha256 = await digest(nestedInput.source);
-    if (report.source_sha256 !== source_sha256 || report.work_limit !== nestedInput.options.work_limit ||
-        report.generation !== nestedInput.options.generation) throw Error();
-    const result = {...ordinarySummary(report,nestedInput),source_sha256};
-    for (const [flag,key,hash] of [["include_trace","trace","trace_sha256"],
-        ["include_instance","instance_artifact","instance_sha256"]]) {
-      if (!nestedInput[flag]) {
-        if (Object.hasOwn(report,key) || Object.hasOwn(report,hash)) throw Error();
-        continue;
-      }
-      const value = report[key];
-      if (value !== null && typeof value !== "string" ||
-          report[hash] !== (value === null ? null : await digest(value))) throw Error();
-      result[key] = value;
-    }
-    if (nestedInput.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
-    if (nestedInput.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest,async artifact => {
-      if (!await globalThis.WorkbenchUiReady) return false;
-      const ui = await import("./pkg/ui.js");
-      return ui.valid_configuration_receipt(artifact);
-    })) throw Error();
-    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+    const {ordinaryAttachmentReceipt} = await import("./check-transport.js");
+    return ordinaryAttachmentReceipt(raw,nestedInput,digest,{
+      summarize: ordinarySummary,
+      traceMatches: ordinaryTraceMatches,
+      instanceMatches: (report,sourceHash,digest) => ordinaryInstanceMatches(report,sourceHash,digest,async artifact => {
+        if (!await globalThis.WorkbenchUiReady) return false;
+        const ui = await import("./pkg/ui.js");
+        return ui.valid_configuration_receipt(artifact);
+      }),
+    });
   }
   throw Error("Unregistered receipt operation");
 }
