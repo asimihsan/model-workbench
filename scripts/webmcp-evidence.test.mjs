@@ -279,6 +279,13 @@ test("reduction planning binds the model, classes, budgets and partition without
       {decision:{status:"declined",reason:"unknown",detail:null}},
       ...["10","100"].map(work=>({work,decision:{status:"cutoff",phase:"dependency_analysis"}}))
   ]) await assert.rejects(receiptResult(await packet(change),request));
+
+  const large = "9007199254740993";
+  const diagnostic = {kind:"input",message:"wrong declaration",span:{start:large,end:large}};
+  const error = {decision:{status:"error",diagnostic}};
+  assert.equal((await receiptResult(await packet(error),request)).status,"error");
+  diagnostic.span.end = "9007199254740992";
+  await assert.rejects(receiptResult(await packet(error),request),/Invalid reduction diagnostic span/);
 });
 
 test("recording evidence binds the work allowance and exact recording, model and mapping",async ()=>{
