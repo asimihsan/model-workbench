@@ -20,12 +20,15 @@ use tokio::sync::Semaphore;
 
 mod batch;
 mod docs;
+#[cfg(unix)]
+mod hosted;
 mod skills;
 mod tools;
 
 const MAX_INPUT_BYTES: NonZeroUsize = NonZeroUsize::new(32 * 1024 * 1024).unwrap();
 const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 
+#[derive(Clone)]
 struct Workbench {
     tool_router: ToolRouter<Self>,
     permits: Arc<Semaphore>,
@@ -136,12 +139,29 @@ impl ServerHandler for Workbench {
 
 #[tokio::main]
 async fn main() -> Result<(), ServerError> {
-    mcp_server_kit::serve_stdio(
-        Workbench {
-            tool_router: Workbench::tool_router() + Workbench::docs_router(),
-            permits: Arc::new(Semaphore::new(1)),
-        },
-        MAX_INPUT_BYTES,
-    )
-    .await
+    let server = Workbench {
+        tool_router: Workbench::tool_router() + Workbench::docs_router(),
+        permits: Arc::new(Semaphore::new(1)),
+    };
+    let mut args = std::env::args_os().skip(1);
+    match args.next() {
+        None => mcp_server_kit::serve_stdio(server, MAX_INPUT_BYTES).await,
+        #[cfg(unix)]
+        Some(flag) if flag == "--unix-socket" => {
+            let path = args
+                .next()
+                .filter(|_| args.next().is_none())
+                .ok_or_else(usage)?;
+            hosted::serve(server, std::path::Path::new(&path)).await
+        }
+        _ => Err(usage().into()),
+    }
+}
+
+fn usage() -> std::io::Error {
+    #[cfg(unix)]
+    let message = "Usage: model-workbench-mcp [--unix-socket ABSOLUTE_PATH]";
+    #[cfg(not(unix))]
+    let message = "Usage: model-workbench-mcp";
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
 }

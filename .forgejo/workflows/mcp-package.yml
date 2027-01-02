@@ -1,0 +1,39 @@
+name: Model Workbench MCP package
+
+on:
+  push:
+    branches: [main, 'validation/mcp-artifact/**']
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86-64:
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 35
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      MISE_NO_HOOKS: "1"
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install pinned Mise
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Install pinned build tools
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust python
+      - name: Fetch locked Git dependencies
+        env:
+          CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Build the native MCP package
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run package-mcp -- "$RUNNER_TEMP/workbench-mcp"
+      - name: Retain the reviewed binary and checksums
+        uses: actions/upload-artifact@v3
+        with:
+          name: model-workbench-mcp-x86_64-unknown-linux-musl
+          path: ${{ runner.temp }}/workbench-mcp/
+          if-no-files-found: error
+          retention-days: 14

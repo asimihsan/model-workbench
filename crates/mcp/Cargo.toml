@@ -16,6 +16,15 @@ serde = "1"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 
+[target.'cfg(unix)'.dependencies]
+mcp-server-kit = { workspace = true, features = ["unix-http"] }
+tokio = { version = "1", features = ["signal"] }
+
+[target.'cfg(all(target_arch = "x86_64", target_env = "musl"))'.dependencies]
+# Keep release cross-builds independent of a target C compiler. This selects
+# the portable backend of the hash dependency already used by the solver.
+blake3 = { version = "1", features = ["pure"] }
+
 [dev-dependencies]
 rmcp = { version = "=3.17.1", default-features = false, features = ["client", "transport-child-process"] }
 tokio = { version = "1", features = ["process", "time"] }

@@ -10,7 +10,7 @@ license = "MPL-2.0"
 publish = false
 
 [workspace.dependencies]
-mcp-server-kit = { git = "https://github.com/asimihsan/mcp-server-kit.git", rev = "633ac991f5e9b5ecc1e25e08f5a1d2aa2657d631" }
+mcp-server-kit = { git = "https://github.com/asimihsan/mcp-server-kit.git", rev = "f9566f2ef7905c33fdd79efb9bf1f0746a0d2ada" }
 constraint-solver-conflict-graph-backend = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921" }
 constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921" }
 earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "1be4cb92a86ceafce84d281ece4c741acf65920d" }

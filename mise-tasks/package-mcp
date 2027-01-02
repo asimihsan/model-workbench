@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#MISE description="Build and record the Linux x86-64 Model Workbench MCP server"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:-$(dirname "$0")/..}"
+target=x86_64-unknown-linux-musl
+destination="${1:?Supply an artifact directory}"
+mkdir -p "$destination"
+rustup target add "$target"
+host="$(rustc -vV | sed -n 's/^host: //p')"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
+binary="$(cargo build --locked --release --target "$target" -p model-workbench-mcp --message-format=json | python3 -c '
+import json
+import sys
+for line in sys.stdin:
+    record = json.loads(line)
+    if record.get("reason") == "compiler-artifact" and record.get("executable"):
+        print(record["executable"])
+    if record.get("reason") == "compiler-message" and record["message"].get("rendered"):
+        sys.stderr.write(record["message"]["rendered"])
+')"
+install -m 755 "$binary" "$destination/model-workbench-mcp"
+git rev-parse HEAD > "$destination/source-revision"
+printf '%s\n' "$target" > "$destination/target"
+(cd "$destination" && sha256sum model-workbench-mcp source-revision target > SHA256SUMS)
