@@ -7,8 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+schemars.workspace = true
 mcp-server-kit.workspace = true
-rmcp = { version = "=3.17.1", default-features = false, features = ["macros", "server"] }
+rmcp = { version = "=3.17.1", default-features = false, features = ["macros", "server", "skill-digest"] }
 model-workbench = { path = "../workbench", features = ["owned-structural-solver", "model-session-study", "branch-observation-study", "behavioral-reduction-study", "shared-safety-study"] }
 model-workbench-protocol = { path = "../protocol", features = ["report-schema"] }
 serde = "1"
@@ -18,3 +19,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 [dev-dependencies]
 rmcp = { version = "=3.17.1", default-features = false, features = ["client", "transport-child-process"] }
 tokio = { version = "1", features = ["process", "time"] }
+
+[build-dependencies]
+serde_json = "1"

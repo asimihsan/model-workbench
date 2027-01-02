@@ -4,9 +4,14 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use mcp_server_kit::ServerError;
 use rmcp::{
-    ServerHandler,
+    ErrorData, RoleServer, ServerHandler,
     handler::server::router::tool::ToolRouter,
-    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
+    model::{
+        CallToolResult, ContentBlock, GetSkillRequestParams, GetSkillResult, Implementation,
+        ListResourcesResult, ListSkillsResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
     tool_handler,
 };
 use serde::Serialize;
@@ -14,6 +19,8 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 
 mod batch;
+mod docs;
+mod skills;
 mod tools;
 
 const MAX_INPUT_BYTES: NonZeroUsize = NonZeroUsize::new(32 * 1024 * 1024).unwrap();
@@ -87,11 +94,43 @@ fn tool_error(message: &str) -> CallToolResult {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Workbench {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_skills().build())
             .with_server_info(Implementation::new("model-workbench-mcp", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Analyze user-supplied Model Workbench source. State the finite scenario and property checked. A replay validates one path. A work cutoff is inconclusive.",
+                "Use the model-checking skill when available. For syntax, tutorials or runnable examples, call search then fetch. For an example model, pass the fetched text unchanged to model_workbench_describe, then run the declared scenario and property. State the finite scope and assumptions. A replay validates one path. A cutoff is inconclusive.",
             )
+    }
+
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, ErrorData> {
+        Ok(skills::list())
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, ErrorData> {
+        skills::get(&request.uri)
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(skills::resources())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        skills::read(&request.uri).map(Into::into)
     }
 }
 
@@ -99,7 +138,7 @@ impl ServerHandler for Workbench {
 async fn main() -> Result<(), ServerError> {
     mcp_server_kit::serve_stdio(
         Workbench {
-            tool_router: Workbench::tool_router(),
+            tool_router: Workbench::tool_router() + Workbench::docs_router(),
             permits: Arc::new(Semaphore::new(1)),
         },
         MAX_INPUT_BYTES,

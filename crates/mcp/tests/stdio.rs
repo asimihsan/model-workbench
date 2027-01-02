@@ -41,6 +41,7 @@ async fn rollback_tools_round_trip() {
         assert_eq!(
             names,
             [
+                "fetch",
                 "model_workbench_check",
                 "model_workbench_check_all",
                 "model_workbench_check_recording",
@@ -64,6 +65,7 @@ async fn rollback_tools_round_trip() {
                 "model_workbench_replay_diagram",
                 "model_workbench_resolve_bundle",
                 "model_workbench_shorten_loop",
+                "search",
             ]
         );
         assert!(
