@@ -3,21 +3,20 @@
 use std::{num::NonZeroUsize, sync::Arc};
 
 use mcp_server_kit::ServerError;
-use model_workbench_protocol::tools::{
-    contrast::ContrastToolArguments, describe::DescribeToolArguments,
-    ordinary_check::OrdinaryCheckToolArguments, replay::ReplayToolArguments,
-};
 use rmcp::{
     ServerHandler,
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    handler::server::router::tool::ToolRouter,
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
-    tool, tool_handler, tool_router,
+    tool_handler,
 };
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
-const MAX_INPUT_BYTES: NonZeroUsize = NonZeroUsize::new(8 * 1024 * 1024).unwrap();
+mod batch;
+mod tools;
+
+const MAX_INPUT_BYTES: NonZeroUsize = NonZeroUsize::new(32 * 1024 * 1024).unwrap();
 const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 
 struct Workbench {
@@ -25,83 +24,25 @@ struct Workbench {
     permits: Arc<Semaphore>,
 }
 
-#[tool_router]
 impl Workbench {
-    #[tool(
-        description = "List the supplied model's declarations, scenarios and properties.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn model_workbench_describe(
-        &self,
-        Parameters(input): Parameters<DescribeToolArguments>,
-    ) -> CallToolResult {
-        self.execute(input.engine_request()).await
-    }
-
-    #[tool(
-        description = "Check one property in one scenario with a fixed work allowance. A cutoff is inconclusive.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn model_workbench_check(
-        &self,
-        Parameters(input): Parameters<OrdinaryCheckToolArguments>,
-    ) -> CallToolResult {
-        self.execute(input.engine_request()).await
-    }
-
-    #[tool(
-        description = "Replay exact trace JSON against the original model source.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn model_workbench_replay(
-        &self,
-        Parameters(input): Parameters<ReplayToolArguments>,
-    ) -> CallToolResult {
-        self.execute(input.engine_request()).await
-    }
-
-    #[tool(
-        description = "Compare a baseline scenario with an alternative and report their evidence separately.",
-        annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            idempotent_hint = true,
-            open_world_hint = false
-        )
-    )]
-    async fn model_workbench_contrast(
-        &self,
-        Parameters(input): Parameters<ContrastToolArguments>,
-    ) -> CallToolResult {
-        self.execute(input.engine_request()).await
-    }
-
     async fn execute(&self, request: impl Serialize + Send) -> CallToolResult {
-        let Ok(permit) = self.permits.clone().try_acquire_owned() else {
-            return tool_error("Model Workbench is busy. Retry after the active check finishes.");
-        };
         let Ok(request) = serde_json::to_string(&request) else {
             return tool_error("Failed to encode the engine request.");
         };
+        self.run(move || present(&model_workbench::wire::execute_json(&request)))
+            .await
+    }
+
+    async fn run(
+        &self,
+        operation: impl FnOnce() -> CallToolResult + Send + 'static,
+    ) -> CallToolResult {
+        let Ok(permit) = self.permits.clone().try_acquire_owned() else {
+            return tool_error("Model Workbench is busy. Retry after the active check finishes.");
+        };
         match tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let reply = model_workbench::wire::execute_json(&request);
-            present(&reply)
+            operation()
         })
         .await
         {
@@ -124,6 +65,10 @@ fn present(reply: &str) -> CallToolResult {
             report.remove(key);
         }
     }
+    present_value(value)
+}
+
+fn present_value(value: Value) -> CallToolResult {
     let result = match value["ok"].as_bool() {
         Some(true) => CallToolResult::structured(value),
         Some(false) => CallToolResult::structured_error(value),
