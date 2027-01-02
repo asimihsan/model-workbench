@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Exercise the native MCP server with a client over stdio"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked -p model-workbench-mcp

@@ -270,6 +270,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run contracts:check -- --browser
+      - name: Exercise the native MCP server over stdio
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check-mcp
       - name: Execute native CLI help examples
         if: matrix.lane == 'checks'
         env:

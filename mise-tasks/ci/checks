@@ -29,6 +29,7 @@ mise run setup:browser
 mise run web:typecheck
 mise run web:runtime-test
 mise run contracts:check -- --browser
+mise run check-mcp
 MODEL_WORKBENCH_REVISION="$revision" mise run check:cli-help
 MODEL_WORKBENCH_REVISION="$revision" mise run check:examples -- "$evidence/report-contracts"
 mise run conformance:rust -- "$evidence/rust-inbox"

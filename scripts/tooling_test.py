@@ -29,6 +29,7 @@ class ToolingTests(unittest.TestCase):
             "model-workbench-wasm": ["model-workbench"],
             "model-workbench-lab": ["model-workbench"],
             "model-workbench-conformance": [],
+            "model-workbench-mcp": ["model-workbench", "model-workbench-protocol"],
             "model-workbench-web": ["leptos", "model-workbench-protocol"],
         }
         return {
