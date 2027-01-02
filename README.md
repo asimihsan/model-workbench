@@ -77,6 +77,11 @@ Open [Rollback in your local Workbench](http://127.0.0.1:8097/workbench/?example
 Select `reorderable` and `ConvergedWhenQuiescent`, run the check, and
 step through the witness.
 
+## Use the MCP server
+
+The [Model Workbench MCP server](crates/mcp/README.md) exposes the modeling tools,
+searchable documentation, checked examples, and the bundled modeling skill.
+
 ## Keep investigating
 
 From the checkout root, add the binary to your path for guides that use
